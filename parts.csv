@@ -1,0 +1,2 @@
+part_id,cell_count,voltage_upper,voltage_lower,resistance_upper,resistance_lower,duration
+BAT123,4,4.2,3.0,0.5,0.01,2.0
