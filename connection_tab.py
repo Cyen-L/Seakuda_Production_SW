@@ -12,6 +12,7 @@ class ConnectionTab(QWidget):
     disconnect_signal = pyqtSignal()
     data_updated = pyqtSignal(float, float)
     status_updated = pyqtSignal(bool, str)
+    activity_occurred = pyqtSignal(str, str)
 
     def __init__(self):
         super().__init__()
@@ -112,6 +113,7 @@ class ConnectionTab(QWidget):
     def on_connect(self):
         port = self.port_combo.currentText().strip()
         if not port:
+            self.activity_occurred.emit("Connection request rejected", "No serial port selected.")
             QMessageBox.warning(self, "Error", "Please select a port.")
             return
         try:
@@ -121,6 +123,7 @@ class ConnectionTab(QWidget):
             stopbits = float(self.stopbits_combo.currentText())
             timeout = float(self.timeout_edit.text())
         except ValueError:
+            self.activity_occurred.emit("Connection request rejected", "Connection settings contain an invalid value.")
             QMessageBox.warning(self, "Error", "Invalid parameter value.")
             return
 
@@ -132,9 +135,16 @@ class ConnectionTab(QWidget):
             'stopbits': stopbits,
             'timeout': timeout
         }
+        self.activity_occurred.emit(
+            "Connection requested",
+            f"Port: {port}; Baudrate: {baud}; Bytesize: {bytesize}; Parity: {parity}; "
+            f"Stopbits: {stopbits}; Timeout: {timeout}s"
+        )
         self.connect_signal.emit(params)
 
     def on_disconnect(self):
+        port = self.port_combo.currentText().strip() or "N/A"
+        self.activity_occurred.emit("Disconnect requested", f"Port: {port}")
         self.disconnect_signal.emit()
 
     def on_data_received(self, voltage, resistance):

@@ -21,6 +21,7 @@ class RefreshableComboBox(QComboBox):
 
 class RecordTab(QWidget):
     request_thresholds = pyqtSignal()
+    activity_occurred = pyqtSignal(str, str)
 
     def __init__(self):
         super().__init__()
@@ -226,6 +227,7 @@ class RecordTab(QWidget):
         orders = self.get_work_order()
 
         if not self.connected:
+            self.activity_occurred.emit("Test start rejected", "Device is not connected.")
             QMessageBox.warning(self, "Warning", "Not connected to device.")
             return
         if self.test_running:
@@ -236,21 +238,25 @@ class RecordTab(QWidget):
         # 获取选中的工作订单 ID
         self.work_order_id = self.work_order_combo.currentData()
         if not self.work_order_id:
+            self.activity_occurred.emit("Test start rejected", "No valid work order selected.")
             QMessageBox.warning(self, "Warning", "Please select a valid Work Order.")
             return
         # 获取对应计数，并设置剩余计数
         if self.work_order_id not in orders:
+            self.activity_occurred.emit("Test start rejected", "Selected work order was not found.")
             QMessageBox.warning(self, "Warning", "Work order not found in list.")
             return
         self.remaining_label.setText(f"Remaining: {orders[self.work_order_id]}")
  
         self.part_id = self.part_combo.currentText().strip()
         if not self.serial_number or not self.employee_id or not self.part_id:
+            self.activity_occurred.emit("Test start rejected", "Serial number, employee ID, or part ID is missing.")
             QMessageBox.warning(self, "Warning", "Please fill all fields.")
             return
 
         self.part_data = load_part_params(self.part_id)
         if self.part_data is None:
+            self.activity_occurred.emit("Test start rejected", f"Part ID {self.part_id} was not found.")
             QMessageBox.warning(self, "Warning", f"Part ID {self.part_id} not found in parts.csv.")
             return
 
@@ -272,6 +278,11 @@ class RecordTab(QWidget):
         self.stop_btn.setEnabled(True)
         self.create_progress_bars()
         self.start_next_cell()
+        self.activity_occurred.emit(
+            "Test started",
+            f"Part: {self.part_id}; Serial: {self.serial_number}; Employee: {self.employee_id}; "
+            f"Work order: {self.work_order_id}; Cells: {self.total_cells}"
+        )
 
     def create_progress_bars(self):
         for bar in self.progress_bars:
@@ -381,12 +392,20 @@ class RecordTab(QWidget):
 
 
             if self.record_pass_timer >= th['duration']:
-                self.voltage.append(np.mean(self.voltage_within_duration).item())
+                cell_number = self.cell_index + 1
+                average_voltage = np.mean(self.voltage_within_duration).item()
+                self.voltage.append(average_voltage)
                 self.voltage_within_duration = []
-                self.resistance.append(np.mean(self.resistance_within_duration).item())
+                average_resistance = np.mean(self.resistance_within_duration).item()
+                self.resistance.append(average_resistance)
                 self.resistance_within_duration = []
                 self.set_status(f"Cell {self.cell_index+1} PASS", "green")
                 self.update_progress_bar(self.cell_index, 'pass', 100)
+                self.activity_occurred.emit(
+                    "Cell passed",
+                    f"Cell: {cell_number}/{self.total_cells}; Average voltage: {average_voltage:.4f} V; "
+                    f"Average resistance: {average_resistance:.4f} Ohm"
+                )
                 self.cell_index += 1
                 self.waiting_for_battery_removal = True
                 self.set_status(f"Cell {self.cell_index} - Remove battery", "orange")
@@ -471,10 +490,16 @@ class RecordTab(QWidget):
             orders = self.get_work_order()
             remaining_count = orders.get(self.work_order_id, 0)
             self.remaining_label.setText(f"Remaining: {remaining_count}")
+            self.activity_occurred.emit(
+                "Test result saved",
+                f"Result: {final_results}; Part: {self.part_id}; Serial: {self.serial_number}; "
+                f"Work order: {self.work_order_id}; Remaining: {remaining_count}"
+            )
             if remaining_count == 0:
                 QMessageBox.information(self, "Work Order Completed", f"Work Order {self.work_order_id} has been completed!")
             # ----------------------------------------
         except Exception as e:
+            self.activity_occurred.emit("Test result save failed", str(e))
             QMessageBox.critical(self, "Error", f"Failed to save results: {e}")
 
     def on_stop(self, reason=None):
@@ -485,5 +510,6 @@ class RecordTab(QWidget):
             self.work_order_combo.setEnabled(True)
             msg = "Test stopped by user." if reason is None else str(reason)
             self.set_status(msg, "red")
+            self.activity_occurred.emit("Test stopped", msg)
             self.finish_test(all_passed=False)
             # 移除弹窗
