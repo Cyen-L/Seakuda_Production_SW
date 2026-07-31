@@ -10,6 +10,8 @@ from utils import MEASURE_INTERVAL, MAX_POINTS, CHART_DURATION
 
 
 class MeasurementTab(QWidget):
+    """Show live measurements, threshold evaluation, and a rolling one-minute trend."""
+
     def __init__(self):
         super().__init__()
         self.connected = False
@@ -18,7 +20,7 @@ class MeasurementTab(QWidget):
         self.voltage_history = deque(maxlen=MAX_POINTS)
         self.resistance_history = deque(maxlen=MAX_POINTS)
 
-        # 计时相关
+        # These values track how long the current reading remains within all limits.
         self.pass_timer = 0.0
         self.is_in_range = False
         self.last_result = "FAIL"
@@ -26,13 +28,14 @@ class MeasurementTab(QWidget):
         self.init_ui()
 
     def init_ui(self):
+        """Create threshold inputs, live result indicators, and the trend chart."""
         layout = QVBoxLayout()
 
-        # 上 panel
+        # The top area combines editable pass criteria with the current evaluation.
         top_group = QGroupBox("Thresholds & Real-time")
         top_layout = QHBoxLayout()
 
-        # 左侧阈值设置
+        # Operators can adjust voltage, resistance, and required hold-time limits.
         left_group = QGroupBox("Threshold Settings")
         left_form = QFormLayout()
         self.voltage_upper = QLineEdit("4.2")
@@ -48,7 +51,7 @@ class MeasurementTab(QWidget):
         left_group.setLayout(left_form)
         top_layout.addWidget(left_group)
 
-        # 右侧实时值
+        # Live labels summarize the most recent reading and its pass-state progression.
         right_group = QGroupBox("Live Readings")
         right_form = QFormLayout()
         self.voltage_val = QLabel("0.000 V")
@@ -66,7 +69,7 @@ class MeasurementTab(QWidget):
         top_group.setLayout(top_layout)
         layout.addWidget(top_group)
 
-        # 下 panel 图表
+        # The chart preserves a fixed-duration history so it stays readable over time.
         bottom_group = QGroupBox("1-Minute Trend")
         bottom_layout = QVBoxLayout()
         self.figure = Figure(figsize=(8, 3), dpi=100)
@@ -77,10 +80,10 @@ class MeasurementTab(QWidget):
         self.ax2 = self.ax1.twinx()
         self.ax2.set_ylabel("Resistance (Ω)", color='red')
 
-        # 固定 x 轴范围为 -60 到 0 秒
+        # Keep the horizontal axis fixed from the oldest retained sample to now.
         self.ax1.set_xlim(-CHART_DURATION, 0)
 
-        # 设置透明度 50% 避免重叠
+        # Semi-transparent lines make overlapping voltage and resistance changes visible.
         self.line_v, = self.ax1.plot([], [], 'b-', alpha=0.5, label='Voltage')
         self.line_r, = self.ax2.plot([], [], 'r-', alpha=0.5, label='Resistance')
         self.ax1.legend(loc='upper left')
@@ -97,8 +100,12 @@ class MeasurementTab(QWidget):
         self.setLayout(layout)
 
     def update_data(self, voltage, resistance):
-        """由主窗口调用，更新实时数据和判定"""
-        # 检测异常值（设备无读数时返回 +1.0000e+20 之类超大值）
+        """Normalize one device reading, update the display, and evaluate thresholds.
+
+        MainWindow calls this slot for each serial sample. Very large values are
+        the instrument's no-signal sentinel and are rendered as an invalid reading.
+        """
+        # Convert the device's oversized no-signal value into a safe chart value.
         if abs(voltage) > 1e10 or abs(resistance) > 1e10:
             voltage = 0.0
             resistance = 0.0
@@ -116,6 +123,7 @@ class MeasurementTab(QWidget):
             self.voltage_val.setText(f"{voltage:.4f} V")
             self.resistance_val.setText(f"{resistance:.4f} Ω")
 
+        # Histories are bounded deques, so the chart always spans one recent interval.
         self.voltage_history.append(voltage)
         self.resistance_history.append(resistance)
 
@@ -128,6 +136,7 @@ class MeasurementTab(QWidget):
         except ValueError:
             return
 
+        # A sample passes only when both electrical limits are met for the hold time.
         if signal_str:
             in_range = False
         else:
@@ -155,6 +164,7 @@ class MeasurementTab(QWidget):
         self.update_chart()
 
     def update_chart(self):
+        """Redraw the dual-axis chart using the retained, normalized samples."""
         if not self.voltage_history:
             return
         t = np.linspace(-len(self.voltage_history) * MEASURE_INTERVAL, 0, len(self.voltage_history))
@@ -169,6 +179,7 @@ class MeasurementTab(QWidget):
         self.canvas.draw_idle()
 
     def update_status(self, connected, msg):
+        """Reset live values and trend history when the instrument disconnects."""
         self.connected = connected
         if not connected:
             self.voltage_val.setText("0.000 V")

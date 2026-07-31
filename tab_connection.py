@@ -8,11 +8,17 @@ from utils import BAUDRATES, BYTESIZES, PARITIES, STOPBITS
 
 
 class ConnectionTab(QWidget):
-    connect_signal = pyqtSignal(dict)
-    disconnect_signal = pyqtSignal()
-    data_updated = pyqtSignal(float, float)
-    status_updated = pyqtSignal(bool, str)
-    activity_occurred = pyqtSignal(str, str)
+    """Provide serial-port configuration and display the committed connection state.
+
+    The tab validates user input but delegates opening and closing the serial port
+    to MainWindow through signals, keeping hardware work out of the UI widget.
+    """
+
+    connect_signal = pyqtSignal(dict)  # Validated serial settings requested by the user.
+    disconnect_signal = pyqtSignal()  # Request to stop the active serial reader.
+    data_updated = pyqtSignal(float, float)  # Forwarded live voltage and resistance.
+    status_updated = pyqtSignal(bool, str)  # Forwarded connection state and message.
+    activity_occurred = pyqtSignal(str, str)  # User action for the application log.
 
     def __init__(self):
         super().__init__()
@@ -20,9 +26,10 @@ class ConnectionTab(QWidget):
         self.update_ports()
 
     def init_ui(self):
+        """Build the status summary and editable serial connection controls."""
         layout = QVBoxLayout()
 
-        # 状态面板
+        # This panel displays settings only after the serial thread reports status.
         status_group = QGroupBox("Status")
         status_layout = QGridLayout()
         self.status_labels = {
@@ -42,50 +49,46 @@ class ConnectionTab(QWidget):
         status_group.setLayout(status_layout)
         layout.addWidget(status_group)
 
-        # 设置面板 - 使用 QGridLayout 替代 QFormLayout
+        # The editable controls provide the settings used to construct SerialReaderThread.
         setting_group = QGroupBox("Connection Settings")
         setting_layout = QGridLayout()
 
-        # 第一行：Port
+        # A port remains editable so an operator can enter a port not returned by discovery.
         setting_layout.addWidget(QLabel("Port:"), 0, 0)
         self.port_combo = QComboBox()
         self.port_combo.setEditable(True)
         setting_layout.addWidget(self.port_combo, 0, 1)
 
-        # 第二行：Baudrate
+        # Present the serial protocol options as constrained drop-down values.
         setting_layout.addWidget(QLabel("Baudrate:"), 1, 0)
         self.baud_combo = QComboBox()
         self.baud_combo.addItems([str(b) for b in BAUDRATES])
         self.baud_combo.setCurrentText("9600")
         setting_layout.addWidget(self.baud_combo, 1, 1)
 
-        # 第三行：Bytesize
         setting_layout.addWidget(QLabel("Bytesize:"), 2, 0)
         self.bytesize_combo = QComboBox()
         self.bytesize_combo.addItems([str(b) for b in BYTESIZES])
         self.bytesize_combo.setCurrentText("8")
         setting_layout.addWidget(self.bytesize_combo, 2, 1)
 
-        # 第四行：Parity
         setting_layout.addWidget(QLabel("Parity:"), 3, 0)
         self.parity_combo = QComboBox()
         self.parity_combo.addItems(PARITIES)
         self.parity_combo.setCurrentText("NONE")
         setting_layout.addWidget(self.parity_combo, 3, 1)
 
-        # 第五行：Stopbits
         setting_layout.addWidget(QLabel("Stopbits:"), 4, 0)
         self.stopbits_combo = QComboBox()
         self.stopbits_combo.addItems([str(s) for s in STOPBITS])
         self.stopbits_combo.setCurrentText("1")
         setting_layout.addWidget(self.stopbits_combo, 4, 1)
 
-        # 第六行：Timeout
         setting_layout.addWidget(QLabel("Timeout (s):"), 5, 0)
         self.timeout_edit = QLineEdit("0.2")
         setting_layout.addWidget(self.timeout_edit, 5, 1)
 
-        # 第七行：按钮（占两列）
+        # The connection commands span both configuration columns for a clear action area.
         btn_layout = QHBoxLayout()
         self.connect_btn = QPushButton("Connect")
         self.connect_btn.clicked.connect(self.on_connect)
@@ -94,7 +97,7 @@ class ConnectionTab(QWidget):
         self.disconnect_btn.setEnabled(False)
         btn_layout.addWidget(self.connect_btn)
         btn_layout.addWidget(self.disconnect_btn)
-        btn_layout.addStretch()  # 让按钮靠左
+        btn_layout.addStretch()  # Keep the commands aligned to the left.
         setting_layout.addLayout(btn_layout, 6, 0, 1, 2)
 
         setting_group.setLayout(setting_layout)
@@ -104,6 +107,11 @@ class ConnectionTab(QWidget):
         self.setLayout(layout)
 
     def update_ports(self):
+        """Refresh the selectable port list from the operating system.
+
+        When discovery finds a port, it becomes the default selection without
+        overriding an explicitly typed value during connection attempts.
+        """
         ports = [port.device for port in serial.tools.list_ports.comports()]
         self.port_combo.clear()
         self.port_combo.addItems(ports)
@@ -111,6 +119,7 @@ class ConnectionTab(QWidget):
             self.port_combo.setCurrentText(ports[0])
 
     def on_connect(self):
+        """Validate serial settings, log the request, and emit them to MainWindow."""
         port = self.port_combo.currentText().strip()
         if not port:
             self.activity_occurred.emit("Connection request rejected", "No serial port selected.")
@@ -143,14 +152,21 @@ class ConnectionTab(QWidget):
         self.connect_signal.emit(params)
 
     def on_disconnect(self):
+        """Log the selected port and ask MainWindow to stop the serial reader."""
         port = self.port_combo.currentText().strip() or "N/A"
         self.activity_occurred.emit("Disconnect requested", f"Port: {port}")
         self.disconnect_signal.emit()
 
     def on_data_received(self, voltage, resistance):
+        """Forward live readings for any external listeners of this tab."""
         self.data_updated.emit(voltage, resistance)
 
     def on_connection_status(self, connected, message):
+        """Reflect the reader's reported state in the controls and status summary.
+
+        Settings are copied into the read-only status panel only after a successful
+        connection, so it represents the configuration actually used by the device.
+        """
         if connected:
             self.connect_btn.setEnabled(False)
             self.disconnect_btn.setEnabled(True)
@@ -168,4 +184,5 @@ class ConnectionTab(QWidget):
         self.status_updated.emit(connected, message)
 
     def on_error(self, err_msg):
+        """Present a serial reader failure supplied by MainWindow."""
         QMessageBox.critical(self, "Serial Error", err_msg)
