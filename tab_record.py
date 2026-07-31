@@ -1,33 +1,52 @@
-# record_tab.py
+# Import libraries
 import numpy as np
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QGridLayout,
                              QGroupBox, QLabel, QLineEdit, QPushButton,
                              QProgressBar, QMessageBox, QComboBox, QScrollArea)
 from PyQt5.QtCore import QTimer, QDateTime, pyqtSignal, Qt
+
+# Import local modules
 from utils import load_part_params, save_test_result, get_all_part_ids, MEASURE_INTERVAL, load_work_orders, update_work_order
 
 class RefreshableComboBox(QComboBox):
-    """点击下拉箭头时自动执行刷新函数"""
+    """
+    ComboBox that refreshes its items before showing the popup
+    """
+
     def __init__(self, refresh_func=None, parent=None):
         super().__init__(parent)
+
+        # Store the refresh function to be called before showing the popup
         self._refresh_func = refresh_func
 
     def showPopup(self):
-        # 在显示下拉列表前执行刷新函数
+        """
+        Override the showPopup method to refresh the items in the combo box before displaying the dropdown list
+        """
+
+        # If a refresh function is provided, call it to update the items in the combo box before showing the popup
         if self._refresh_func is not None:
             self._refresh_func()
-        # 调用父类方法显示下拉列表
+
+        # Call the base class implementation to show the popup after refreshing the items
         super().showPopup()
 
 class RecordTab(QWidget):
+    """
+    Provides the user interface and logic for managing test records, including starting and stopping tests, displaying live readings, and saving test results.
+    """
+
+    # Define signals to communicate with other parts of the application
     request_thresholds = pyqtSignal()
     activity_occurred = pyqtSignal(str, str)
 
     def __init__(self):
         super().__init__()
+
+        # Initialize the connection status
         self.connected = False
 
-        # 测试状态
+        # Initialize test state variables
         self.test_running = False
         self.part_data = None
         self.cell_index = 0
@@ -42,34 +61,46 @@ class RecordTab(QWidget):
         self.record_in_range = False
         self.waiting_for_battery_removal = False
 
+        # Initialize lists to hold voltage and resistance readings for the current test
         self.progress_bars = []
 
+        # Initialize the user interface
         self.init_ui()
+
+        # Initialize a timer and connect it to the update_time_display method to update the current time display every second
         self.time_timer = QTimer()
         self.time_timer.timeout.connect(self.update_time_display)
         self.time_timer.start(1000)
 
+        # Load part IDs and work orders to populate the corresponding combo boxes
         self.load_part_ids()
-        self.load_work_orders()              # 首次加载工作订单列表
+        self.load_work_orders()
 
     def init_ui(self):
+        """
+        Initializes the user interface for the Record tab.
+        """
+
+        # Create the main layout for the Record tab
         layout = QVBoxLayout()
 
-        # 上 panel
+        # Initialize the top panel for test information input
         top_group = QGroupBox("Test Information")
         top_form = QFormLayout()
+
+        # Create input fields for serial number, employee ID, work order ID, part ID, and current time display
         self.serial_edit = QLineEdit()
         self.employee_edit = QLineEdit()
-        # 将原来的 work_order_edit 替换为 RefreshableComboBox
         self.work_order_combo = RefreshableComboBox(refresh_func=self.load_work_orders)
         self.work_order_combo.currentIndexChanged.connect(self.on_work_order_changed)
         self.part_combo = RefreshableComboBox(refresh_func=self.load_part_ids)
         self.time_display = QLineEdit()
         self.time_display.setReadOnly(True)
 
+        # Add the input fields to the form layout
         top_form.addRow("Serial Number:", self.serial_edit)
         top_form.addRow("Employee ID:", self.employee_edit)
-        top_form.addRow("Work Order ID:", self.work_order_combo)   # 改为下拉框
+        top_form.addRow("Work Order ID:", self.work_order_combo)
         top_form.addRow("Part ID:", self.part_combo)
         top_form.addRow("Current Time:", self.time_display)
         top_group.setLayout(top_form)
