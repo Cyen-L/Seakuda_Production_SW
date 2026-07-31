@@ -6,7 +6,7 @@ from PyQt5.QtCore import pyqtSlot
 
 # Import local modules
 from tab_connection import ConnectionTab
-from measurement_tab import MeasurementTab
+from tab_measurement import MeasurementTab
 from tab_record import RecordTab
 from tab_history import HistoryTab
 from tab_log import LogTab
