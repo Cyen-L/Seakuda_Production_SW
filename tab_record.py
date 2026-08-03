@@ -106,58 +106,66 @@ class RecordTab(QWidget):
         top_group.setLayout(top_form)
         layout.addWidget(top_group)
 
-        # 下 panel
+        # Initialize the bottom panel for test control and live readings
         bottom_group = QGroupBox("Test Control")
         bottom_layout = QVBoxLayout()
 
+        # Create a horizontal layout for the Start and Stop buttons
         btn_layout = QHBoxLayout()
+
+        # Create Start and Stop buttons and connect them to their respective event handlers
         self.start_btn = QPushButton("Start")
         self.start_btn.clicked.connect(self.on_start)
         self.stop_btn = QPushButton("Stop")
         self.stop_btn.clicked.connect(self.on_stop)
+
+        # Disable the Stop button initially, as no test is running at the start
         self.stop_btn.setEnabled(False)
+
+        # Add the Start and Stop buttons to the button layout, along with a stretch to push them to the left
         btn_layout.addWidget(self.start_btn)
         btn_layout.addWidget(self.stop_btn)
         btn_layout.addStretch()
         bottom_layout.addLayout(btn_layout)
 
-        # -------------------- 显眼的实时读数区域（状态左，电压电阻右） --------------------
+        # Create a group box for live readings, including status, voltage, resistance, and remaining count displays
         live_group = QGroupBox("Live Readings")
         live_layout = QHBoxLayout()
 
-        # 状态显示（左侧，大号粗体）
+        # Create a label to display the current status of the test (e.g., Ready, Testing, PASS, FAIL)
         self.status_big_label = QLabel("Ready")
         self.status_big_label.setStyleSheet("font-size: 16pt; font-weight: bold; color: gray;")
         live_layout.addWidget(self.status_big_label)
 
-        # 弹性空间，将电压和电阻推到右侧
+        # Add a stretch to push the status label to the left and the voltage/resistance displays to the right
         live_layout.addStretch()
 
-        # 电压显示（右侧）
+        # Create a label to display the current voltage reading, with a larger font size and blue color for emphasis
         self.voltage_display = QLabel("0.000 V")
         self.voltage_display.setStyleSheet("font-size: 18pt; font-weight: bold; color: blue;")
         live_layout.addWidget(self.voltage_display)
 
-        # 电阻显示（右侧）
+        # Create a label to display the current resistance reading, with a larger font size and red color for emphasis
         self.resistance_display = QLabel("0.000 Ω")
         self.resistance_display.setStyleSheet("font-size: 18pt; font-weight: bold; color: red;")
         live_layout.addWidget(self.resistance_display)
 
-        # 剩余计数显示（放在电阻右侧）
+        # Create a label to display the remaining count, placed to the right of the resistance display
         self.remaining_label = QLabel("Remaining: 0")
         self.remaining_label.setStyleSheet("font-size: 16pt; font-weight: bold; color: purple;")
         live_layout.addWidget(self.remaining_label)
 
+        # Set the layout for the live readings group box and add it to the bottom layout
         live_group.setLayout(live_layout)
         bottom_layout.addWidget(live_group)
-        # ----------------------------------------------------------------
 
-        # 滚动区域用于横向排列多个纵向进度条
+        # Create a scroll area to hold the progress bars for each cell being tested, allowing for scrolling if there are many cells
         self.scroll_area = QScrollArea()
         self.scroll_area.setWidgetResizable(True)
         self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 
+        # Create a widget and layout to hold the progress bars, and set it as the widget for the scroll area
         self.scroll_widget = QWidget()
         self.scroll_layout = QGridLayout(self.scroll_widget)
         self.scroll_layout.setAlignment(Qt.AlignLeft | Qt.AlignTop)
@@ -166,41 +174,75 @@ class RecordTab(QWidget):
         self.scroll_area.setWidget(self.scroll_widget)
         bottom_layout.addWidget(self.scroll_area)
 
+        # Set the layout for the bottom group box and add it to the main layout
         bottom_group.setLayout(bottom_layout)
         layout.addWidget(bottom_group)
         self.setLayout(layout)
 
     def load_part_ids(self):
+        """
+        * Loads part IDs from the parts.csv file and updates the part ID combo box with the available options
+        * If no part IDs are found, the combo box will be cleared and no items will be added.
+        """
+
+        # Load part IDs from the parts.csv file using the get_all_part_ids function
         part_ids = get_all_part_ids()
+
+        # Clear the existing items in the part ID combo box and add the loaded part IDs as new items
         self.part_combo.clear()
         self.part_combo.addItems(part_ids)
+
+        # Set the current index of the combo box to the first item if part IDs are available
         if part_ids:
             self.part_combo.setCurrentIndex(0)
 
     def get_work_order(self):
+        """
+        Retrieves the work orders from the work_order.csv file as a dictionary
+        """
+
+        # Returns a dictionary where the keys are work order IDs and the values are the remaining counts.
         return {wo: cnt for wo, cnt in load_work_orders()}
     
     def load_work_orders(self):
-        """从 work_order.csv 读取工作订单列表，并更新下拉框"""
+        """
+        Loads work orders from the work_order.csv file and updates the work order combo box with the available options.
+        """
+
+        # Retrieve the work orders as a dictionary where the keys are work order IDs and the values are the remaining counts.
         orders = self.get_work_order()
+
+        # Store the currently selected work order text to attempt to preserve the selection after reloading
         current_text = self.work_order_combo.currentText()
+
+        # Clear the existing items in the work order combo box
         self.work_order_combo.clear()
+
+        # Add the work orders to the combo box, displaying the work order ID along with its remaining count in parentheses
         if orders:
             for wo, cnt in orders.items():
-                self.work_order_combo.addItem(f"{wo} ({cnt})", wo)   # 显示带计数，存储 id
-            # 尽量保持之前选中的项
+                self.work_order_combo.addItem(f"{wo} ({cnt})", wo)
+
+            # Attempt to restore the previously selected work order if it still exists in the updated list
             index = self.work_order_combo.findData(current_text) if current_text else -1
             if index >= 0:
                 self.work_order_combo.setCurrentIndex(index)
             else:
                 self.work_order_combo.setCurrentIndex(0)
+
+        # If no work orders are available, add a placeholder item to indicate this to the user
         else:
             self.work_order_combo.addItem("No orders available")
-        # 更新剩余计数显示
+
+        # Call the on_work_order_changed method to update the remaining count display based on the newly loaded work orders
         self.on_work_order_changed()
 
     def on_work_order_changed(self):
-        """当工作订单选择改变时，更新剩余计数显示"""
+        """
+        Updates the remaining count display when the selected work order changes
+        """
+
+        # Update the remaining count display if a test is not currently running
         if not self.test_running:
             wo_id = self.work_order_combo.currentData()
             orders = self.get_work_order()
@@ -208,17 +250,32 @@ class RecordTab(QWidget):
                 self.remaining_label.setText(f"Remaining: {orders[wo_id]}")
             else:
                 self.remaining_label.setText("Remaining: 0")
-        # 如果测试正在运行，不更新剩余计数（但可禁用下拉框，见 on_start）
 
     def update_time_display(self):
+        """
+        Updates the time display with the current date and time
+        """
+
+        # Retrieve the current date and time using QDateTime
         now = QDateTime.currentDateTime()
+
+        # Format it as a string to display in the time display field
         self.time_display.setText(now.toString("yyyy-MM-dd HH:mm:ss"))
 
     def update_status(self, connected, msg):
+        """
+        Updates the connection status and displays a message if the connection is lost.
+        """
+
+        # Update the connection status
         self.connected = connected
+
+        # Display a message if the connection is lost.
         if not connected and self.test_running:
             self.on_stop("Connection lost")
             QMessageBox.critical(self, "Error", "Connection lost. Test stopped.")
+
+        # Update the status label to reflect the current connection status, changing its color accordingly.
         if connected:
             self.set_status("Connected", "green")
         else:
@@ -227,10 +284,15 @@ class RecordTab(QWidget):
             self.resistance_display.setText("0.000 Ω")
 
     def update_data(self, voltage, resistance):
+        """
+        Updates the current voltage and resistance readings, and updates the display accordingly.
+        """
+
+        # Retrieve the current voltage and resistance readings and update the display accordingly.
         self.current_voltage = voltage
         self.current_resistance = resistance
 
-        # 更新电压电阻显示（处理异常值）
+        # Handle cases where the readings are extremely high, indicating no signal, and update the display accordingly.
         if abs(voltage) > 1e10 or abs(resistance) > 1e10:
             self.voltage_display.setText("NO SIGNAL")
             self.resistance_display.setText("NO SIGNAL")
@@ -238,25 +300,42 @@ class RecordTab(QWidget):
             self.voltage_display.setText(f"{voltage:.4f} V")
             self.resistance_display.setText(f"{resistance:.4f} Ω")
 
+        # Evaluate the current cell if a test is running
         if self.test_running:
             self.evaluate_cell(voltage, resistance)
 
     def is_no_battery(self, voltage, resistance):
+        """
+        Determines if the readings indicate that no battery is present based on extreme values or very low readings
+        """
+
+        # Return True if the readings indicate that no battery is present based on extreme values
         if abs(voltage) > 1e10 or abs(resistance) > 1e10:
             return True
         if abs(voltage) < 0.5 and abs(resistance) < 0.05:
             return True
+
+        # Otherwise, return False to indicate that a battery is likely present
         return False
 
-    # ---------- 辅助方法：设置状态文本和颜色 ----------
     def set_status(self, text, color="black"):
+        """
+        Updates the status label with the provided text and color.
+        """
+
+        # Set the text and color of the status label to reflect the current status of the test or connection.
         self.status_big_label.setText(text)
         self.status_big_label.setStyleSheet(f"font-size: 16pt; font-weight: bold; color: {color};")
 
     def on_start(self):
+        """
+        Handles the logic for starting a test, including validating inputs, loading part parameters, and initializing test state.
+        """
 
+        # Retrieve the current work orders
         orders = self.get_work_order()
 
+        # Validate that the device is connected and that a test is not already running before proceeding to start a new test.
         if not self.connected:
             self.activity_occurred.emit("Test start rejected", "Device is not connected.")
             QMessageBox.warning(self, "Warning", "Not connected to device.")
@@ -264,33 +343,41 @@ class RecordTab(QWidget):
         if self.test_running:
             return
 
+        # Retrieve the serial number, employee ID, and selected work order ID from the input fields.
         self.serial_number = self.serial_edit.text().strip()
         self.employee_id = self.employee_edit.text().strip()
-        # 获取选中的工作订单 ID
         self.work_order_id = self.work_order_combo.currentData()
+
+        # Validate that a valid work order is selected before proceeding to start the test.
         if not self.work_order_id:
             self.activity_occurred.emit("Test start rejected", "No valid work order selected.")
             QMessageBox.warning(self, "Warning", "Please select a valid Work Order.")
             return
-        # 获取对应计数，并设置剩余计数
+        
+        # Validate that the selected work order exists in the loaded work orders before proceeding to start the test.
         if self.work_order_id not in orders:
             self.activity_occurred.emit("Test start rejected", "Selected work order was not found.")
             QMessageBox.warning(self, "Warning", "Work order not found in list.")
             return
+
+        # Update the remaining count display for the selected work order
         self.remaining_label.setText(f"Remaining: {orders[self.work_order_id]}")
- 
+
+        # Retrieve the selected part ID from the part combo box and validate that all required fields are filled before starting the test.
         self.part_id = self.part_combo.currentText().strip()
         if not self.serial_number or not self.employee_id or not self.part_id:
             self.activity_occurred.emit("Test start rejected", "Serial number, employee ID, or part ID is missing.")
             QMessageBox.warning(self, "Warning", "Please fill all fields.")
             return
 
+        # Load the part parameters for the selected part ID and validate that they were successfully loaded before starting the test.
         self.part_data = load_part_params(self.part_id)
         if self.part_data is None:
             self.activity_occurred.emit("Test start rejected", f"Part ID {self.part_id} was not found.")
             QMessageBox.warning(self, "Warning", f"Part ID {self.part_id} not found in parts.csv.")
             return
 
+        # Initialize test state variables for the new test
         self.total_cells = self.part_data['cell_count']
         self.cell_index = 0
         self.voltage = []
@@ -302,13 +389,18 @@ class RecordTab(QWidget):
         self.record_in_range = False
         self.waiting_for_battery_removal = False
 
-        # 禁止在测试期间更改工作订单
+        # Disable the work order combo box to prevent changes during the test
         self.work_order_combo.setEnabled(False)
 
+        # Disable the Start button and enable the Stop button to reflect the current test state
         self.start_btn.setEnabled(False)
         self.stop_btn.setEnabled(True)
+
+        # Create progress bars for each cell and start the first cell test
         self.create_progress_bars()
         self.start_next_cell()
+
+        # Emit a signal to indicate that the test has started, including relevant information such as part ID, serial number, employee ID, work order ID, and total cell count.
         self.activity_occurred.emit(
             "Test started",
             f"Part: {self.part_id}; Serial: {self.serial_number}; Employee: {self.employee_id}; "
@@ -316,11 +408,17 @@ class RecordTab(QWidget):
         )
 
     def create_progress_bars(self):
+        """
+        Creates and initializes progress bars for each cell in the test, arranging them in a grid layout
+        """
+
+        # Loop through existing progress bars and remove them before creating new ones to ensure that the display is updated correctly for the new test.
         for bar in self.progress_bars:
             self.scroll_layout.removeWidget(bar)
             bar.deleteLater()
         self.progress_bars.clear()
 
+        # Create and initialize progress bars for each cell in the test, arranging them in a grid layout with 14 columns.
         for i in range(self.total_cells):
             bar = QProgressBar()
             bar.setOrientation(Qt.Vertical)
@@ -345,8 +443,15 @@ class RecordTab(QWidget):
             self.progress_bars.append(bar)
 
     def update_progress_bar(self, index, status, value=0):
+        """
+        Updates the progress bar for a specific cell based on its index, status, and value.
+        """
+
+        # Check if the index is valid before attempting to update the progress bar to avoid index errors.
         if index >= len(self.progress_bars):
             return
+
+        # Retrieve the progress bar for the specified cell index and update its value, format, and color based on the provided status.
         bar = self.progress_bars[index]
         bar.setValue(value)
         bar.setFormat(f"Cell {index+1}")
@@ -372,12 +477,21 @@ class RecordTab(QWidget):
             background-color: {color};
         }}
         """)
+
+        # Update the progress bar to reflect the changes made to its value, format, and color.
         bar.update()
 
     def start_next_cell(self):
+        """
+        Starts the test for the next cell in the sequence.
+        """
+
+        # Finish the test if all cells have been tested
         if self.cell_index >= self.total_cells:
             self.finish_test(all_passed=True)
             return
+
+        # If there are more cells to test, reset the relevant state variables and update the status and progress bar for the next cell.
         self.record_pass_timer = 0.0
         self.record_in_range = False
         self.waiting_for_battery_removal = False
@@ -385,17 +499,26 @@ class RecordTab(QWidget):
         self.update_progress_bar(self.cell_index, 'waiting', 0)
 
     def evaluate_cell(self, voltage, resistance):
+        """
+        Evaluates the current cell's voltage and resistance readings to determine if they are within the acceptable range and updates the test state accordingly.
+        """
+
+        # Verify if a test is currently running before evaluating the cell's readings
         if not self.test_running:
             return
 
+        # Retrieve the threshold values for voltage and resistance and check if the current readings are within the acceptable range
         th = self.part_data
         in_range = (th['voltage_lower'] <= voltage <= th['voltage_upper']) and \
                    (th['resistance_lower'] <= resistance <= th['resistance_upper'])
 
+        # Check if the readings indicate that no battery is present based on extreme values or very low readings
         no_battery = self.is_no_battery(voltage, resistance)
 
-        # 如果正在等待移除电池（上一个电芯已PASS）
+        # Check if the system is waiting for the battery to be removed before proceeding with the next cell test
         if self.waiting_for_battery_removal:
+
+            # Reset the waiting flag and start the next cell test if no battery is detected, otherwise prompt the user to remove the battery
             if no_battery:
                 self.waiting_for_battery_removal = False
                 self.start_next_cell()
@@ -403,6 +526,7 @@ class RecordTab(QWidget):
                 self.set_status(f"Cell {self.cell_index+1} - Remove battery", "orange")
             return
 
+        # Reset the record pass timer and update the status and progress bar if no battery is detected
         if no_battery:
             self.record_pass_timer = 0.0
             self.record_in_range = False
@@ -412,16 +536,19 @@ class RecordTab(QWidget):
             self.resistance_within_duration = []
             return
 
+        # Accumulate voltage and resistance readings if they are within the acceptable range
         if in_range:
             self.voltage_within_duration.append(voltage)
             self.resistance_within_duration.append(resistance)
             self.record_pass_timer += MEASURE_INTERVAL
             self.record_in_range = True
+
+            # Update the progress bar and status to reflect the current test state
             progress = min(100, int((self.record_pass_timer / th['duration']) * 100))
             self.update_progress_bar(self.cell_index, 'testing', progress)
             self.set_status(f"Cell {self.cell_index+1} - Holding {self.record_pass_timer:.1f}s", "orange")
 
-
+            # Calculate the average voltage and resistance over the duration and finalize the cell test if the required duration has been met
             if self.record_pass_timer >= th['duration']:
                 cell_number = self.cell_index + 1
                 average_voltage = np.mean(self.voltage_within_duration).item()
@@ -440,6 +567,8 @@ class RecordTab(QWidget):
                 self.cell_index += 1
                 self.waiting_for_battery_removal = True
                 self.set_status(f"Cell {self.cell_index} - Remove battery", "orange")
+
+        # Reset the record pass timer and update the status and progress bar if the readings are out of range
         else:
             self.record_pass_timer = 0.0
             self.record_in_range = False
@@ -447,13 +576,19 @@ class RecordTab(QWidget):
             self.update_progress_bar(self.cell_index, 'waiting', 0)
 
     def finish_test(self, all_passed=False):
+        """
+        Finalizes the test, calculates statistics, saves results, and updates the UI accordingly.
+        """
+
+        # Finalize the test by stopping the test state, enabling/disabling buttons, and restoring the work order combo box
         self.test_running = False
         self.start_btn.setEnabled(True)
         self.stop_btn.setEnabled(False)
-        self.work_order_combo.setEnabled(True)   # 测试结束恢复下拉框
+        self.work_order_combo.setEnabled(True)
 
         try:
 
+            # Calculate statistics for voltage and resistance readings
             voltage_max = max(self.voltage)
             voltage_min = min(self.voltage)
             voltage_mean = np.mean(self.voltage).item()
@@ -467,6 +602,7 @@ class RecordTab(QWidget):
             resistance_sd = np.std(self.resistance).item()
             resistance_cv = (resistance_sd / resistance_mean)
 
+            # Determine the final test result based on whether all cells passed and whether any variability thresholds were exceeded
             if not all_passed and self.cell_index < self.total_cells:
                 final_results = 'FAIL'
             else:
@@ -484,6 +620,7 @@ class RecordTab(QWidget):
                 if self.part_data['resistance_cv_threshold'] and resistance_cv > self.part_data['resistance_cv_threshold']:
                     final_results = 'FAIL'
 
+            # Update the status message based on the final test result and whether all cells passed
             if all_passed:
                 if final_results == 'PASS':
                     status_msg = "All cells passed with acceptable variability. Test completed."
@@ -494,7 +631,8 @@ class RecordTab(QWidget):
             else:
                 status_msg = "Test stopped by user or error."
                 self.set_status(status_msg, "orange")
-            
+
+            # Save the test results to the results.csv file
             save_test_result(self.part_data, 
                              self.serial_number, 
                              self.employee_id,
@@ -514,10 +652,11 @@ class RecordTab(QWidget):
                              resistance_range, 
                              resistance_sd, 
                              resistance_cv)
-            # 结果保存成功，不额外覆盖状态
 
-            # ---------- 减少工作订单剩余计数 ----------
+            # Update the work order to reflect the completed test and update the remaining count display
             update_work_order(self.work_order_id)
+
+            # Retrieve the updated work orders and update the remaining count display for the current work order
             orders = self.get_work_order()
             remaining_count = orders.get(self.work_order_id, 0)
             self.remaining_label.setText(f"Remaining: {remaining_count}")
@@ -526,15 +665,25 @@ class RecordTab(QWidget):
                 f"Result: {final_results}; Part: {self.part_id}; Serial: {self.serial_number}; "
                 f"Work order: {self.work_order_id}; Remaining: {remaining_count}"
             )
+
+            # Notify the user if the work order has been completed
             if remaining_count == 0:
                 QMessageBox.information(self, "Work Order Completed", f"Work Order {self.work_order_id} has been completed!")
-            # ----------------------------------------
+
+        # Handle any exceptions that occur during the test finalization process, including saving results and updating the work order, and notify the user of the error
         except Exception as e:
             self.activity_occurred.emit("Test result save failed", str(e))
             QMessageBox.critical(self, "Error", f"Failed to save results: {e}")
 
     def on_stop(self, reason=None):
+        """
+        Handles the logic for stopping a test, including updating the UI and emitting signals to indicate that the test has been stopped.
+        """
+
+        # Check if a test is currently running before proceeding to stop it
         if self.test_running:
+
+            # Update the test state to indicate that the test is no longer running, enable/disable buttons accordingly, and restore the work order combo box
             self.test_running = False
             self.start_btn.setEnabled(True)
             self.stop_btn.setEnabled(False)
@@ -543,4 +692,3 @@ class RecordTab(QWidget):
             self.set_status(msg, "red")
             self.activity_occurred.emit("Test stopped", msg)
             self.finish_test(all_passed=False)
-            # 移除弹窗
