@@ -1,0 +1,1 @@
+pyinstaller --name "BatteryTester V1.0" --onedir --windowed main.py
