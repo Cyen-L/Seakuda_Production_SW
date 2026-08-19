@@ -1,0 +1,5 @@
+/env
+/__pycache__
+/activity_log.csv
+/app.log
+/repomix-output.xml
