@@ -3,3 +3,5 @@
 /activity_log.csv
 /app.log
 /repomix-output.xml
+/dist
+/build
