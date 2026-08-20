@@ -25,7 +25,7 @@ class MainWindow(QMainWindow):
         super().__init__()
 
         # Set the window title and fixed size for the main application window
-        self.setWindowTitle("AT526B Battery Tester V1.0")
+        self.setWindowTitle("AT526B Battery Tester V1.1")
         self.setFixedSize(1200, 800)
 
         # Create a QTabWidget to hold the different tabs of the application
