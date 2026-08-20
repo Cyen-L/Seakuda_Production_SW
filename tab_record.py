@@ -70,6 +70,9 @@ class RecordTab(QWidget):
         self.load_employees()
         self.load_work_orders()        # triggers on_work_order_changed -> load_product_orders
 
+        # MODIFIED: Set initial focus to the Serial Number input
+        self.serial_edit.setFocus()
+
     # ---------------------------- UI Setup ----------------------------
     def init_ui(self):
         layout = QVBoxLayout()
@@ -79,6 +82,8 @@ class RecordTab(QWidget):
         top_form = QFormLayout()
 
         self.serial_edit = QLineEdit()
+        # MODIFIED: Connect Enter key to start test
+        self.serial_edit.returnPressed.connect(self.on_start)
 
         # Employee ID (combo, stores ID, displays Name)
         self.employee_combo = RefreshableComboBox(refresh_func=self.load_employees)
@@ -124,20 +129,20 @@ class RecordTab(QWidget):
         live_layout = QHBoxLayout()
 
         self.status_big_label = QLabel("Ready")
-        self.status_big_label.setStyleSheet("font-size: 16pt; font-weight: bold; color: gray;")
+        self.status_big_label.setStyleSheet("font-size: 14pt; font-weight: bold; color: gray;")
         live_layout.addWidget(self.status_big_label)
         live_layout.addStretch()
 
         self.voltage_display = QLabel("0.000 V")
-        self.voltage_display.setStyleSheet("font-size: 18pt; font-weight: bold; color: blue;")
+        self.voltage_display.setStyleSheet("font-size: 14pt; font-weight: bold; color: blue;")
         live_layout.addWidget(self.voltage_display)
 
         self.resistance_display = QLabel("0.000 Ω")
-        self.resistance_display.setStyleSheet("font-size: 18pt; font-weight: bold; color: red;")
+        self.resistance_display.setStyleSheet("font-size: 14pt; font-weight: bold; color: red;")
         live_layout.addWidget(self.resistance_display)
 
         self.remaining_label = QLabel("Remaining: 0")
-        self.remaining_label.setStyleSheet("font-size: 16pt; font-weight: bold; color: purple;")
+        self.remaining_label.setStyleSheet("font-size: 14pt; font-weight: bold; color: purple;")
         live_layout.addWidget(self.remaining_label)
 
         live_group.setLayout(live_layout)
@@ -188,7 +193,7 @@ class RecordTab(QWidget):
         try:
             conn = psycopg2.connect(**self.db_config)
             cur = conn.cursor()
-            cur.execute('SELECT "ID" FROM work_order WHERE "Status" = \'On-going\'')
+            cur.execute('SELECT DISTINCT "WO_ID" FROM product_order WHERE "Remaining" != 0')
             rows = cur.fetchall()
             cur.close()
             conn.close()
@@ -523,11 +528,14 @@ class RecordTab(QWidget):
         )
 
     # ---------- Progress Bars ----------
-    def create_progress_bars(self):
+    def delete_progress_bars(self):
         for bar in self.progress_bars:
             self.scroll_layout.removeWidget(bar)
             bar.deleteLater()
         self.progress_bars.clear()
+
+    def create_progress_bars(self):
+        self.delete_progress_bars()
 
         for i in range(self.total_cells):
             bar = QProgressBar()
@@ -636,8 +644,9 @@ class RecordTab(QWidget):
         self.serial_edit.clear()
         self.employee_combo.setEnabled(True)
 
-        self.load_work_orders()  # refresh WO list in case of changes
-        self.on_work_order_changed()   # re-enable part combo based on current WO
+        # Temporarily store the part_id and work_order_id before clearing them
+        temp_woid = self.work_order_combo.currentData()
+        temp_poinfo = self.part_combo.currentData()
 
         try:
             # Calculate statistics
@@ -706,6 +715,21 @@ class RecordTab(QWidget):
             cur.close()
             conn.close()
 
+            self.load_work_orders()  # refresh WO list in case of changes
+
+            # Restore the previous selection if still available
+            if temp_woid:
+                if temp_woid in [self.work_order_combo.itemData(i) for i in range(self.work_order_combo.count())]:
+                    index = self.work_order_combo.findData(temp_woid)
+                    self.work_order_combo.setCurrentIndex(index)
+                else:
+                    self.work_order_combo.setCurrentIndex(0)  # default to first item if previous WO not found
+
+            if temp_poinfo:
+                temp_poinfo_list = [self.part_combo.itemData(i) for i in range(self.part_combo.count())]
+                if temp_poinfo in temp_poinfo_list:
+                    self.part_combo.setCurrentIndex(temp_poinfo_list.index(temp_poinfo))
+                
             # Update remaining display
             remaining = self.get_product_remaining(self.work_order_id, self.part_id)
             self.remaining_label.setText(f"Remaining: {remaining}")
@@ -719,6 +743,11 @@ class RecordTab(QWidget):
             if remaining == 0:
                 QMessageBox.information(self, "Product Completed",
                                         f"Product {self.part_id} in Work Order {self.work_order_id} is completed!")
+
+            # MODIFIED: After test finishes, set focus back to Serial Number input and select all text
+            self.serial_edit.setFocus()
+            self.serial_edit.selectAll()
+
         except Exception as e:
             self.activity_occurred.emit("Test result save failed", str(e))
             QMessageBox.critical(self, "Error", f"Failed to save results: {e}")
@@ -729,7 +758,10 @@ class RecordTab(QWidget):
             self.start_btn.setEnabled(True)
             self.stop_btn.setEnabled(False)
             self.work_order_combo.setEnabled(True)
-            msg = "Test stopped by user." if reason is None else str(reason)
+            self.part_combo.setEnabled(True)
+            self.serial_edit.setEnabled(True)
+            self.employee_combo.setEnabled(True)
+            self.delete_progress_bars()
+            msg = "Test stopped by user." if reason is False else str(reason)
             self.set_status(msg, "red")
             self.activity_occurred.emit("Test stopped", msg)
-            self.finish_test(all_passed=False)
