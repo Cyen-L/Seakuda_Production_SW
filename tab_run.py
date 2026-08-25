@@ -156,7 +156,7 @@ class RunTab(QWidget):
                 self.employee_combo.setCurrentIndex(0)
             else:
                 self.employee_combo.setCurrentText("")
-                self.log_signal.emit("Warning", "No employees found", "PC_Access=True")
+                self.log_signal.emit("Warning", "No employees found", "pc_access=True")
         except Exception as e:
             error_msg = f"Failed to load employee list: {e}"
             self.log_signal.emit("Error", "Employee load error", error_msg)

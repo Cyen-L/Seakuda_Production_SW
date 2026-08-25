@@ -15,13 +15,12 @@ def get_connection():
 
 def fetch_active_employees():
     """
-    查询 PC_Access = True 的员工，返回 (id, name) 列表。
+    查询 pc_access = True 的员工，返回 (id, name) 列表。
     按姓名排序。
     """
     conn = get_connection()
     cur = conn.cursor()
-    # 注意：表名 employee 为小写，字段 ID 和 Name 为大写，故用双引号保留大小写
-    cur.execute('SELECT "ID", "Name" FROM employee WHERE "PC_Access" = True ORDER BY "Name";')
+    cur.execute('SELECT id, name FROM employee WHERE pc_access = True ORDER BY name;')
     rows = cur.fetchall()
     cur.close()
     conn.close()
@@ -29,11 +28,11 @@ def fetch_active_employees():
 
 def check_unit_exists(unit_id):
     """
-    检查 battery_unit 表中是否存在指定的 Unit_ID。
+    检查 battery_unit 表中是否存在指定的 id。
     """
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute('SELECT 1 FROM battery_unit WHERE "ID" = %s', (unit_id,))
+    cur.execute('SELECT 1 FROM battery_unit WHERE id = %s', (unit_id,))
     exists = cur.fetchone() is not None
     cur.close()
     conn.close()
@@ -41,11 +40,11 @@ def check_unit_exists(unit_id):
 
 def check_unit_passed(unit_id):
     """
-    Check if the unit has already passed by looking for a 'Pass' entry in pc_result.
+    Check if the unit has already passed by looking for a result = True entry in pc_result.
     """
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute('SELECT 1 FROM pc_result WHERE "Unit_ID" = %s AND "Result" = %s', (unit_id, 'Pass'))
+    cur.execute('SELECT 1 FROM pc_result WHERE unit_id = %s AND result = %s', (unit_id, True))
     passed = cur.fetchone() is not None
     cur.close()
     conn.close()
@@ -54,14 +53,16 @@ def check_unit_passed(unit_id):
 def save_result(employee_id, unit_id, check_time, result):
     """
     Insert a record into the pc_result table.
-    Fields: Employee_ID, Unit_ID, Check_Time, Result, Image_Path='N/A'
+    Fields: employee_id, unit_id, check_time, result (boolean), image_path (NULL).
+    result: "Pass" -> True, "Fail" -> False.
     """
+    result_bool = (result == "Pass")
     conn = get_connection()
     cur = conn.cursor()
     cur.execute(
-        'INSERT INTO pc_result ("Employee_ID", "Unit_ID", "Check_Time", "Result", "Image_Path") '
-        'VALUES (%s, %s, %s, %s, %s)',
-        (employee_id, unit_id, check_time, result, 'N/A')
+        'INSERT INTO pc_result (employee_id, unit_id, check_time, result) '
+        'VALUES (%s, %s, %s, %s)',
+        (employee_id, unit_id, check_time, result_bool)
     )
     conn.commit()
     cur.close()
