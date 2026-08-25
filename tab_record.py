@@ -92,6 +92,7 @@ class RecordTab(QWidget):
         self.part_combo = RefreshableComboBox(refresh_func=self.load_product_orders)
         self.part_combo.setEditable(False)
         self.part_combo.setEnabled(False)
+        self.part_combo.currentIndexChanged.connect(self.on_part_changed)
 
         self.time_display = QLineEdit()
         self.time_display.setReadOnly(True)
@@ -243,22 +244,29 @@ class RecordTab(QWidget):
             self.activity_occurred.emit("Product order load error", str(e))
 
     def on_work_order_changed(self):
-        """When WO changes, refresh Part list and update remaining display."""
+        """When WO changes, refresh Part list; the remaining display is updated on part selection."""
         if self.test_running:
             return
         wo_id = self.work_order_combo.currentData()
         if wo_id:
-            # We will show remaining of the first product (or none) – will be updated after part selection
-            # For now, just load product orders
             self.load_product_orders()
-            # Update remaining label when a part is selected (handled by part combo signal later)
-            # We'll set it to empty for now
-            self.remaining_label.setText("Remaining: --")
         else:
-            self.remaining_label.setText("Remaining: 0")
             self.part_combo.clear()
             self.part_combo.addItem("No work order selected", None)
             self.part_combo.setEnabled(False)
+            self.remaining_label.setText("Remaining: 0")
+
+    def on_part_changed(self):
+        """Update the remaining-quantity label when the selected Part changes."""
+        if self.test_running:
+            return
+        data = self.part_combo.currentData()
+        if not data:
+            self.remaining_label.setText("Remaining: 0")
+            return
+        prod_id, _po_id = data
+        remaining = self.get_product_remaining(self.work_order_combo.currentData(), prod_id)
+        self.remaining_label.setText(f"Remaining: {remaining}")
 
     # -------------------- Product Parameters from DB --------------------
     def load_product_params(self, part_id):
@@ -436,7 +444,11 @@ class RecordTab(QWidget):
         self.serial_number = self.serial_edit.text().strip()
         self.employee_id = self.employee_combo.currentData()        # stored employee ID (int)
         self.work_order_id = self.work_order_combo.currentData()  # WO ID (str)
-        self.part_id, self.product_order_id = self.part_combo.currentData()              # Product_ID (str)
+
+        # Part selection is a (Product_ID, PO_ID) tuple, or None when nothing is selected.
+        part_selection = self.part_combo.currentData()
+        self.part_id = part_selection[0] if part_selection else None
+        self.product_order_id = part_selection[1] if part_selection else None
 
         # --- Validations ---
         if not self.work_order_id:
@@ -643,53 +655,54 @@ class RecordTab(QWidget):
         temp_woid = self.work_order_combo.currentData()
         temp_poinfo = self.part_combo.currentData()
 
-        try:
-            # Calculate statistics
-            voltage_max = max(self.voltage)
-            voltage_min = min(self.voltage)
-            voltage_mean = np.mean(self.voltage).item()
-            voltage_range = voltage_max - voltage_min
-            voltage_sd = np.std(self.voltage).item()
-            voltage_cv = (voltage_sd / voltage_mean) if voltage_mean != 0 else 0
+        # Calculate statistics
+        voltage_max = max(self.voltage)
+        voltage_min = min(self.voltage)
+        voltage_mean = np.mean(self.voltage).item()
+        voltage_range = voltage_max - voltage_min
+        voltage_sd = np.std(self.voltage).item()
+        voltage_cv = (voltage_sd / voltage_mean) if voltage_mean != 0 else 0
 
-            resistance_max = max(self.resistance)
-            resistance_min = min(self.resistance)
-            resistance_mean = np.mean(self.resistance).item()
-            resistance_range = resistance_max - resistance_min
-            resistance_sd = np.std(self.resistance).item()
-            resistance_cv = (resistance_sd / resistance_mean) if resistance_mean != 0 else 0
+        resistance_max = max(self.resistance)
+        resistance_min = min(self.resistance)
+        resistance_mean = np.mean(self.resistance).item()
+        resistance_range = resistance_max - resistance_min
+        resistance_sd = np.std(self.resistance).item()
+        resistance_cv = (resistance_sd / resistance_mean) if resistance_mean != 0 else 0
 
-            # Determine PASS/FAIL
-            if not all_passed or self.cell_index != self.total_cells:
+        # Determine PASS/FAIL
+        if not all_passed or self.cell_index != self.total_cells:
+            final_result = 'FAIL'
+        else:
+            final_result = 'PASS'
+            # Check thresholds
+            if self.part_data['voltage_range_threshold'] and voltage_range > self.part_data['voltage_range_threshold']:
                 final_result = 'FAIL'
-            else:
-                final_result = 'PASS'
-                # Check thresholds
-                if self.part_data['voltage_range_threshold'] and voltage_range > self.part_data['voltage_range_threshold']:
-                    final_result = 'FAIL'
-                if self.part_data['voltage_sd_threshold'] and voltage_sd > self.part_data['voltage_sd_threshold']:
-                    final_result = 'FAIL'
-                if self.part_data['voltage_cv_threshold'] and voltage_cv > self.part_data['voltage_cv_threshold']:
-                    final_result = 'FAIL'
-                if self.part_data['resistance_range_threshold'] and resistance_range > self.part_data['resistance_range_threshold']:
-                    final_result = 'FAIL'
-                if self.part_data['resistance_sd_threshold'] and resistance_sd > self.part_data['resistance_sd_threshold']:
-                    final_result = 'FAIL'
-                if self.part_data['resistance_cv_threshold'] and resistance_cv > self.part_data['resistance_cv_threshold']:
-                    final_result = 'FAIL'
+            if self.part_data['voltage_sd_threshold'] and voltage_sd > self.part_data['voltage_sd_threshold']:
+                final_result = 'FAIL'
+            if self.part_data['voltage_cv_threshold'] and voltage_cv > self.part_data['voltage_cv_threshold']:
+                final_result = 'FAIL'
+            if self.part_data['resistance_range_threshold'] and resistance_range > self.part_data['resistance_range_threshold']:
+                final_result = 'FAIL'
+            if self.part_data['resistance_sd_threshold'] and resistance_sd > self.part_data['resistance_sd_threshold']:
+                final_result = 'FAIL'
+            if self.part_data['resistance_cv_threshold'] and resistance_cv > self.part_data['resistance_cv_threshold']:
+                final_result = 'FAIL'
 
-            # Update status message
-            if all_passed and final_result == 'PASS':
-                self.set_status("All cells passed with acceptable variability. Test completed.", "green")
-            elif all_passed:
-                self.set_status("All cells passed, but with variability issues. Test failed.", "red")
-            else:
-                self.set_status("Test stopped by user or error.", "orange")
+        # Update status message
+        if all_passed and final_result == 'PASS':
+            self.set_status("All cells passed with acceptable variability. Test completed.", "green")
+        elif all_passed:
+            self.set_status("All cells passed, but with variability issues. Test failed.", "red")
+        else:
+            self.set_status("Test stopped by user or error.", "orange")
 
-            # Initialize database connection for saving results
+        # Persist the result in a single transaction, rolling back on failure.
+        conn = None
+        try:
             conn = psycopg2.connect(**self.db_config)
             cur = conn.cursor()
-            
+
             # Create battery unit that mapped with product order
             self.create_battery_unit(cur, self.serial_number, self.product_order_id)
 
@@ -705,47 +718,56 @@ class RecordTab(QWidget):
             # Decrement remaining quantity in product_order
             self.update_product_remaining(cur, self.product_order_id, delta=-1)
 
-            # Commit and close the database connection
             conn.commit()
-            cur.close()
-            conn.close()
-
-            self.load_work_orders()  # refresh WO list in case of changes
-
-            # Restore the previous selection if still available
-            if temp_woid:
-                if temp_woid in [self.work_order_combo.itemData(i) for i in range(self.work_order_combo.count())]:
-                    index = self.work_order_combo.findData(temp_woid)
-                    self.work_order_combo.setCurrentIndex(index)
-                else:
-                    self.work_order_combo.setCurrentIndex(0)  # default to first item if previous WO not found
-
-            if temp_poinfo:
-                temp_poinfo_list = [self.part_combo.itemData(i) for i in range(self.part_combo.count())]
-                if temp_poinfo in temp_poinfo_list:
-                    self.part_combo.setCurrentIndex(temp_poinfo_list.index(temp_poinfo))
-                
-            # Update remaining display
-            remaining = self.get_product_remaining(self.work_order_id, self.part_id)
-            self.remaining_label.setText(f"Remaining: {remaining}")
-
-            self.activity_occurred.emit(
-                "Test result saved",
-                f"Result: {final_result}; Part: {self.part_id}; Serial: {self.serial_number}; "
-                f"WO: {self.work_order_id}; Remaining: {remaining}"
-            )
-
-            if remaining == 0:
-                QMessageBox.information(self, "Product Completed",
-                                        f"Product {self.part_id} in Work Order {self.work_order_id} is completed!")
-
-            # MODIFIED: After test finishes, set focus back to Serial Number input and select all text
-            self.serial_edit.setFocus()
-            self.serial_edit.selectAll()
-
         except Exception as e:
+            if conn is not None:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
             self.activity_occurred.emit("Test result save failed", str(e))
             QMessageBox.critical(self, "Error", f"Failed to save results: {e}")
+            return
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
+        # Refresh the UI now that the result has been persisted.
+        self.load_work_orders()  # refresh WO list in case of changes
+
+        # Restore the previous selection if still available
+        if temp_woid:
+            if temp_woid in [self.work_order_combo.itemData(i) for i in range(self.work_order_combo.count())]:
+                index = self.work_order_combo.findData(temp_woid)
+                self.work_order_combo.setCurrentIndex(index)
+            else:
+                self.work_order_combo.setCurrentIndex(0)  # default to first item if previous WO not found
+
+        if temp_poinfo:
+            temp_poinfo_list = [self.part_combo.itemData(i) for i in range(self.part_combo.count())]
+            if temp_poinfo in temp_poinfo_list:
+                self.part_combo.setCurrentIndex(temp_poinfo_list.index(temp_poinfo))
+
+        # Update remaining display
+        remaining = self.get_product_remaining(self.work_order_id, self.part_id)
+        self.remaining_label.setText(f"Remaining: {remaining}")
+
+        self.activity_occurred.emit(
+            "Test result saved",
+            f"Result: {final_result}; Part: {self.part_id}; Serial: {self.serial_number}; "
+            f"WO: {self.work_order_id}; Remaining: {remaining}"
+        )
+
+        if remaining == 0:
+            QMessageBox.information(self, "Product Completed",
+                                    f"Product {self.part_id} in Work Order {self.work_order_id} is completed!")
+
+        # After test finishes, set focus back to Serial Number input and select all text
+        self.serial_edit.setFocus()
+        self.serial_edit.selectAll()
 
     def on_stop(self, reason=None):
         if self.test_running:
@@ -757,6 +779,6 @@ class RecordTab(QWidget):
             self.serial_edit.setEnabled(True)
             self.employee_combo.setEnabled(True)
             self.delete_progress_bars()
-            msg = "Test stopped by user." if reason is False else str(reason)
+            msg = "Test stopped by user." if (reason is None or reason is False) else str(reason)
             self.set_status(msg, "red")
             self.activity_occurred.emit("Test stopped", msg)

@@ -100,6 +100,10 @@ class SerialReaderThread(QThread):
 
             # Handle exceptions that may occur during reading from the serial port
             except Exception as e:
+                # stop() closes the port while a read may be in flight, which raises here.
+                # That is an intentional shutdown, not a device error, so exit silently.
+                if not self.running:
+                    break
                 self.error_occurred.emit(f"Read error: {e}")
                 self.connected = False
                 self.connection_status.emit(False, "Read error")

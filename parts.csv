@@ -1,5 +1,0 @@
-part_id,cell_count,voltage_upper,voltage_lower,resistance_upper,resistance_lower,duration,voltage_range_threshold,voltage_sd_threshold,voltage_cv_threshold,resistance_range_threshold,resistance_sd_threshold,resistance_cv_threshold,
-BUB1,4,99,0,99,0,0.1,0,0,0,0,0,0,0
-BUB2,4,99,0,99,0,0.1,0.0000001,0.0000001,0.0000001,0.0000001,0.0000001,0.0000001,0.0000001
-SPB,28,99,0,99,0,0.1,0,0,0,0,0,0,0
-UPS,2,99,0,99,0,0.1,0,0,0,0,0,0,0

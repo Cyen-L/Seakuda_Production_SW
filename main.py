@@ -2,9 +2,10 @@
 
 # Import libraries
 import sys
-from PyQt5.QtWidgets import QApplication
+from PyQt5.QtWidgets import QApplication, QMessageBox
 from PyQt5.QtGui import QFont
 from main_window import MainWindow
+from utils import load_db_config
 
 if __name__ == "__main__":
 
@@ -14,6 +15,14 @@ if __name__ == "__main__":
     # Set a consistent font for the entire application
     font = QFont("Arial", 10)
     app.setFont(font)
+
+    # Verify the database configuration before opening the main window.
+    if load_db_config() is None:
+        QMessageBox.critical(
+            None, "Configuration Error",
+            "config.ini is missing or invalid.\n\nThe application will now exit."
+        )
+        sys.exit(1)
 
     # Create and show the main window
     window = MainWindow()
