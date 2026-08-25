@@ -44,7 +44,7 @@ class RecordTab(QWidget):
         self.total_cells = 0
         self.part_id = ""              # Product_ID (str)
         self.serial_number = ""
-        self.employee_id = None        # employee ID (int)
+        self.employee_id = None        # employee ID (str)
         self.work_order_id = ""        # WO_ID (str)
         self.current_voltage = 0.0
         self.current_resistance = 0.0
@@ -63,7 +63,7 @@ class RecordTab(QWidget):
 
         # Initial data loads
         self.load_employees()
-        self.load_work_orders()        # triggers on_work_order_changed -> load_product_orders
+        self.load_work_orders()        # triggers on_work_order_changed -> load_work_order_product
 
         # MODIFIED: Set initial focus to the Serial Number input
         self.serial_edit.setFocus()
@@ -89,7 +89,7 @@ class RecordTab(QWidget):
         self.work_order_combo.currentIndexChanged.connect(self.on_work_order_changed)
 
         # Part ID (depends on Work Order)
-        self.part_combo = RefreshableComboBox(refresh_func=self.load_product_orders)
+        self.part_combo = RefreshableComboBox(refresh_func=self.load_work_order_product)
         self.part_combo.setEditable(False)
         self.part_combo.setEnabled(False)
         self.part_combo.currentIndexChanged.connect(self.on_part_changed)
@@ -164,11 +164,11 @@ class RecordTab(QWidget):
 
     # ------------------------ Database Loaders ------------------------
     def load_employees(self):
-        """Load employee names with BS_Access=True, store ID, display Name."""
+        """Load employee names with bs_access=True, store ID, display Name."""
         try:
             conn = psycopg2.connect(**self.db_config)
             cur = conn.cursor()
-            cur.execute('SELECT "ID", "Name" FROM employee WHERE "BS_Access" = True')
+            cur.execute('SELECT id, name FROM employee WHERE bs_access = TRUE')
             rows = cur.fetchall()
             cur.close()
             conn.close()
@@ -185,11 +185,11 @@ class RecordTab(QWidget):
             self.activity_occurred.emit("Employee load error", str(e))
 
     def load_work_orders(self):
-        """Load work orders with Status='On-going'."""
+        """Load work orders that still have remaining quantity."""
         try:
             conn = psycopg2.connect(**self.db_config)
             cur = conn.cursor()
-            cur.execute('SELECT DISTINCT "WO_ID" FROM product_order WHERE "Remaining" != 0')
+            cur.execute('SELECT id FROM work_order WHERE remaining != 0')
             rows = cur.fetchall()
             cur.close()
             conn.close()
@@ -207,8 +207,8 @@ class RecordTab(QWidget):
         finally:
             self.on_work_order_changed()   # update part combo
 
-    def load_product_orders(self):
-        """Load Product_ID and Remaining from product_order for the selected WO (Remaining>0)."""
+    def load_work_order_product(self):
+        """Load the product for the selected WO into the read-only Part combo."""
         wo_id = self.work_order_combo.currentData()
         if not wo_id:
             self.part_combo.clear()
@@ -220,28 +220,27 @@ class RecordTab(QWidget):
             conn = psycopg2.connect(**self.db_config)
             cur = conn.cursor()
             cur.execute(
-                'SELECT "ID", "Product_ID", "Remaining" FROM product_order '
-                'WHERE "WO_ID" = %s AND "Remaining" > 0',
+                'SELECT p.id FROM work_order wo '
+                'JOIN product p ON p.id = wo.product_id '
+                'WHERE wo.id = %s',
                 (wo_id,)
             )
-            rows = cur.fetchall()
+            row = cur.fetchone()
             cur.close()
             conn.close()
 
             self.part_combo.clear()
-            if rows:
-                for po_id, prod_id, rem in rows:
-                    display = f"{prod_id} ({rem})"
-                    self.part_combo.addItem(display, (prod_id, po_id))
-                self.part_combo.setEnabled(True)
+            if row:
+                prod_id = row[0]
+                self.part_combo.addItem(prod_id, prod_id)   # display=Product_ID, data=Product_ID
             else:
-                self.part_combo.addItem("No products available", None)
-                self.part_combo.setEnabled(False)
+                self.part_combo.addItem("No product", None)
+            self.part_combo.setEnabled(False)  # read-only display
         except Exception as e:
             self.part_combo.clear()
-            self.part_combo.addItem("Error loading products", None)
+            self.part_combo.addItem("Error loading product", None)
             self.part_combo.setEnabled(False)
-            self.activity_occurred.emit("Product order load error", str(e))
+            self.activity_occurred.emit("Product load error", str(e))
 
     def on_work_order_changed(self):
         """When WO changes, refresh Part list; the remaining display is updated on part selection."""
@@ -249,7 +248,7 @@ class RecordTab(QWidget):
             return
         wo_id = self.work_order_combo.currentData()
         if wo_id:
-            self.load_product_orders()
+            self.load_work_order_product()
         else:
             self.part_combo.clear()
             self.part_combo.addItem("No work order selected", None)
@@ -260,12 +259,11 @@ class RecordTab(QWidget):
         """Update the remaining-quantity label when the selected Part changes."""
         if self.test_running:
             return
-        data = self.part_combo.currentData()
-        if not data:
+        wo_id = self.work_order_combo.currentData()
+        if not wo_id or not self.part_combo.currentData():
             self.remaining_label.setText("Remaining: 0")
             return
-        prod_id, _po_id = data
-        remaining = self.get_product_remaining(self.work_order_combo.currentData(), prod_id)
+        remaining = self.get_product_remaining(wo_id)
         self.remaining_label.setText(f"Remaining: {remaining}")
 
     # -------------------- Product Parameters from DB --------------------
@@ -278,13 +276,13 @@ class RecordTab(QWidget):
             conn = psycopg2.connect(**self.db_config)
             cur = conn.cursor()
             cur.execute("""
-                SELECT "Cell_Count", "Voltage_Upper_Limit", "Voltage_Lower_Limit",
-                       "Resistance_Upper_Limit", "Resistance_Lower_Limit",
-                       "Holding_Duration",
-                       "Voltage_Range_Threshold", "Voltage_SD_Threshold", "Voltage_COV_Threshold",
-                       "Resistance_Range_Threshold", "Resistance_SD_Threshold", "Resistance_COV_Threshold"
+                SELECT cell_count, voltage_upper_limit, voltage_lower_limit,
+                       resistance_upper_limit, resistance_lower_limit,
+                       holding_duration,
+                       voltage_range_threshold, voltage_sd_threshold, voltage_cov_threshold,
+                       resistance_range_threshold, resistance_sd_threshold, resistance_cov_threshold
                 FROM product
-                WHERE "ID" = %s
+                WHERE id = %s
             """, (part_id,))
             row = cur.fetchone()
             cur.close()
@@ -312,15 +310,12 @@ class RecordTab(QWidget):
             return None
 
     # ---------------- Work Order / Product Order Helpers ----------------
-    def get_product_remaining(self, wo_id, product_id):
-        """Get remaining quantity for a specific WO+Product combination."""
+    def get_product_remaining(self, wo_id):
+        """Get remaining quantity for a specific work order."""
         try:
             conn = psycopg2.connect(**self.db_config)
             cur = conn.cursor()
-            cur.execute(
-                'SELECT "Remaining" FROM product_order WHERE "WO_ID" = %s AND "Product_ID" = %s',
-                (wo_id, product_id)
-            )
+            cur.execute('SELECT remaining FROM work_order WHERE id = %s', (wo_id,))
             row = cur.fetchone()
             cur.close()
             conn.close()
@@ -328,29 +323,29 @@ class RecordTab(QWidget):
         except Exception:
             return 0
 
-    def update_product_remaining(self, cur, po_id, delta=-1):
-        """Decrement (or increment) remaining quantity for a WO+Product combination."""
+    def update_product_remaining(self, cur, wo_id, delta=-1):
+        """Decrement (or increment) remaining quantity for a work order."""
         try:
             cur.execute(
-                'SELECT "Remaining" FROM product_order WHERE "ID" = %s',
-                (po_id,)
+                'SELECT remaining FROM work_order WHERE id = %s',
+                (wo_id,)
             )
             row = cur.fetchone()
             if row:
                 new_rem = max(0, row[0] + delta)
                 cur.execute(
-                    'UPDATE product_order SET "Remaining" = %s WHERE "ID" = %s',
-                    (new_rem, po_id)
+                    'UPDATE work_order SET remaining = %s WHERE id = %s',
+                    (new_rem, wo_id)
                 )
         except Exception as e:
-            self.activity_occurred.emit("Product order update error", str(e))
+            self.activity_occurred.emit("Work order update error", str(e))
 
-    def create_battery_unit(self, cur, serial_number, po_id):
+    def create_battery_unit(self, cur, serial_number, wo_id):
         try:
-            
+
             cur.execute(
-                'INSERT INTO battery_unit ("ID", "PO_ID") VALUES (%s, %s)',
-                (serial_number, po_id)
+                'INSERT INTO battery_unit (id, wo_id) VALUES (%s, %s)',
+                (serial_number, wo_id)
             )
         except Exception as e:
             self.activity_occurred.emit("Battery unit creation error", str(e))
@@ -362,7 +357,7 @@ class RecordTab(QWidget):
         """
         Insert a test result into `bs_result` table.
         The table does not include part_id or work_order_id directly, but we store
-        Employee_ID, Unit_ID (serial), and timestamp.
+        employee_id, unit_id (serial), and timestamp.
         """
         try:
             # Use current timestamp for Produced_Time
@@ -370,11 +365,11 @@ class RecordTab(QWidget):
             # We'll treat Voltage and Resistance as the mean values
             insert_sql = """
                 INSERT INTO bs_result (
-                    "Employee_ID", "Unit_ID", "Produced_Time",
-                    "Voltage", "Voltage_Max", "Voltage_Min", "Voltage_Mean",
-                    "Voltage_Range", "Voltage_SD", "Voltage_CV",
-                    "Resistance", "Resistance_Max", "Resistance_Min", "Resistance_Mean",
-                    "Resistance_Range", "Resistance_SD", "Resistance_CV"
+                    employee_id, unit_id, produced_time,
+                    voltage, voltage_max, voltage_min, voltage_mean,
+                    voltage_range, voltage_sd, voltage_cv,
+                    resistance, resistance_max, resistance_min, resistance_mean,
+                    resistance_range, resistance_sd, resistance_cv
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """
             cur.execute(insert_sql, (
@@ -442,13 +437,11 @@ class RecordTab(QWidget):
 
         # Gather inputs
         self.serial_number = self.serial_edit.text().strip()
-        self.employee_id = self.employee_combo.currentData()        # stored employee ID (int)
+        self.employee_id = self.employee_combo.currentData()        # stored employee ID (str)
         self.work_order_id = self.work_order_combo.currentData()  # WO ID (str)
 
-        # Part selection is a (Product_ID, PO_ID) tuple, or None when nothing is selected.
-        part_selection = self.part_combo.currentData()
-        self.part_id = part_selection[0] if part_selection else None
-        self.product_order_id = part_selection[1] if part_selection else None
+        # Part is derived from the selected work order (read-only display).
+        self.part_id = self.part_combo.currentData()
 
         # --- Validations ---
         if not self.work_order_id:
@@ -465,7 +458,7 @@ class RecordTab(QWidget):
         try:
             conn = psycopg2.connect(**self.db_config)
             cur = conn.cursor()
-            cur.execute('SELECT "ID" FROM battery_unit WHERE "ID" = %s', (self.serial_number,))
+            cur.execute('SELECT id FROM battery_unit WHERE id = %s', (self.serial_number,))
             exists = cur.fetchone() is not None
             cur.close()
             conn.close()
@@ -488,8 +481,8 @@ class RecordTab(QWidget):
             QMessageBox.warning(self, "Warning", "Please select a valid Part ID.")
             return
 
-        # Check remaining quantity for this WO+Product
-        remaining = self.get_product_remaining(self.work_order_id, self.part_id)
+        # Check remaining quantity for this work order
+        remaining = self.get_product_remaining(self.work_order_id)
         if remaining <= 0:
             self.activity_occurred.emit("Test start rejected", f"Product {self.part_id} out of stock.")
             QMessageBox.warning(self, "Warning", f"No remaining units for Part {self.part_id}.")
@@ -589,6 +582,7 @@ class RecordTab(QWidget):
             return
 
         th = self.part_data
+        th['duration'] = max(0.01, th['duration'])
         in_range = (th['voltage_lower'] <= voltage <= th['voltage_upper']) and \
                    (th['resistance_lower'] <= resistance <= th['resistance_upper'])
         no_battery = self.is_no_battery(voltage, resistance)
@@ -646,7 +640,7 @@ class RecordTab(QWidget):
         self.start_btn.setEnabled(True)
         self.stop_btn.setEnabled(False)
         self.work_order_combo.setEnabled(True)
-        self.part_combo.setEnabled(True)
+        self.part_combo.setEnabled(False)
         self.serial_edit.setEnabled(True)
         self.serial_edit.clear()
         self.employee_combo.setEnabled(True)
@@ -703,8 +697,8 @@ class RecordTab(QWidget):
             conn = psycopg2.connect(**self.db_config)
             cur = conn.cursor()
 
-            # Create battery unit that mapped with product order
-            self.create_battery_unit(cur, self.serial_number, self.product_order_id)
+            # Create battery unit mapped to the work order
+            self.create_battery_unit(cur, self.serial_number, self.work_order_id)
 
             # Save result to bs_result table
             self.save_result_to_db(
@@ -715,8 +709,8 @@ class RecordTab(QWidget):
                 self.resistance, resistance_max, resistance_min, resistance_mean, resistance_range, resistance_sd, resistance_cv
             )
 
-            # Decrement remaining quantity in product_order
-            self.update_product_remaining(cur, self.product_order_id, delta=-1)
+            # Decrement remaining quantity in work_order
+            self.update_product_remaining(cur, self.work_order_id, delta=-1)
 
             conn.commit()
         except Exception as e:
@@ -752,7 +746,7 @@ class RecordTab(QWidget):
                 self.part_combo.setCurrentIndex(temp_poinfo_list.index(temp_poinfo))
 
         # Update remaining display
-        remaining = self.get_product_remaining(self.work_order_id, self.part_id)
+        remaining = self.get_product_remaining(self.work_order_id)
         self.remaining_label.setText(f"Remaining: {remaining}")
 
         self.activity_occurred.emit(
@@ -775,7 +769,7 @@ class RecordTab(QWidget):
             self.start_btn.setEnabled(True)
             self.stop_btn.setEnabled(False)
             self.work_order_combo.setEnabled(True)
-            self.part_combo.setEnabled(True)
+            self.part_combo.setEnabled(False)
             self.serial_edit.setEnabled(True)
             self.employee_combo.setEnabled(True)
             self.delete_progress_bars()

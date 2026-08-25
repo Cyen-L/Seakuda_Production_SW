@@ -86,26 +86,26 @@ class HistoryTab(QWidget):
 
         # Query the battery test results, joining the tables needed to recover part and work order identifiers
         query = """
-            SELECT r."Produced_Time" AS produced_time,
-                   r."Unit_ID" AS serial_number,
-                   r."Employee_ID" AS employee_id,
-                   po."WO_ID" AS work_order_id,
-                   po."Product_ID" AS part_id,
-                   p."Voltage_Upper_Limit" AS voltage_upper,
-                   p."Voltage_Lower_Limit" AS voltage_lower,
-                   p."Resistance_Upper_Limit" AS resistance_upper,
-                   p."Resistance_Lower_Limit" AS resistance_lower,
-                   r."Voltage_Range" AS voltage_range,
-                   r."Voltage_SD" AS voltage_sd,
-                   r."Voltage_CV" AS voltage_cv,
-                   r."Resistance_Range" AS resistance_range,
-                   r."Resistance_SD" AS resistance_sd,
-                   r."Resistance_CV" AS resistance_cv
+            SELECT r.produced_time AS produced_time,
+                   r.unit_id AS serial_number,
+                   r.employee_id AS employee_id,
+                   wo.id AS work_order_id,
+                   wo.product_id AS part_id,
+                   p.voltage_upper_limit AS voltage_upper,
+                   p.voltage_lower_limit AS voltage_lower,
+                   p.resistance_upper_limit AS resistance_upper,
+                   p.resistance_lower_limit AS resistance_lower,
+                   r.voltage_range AS voltage_range,
+                   r.voltage_sd AS voltage_sd,
+                   r.voltage_cv AS voltage_cv,
+                   r.resistance_range AS resistance_range,
+                   r.resistance_sd AS resistance_sd,
+                   r.resistance_cv AS resistance_cv
             FROM bs_result r
-            JOIN battery_unit bu ON bu."ID" = r."Unit_ID"
-            JOIN product_order po ON po."ID" = bu."PO_ID"
-            LEFT JOIN product p ON p."ID" = po."Product_ID"
-            ORDER BY r."Produced_Time" DESC
+            JOIN battery_unit bu ON bu.id = r.unit_id
+            JOIN work_order wo ON wo.id = bu.wo_id
+            LEFT JOIN product p ON p.id = wo.product_id
+            ORDER BY r.produced_time DESC
         """
 
         data_rows = []
