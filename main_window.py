@@ -1,7 +1,7 @@
 # Main window for the AT526B Battery Tester application
 
 # Import libraries
-from PyQt5.QtWidgets import QMainWindow, QPushButton, QTabWidget
+from PyQt5.QtWidgets import QMainWindow, QTabWidget
 from PyQt5.QtCore import pyqtSlot
 
 # Import local modules
@@ -61,8 +61,9 @@ class MainWindow(QMainWindow):
         # Initialize the serial thread
         self.serial_thread = None
 
-        # Record command-button clicks to the Log tab without changing each tab's callbacks
-        self._track_button_clicks()
+        # Log clicks for buttons that do not already report their own activity.
+        self.hist_tab.refresh_btn.clicked.connect(lambda: self.log_event("User action", "Button clicked", "Refresh"))
+        self.log_tab.clear_btn.clicked.connect(lambda: self.log_event("User action", "Button clicked", "Clear"))
 
         # Log the application start event
         self.log_event("Application", "Started", "AT526B Battery Tester V1.0")
@@ -74,19 +75,6 @@ class MainWindow(QMainWindow):
 
         # Add a new event to the Log tab
         self.log_tab.add_entry(category, event, details)
-
-    def _track_button_clicks(self):
-        """
-        Record command-button clicks without changing each tab's callbacks.
-        Capturing ``button`` as a lambda default preserves the current widget for
-        each signal connection, rather than using the last button from the loop.
-        """
-
-        # Find all QPushButton instances in the MainWindow
-        for button in self.findChildren(QPushButton):
-
-            # Connect the clicked signal of each button to a lambda function that logs the event
-            button.clicked.connect(lambda checked=False, button=button: self.log_event("User action", "Button clicked", button.text()))
 
     def on_tab_changed(self, index):
         """

@@ -1,15 +1,23 @@
-# history_tab.py
-import csv
+# Import libraries
+import psycopg2
+from psycopg2.extras import RealDictCursor
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, QTableWidgetItem, QPushButton, QHeaderView)
 from PyQt5.QtCore import Qt
 
+# Import local modules
+from utils import load_db_config
+
+
 class HistoryTab(QWidget):
     """
-    Display the result.csv fields as a sortable test-result table.
+    Display recent battery test results from PostgreSQL as a sortable table.
     """
 
     def __init__(self):
         super().__init__()
+
+        # Database configuration (loaded from config.ini next to the application)
+        self.db_config = load_db_config()
 
         # Initialize the user interface
         self.init_ui()
@@ -25,7 +33,7 @@ class HistoryTab(QWidget):
         # Initialize the main layout for the tab
         layout = QVBoxLayout()
 
-        # Create a horizontal layout for the refresh button to reload the test results from the CSV file
+        # Create a horizontal layout for the refresh button to reload the test results from the database
         btn_layout = QHBoxLayout()
         self.refresh_btn = QPushButton("Refresh")
         self.refresh_btn.clicked.connect(self.load_data)
@@ -46,10 +54,10 @@ class HistoryTab(QWidget):
 
     def load_data(self):
         """
-        Reload persisted test results and format them for operator review.
+        Reload test results from PostgreSQL and format them for operator review.
         """
 
-        # Initialize the columns to display in the table, matching the fields in result.csv
+        # Columns mirror the fields the application previously persisted to result.csv.
         columns = [
             'date', 'time', 'part_id', 'serial_number', 'employee_id', 'work_order_id',
             'voltage_upper', 'voltage_lower', 'resistance_upper', 'resistance_lower',
@@ -76,38 +84,75 @@ class HistoryTab(QWidget):
         headers = [format_header(col) for col in columns]
         self.table.setHorizontalHeaderLabels(headers)
 
-        # Initialize a list to hold the rows of data read from the CSV file
+        # Query the battery test results, joining the tables needed to recover part and work order identifiers
+        query = """
+            SELECT r."Produced_Time" AS produced_time,
+                   r."Unit_ID" AS serial_number,
+                   r."Employee_ID" AS employee_id,
+                   po."WO_ID" AS work_order_id,
+                   po."Product_ID" AS part_id,
+                   p."Voltage_Upper_Limit" AS voltage_upper,
+                   p."Voltage_Lower_Limit" AS voltage_lower,
+                   p."Resistance_Upper_Limit" AS resistance_upper,
+                   p."Resistance_Lower_Limit" AS resistance_lower,
+                   r."Voltage_Range" AS voltage_range,
+                   r."Voltage_SD" AS voltage_sd,
+                   r."Voltage_CV" AS voltage_cv,
+                   r."Resistance_Range" AS resistance_range,
+                   r."Resistance_SD" AS resistance_sd,
+                   r."Resistance_CV" AS resistance_cv
+            FROM bs_result r
+            JOIN battery_unit bu ON bu."ID" = r."Unit_ID"
+            JOIN product_order po ON po."ID" = bu."PO_ID"
+            LEFT JOIN product p ON p."ID" = po."Product_ID"
+            ORDER BY r."Produced_Time" DESC
+        """
+
         data_rows = []
 
-        try:
+        # Only query the database when a valid configuration is available; otherwise show an empty table.
+        if self.db_config:
+            try:
+                conn = psycopg2.connect(**self.db_config)
+                cur = conn.cursor(cursor_factory=RealDictCursor)
+                cur.execute(query)
+                rows = cur.fetchall()
+                cur.close()
+                conn.close()
+            except Exception:
+                rows = []
 
-            # Read the result.csv file row by row 
-            with open('result.csv', 'r', encoding='utf-8') as f:
-                reader = csv.DictReader(f)
-                for row in reader:
-                    row_data = []
+            for row in rows:
+                produced_time = row.get('produced_time')
 
-                    # Retrieve each column's value
-                    for col in columns:
-                        val = row.get(col, '')
+                # Split the timestamp into date and time columns, supporting both datetime objects and strings.
+                if hasattr(produced_time, 'strftime'):
+                    date_str = produced_time.strftime("%Y-%m-%d")
+                    time_str = produced_time.strftime("%H:%M:%S")
+                else:
+                    text = str(produced_time or '')
+                    date_str, _, time_str = text.partition(' ')
 
-                        # Round floating-point values to six decimal places if they are from the specified float_columns set
-                        if col in float_columns and val:
-                            try:
-                                num = float(val)
-                                val = f"{num:.6f}"
-                            except ValueError:
-                                pass
+                row_data = [
+                    date_str,
+                    time_str,
+                    row.get('part_id'),
+                    row.get('serial_number'),
+                    row.get('employee_id'),
+                    row.get('work_order_id'),
+                    row.get('voltage_upper'),
+                    row.get('voltage_lower'),
+                    row.get('resistance_upper'),
+                    row.get('resistance_lower'),
+                    row.get('voltage_range'),
+                    row.get('voltage_sd'),
+                    row.get('voltage_cv'),
+                    row.get('resistance_range'),
+                    row.get('resistance_sd'),
+                    row.get('resistance_cv'),
+                ]
 
-                        # Append the formatted value to the row data list
-                        row_data.append(val)
-
-                    # Append the fully formatted row data to the data_rows list
-                    data_rows.append(row_data)
-
-        # Handle the case where the result.csv file does not exist by simply passing, resulting in an empty table.
-        except FileNotFoundError:
-            pass
+                data_rows.append(row_data)
 
         # Set the number of rows in the table
         self.table.setRowCount(len(data_rows))
@@ -115,7 +160,16 @@ class HistoryTab(QWidget):
         # Populate the table with the formatted data rows, centering the text in each cell for better readability.
         for i, row_data in enumerate(data_rows):
             for j, value in enumerate(row_data):
-                item = QTableWidgetItem(str(value))
+                col = columns[j]
+
+                # Round floating-point values to six decimal places if they are from the specified float_columns set
+                if col in float_columns and value is not None:
+                    try:
+                        value = f"{float(value):.6f}"
+                    except (ValueError, TypeError):
+                        pass
+
+                item = QTableWidgetItem('' if value is None else str(value))
                 item.setTextAlignment(Qt.AlignCenter)
                 self.table.setItem(i, j, item)
 

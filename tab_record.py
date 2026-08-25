@@ -6,8 +6,9 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QGr
                              QProgressBar, QMessageBox, QComboBox, QScrollArea)
 from PyQt5.QtCore import QTimer, QDateTime, pyqtSignal, Qt
 
-# Import local modules (only constants)
-from utils import MEASURE_INTERVAL
+# Import local modules
+from utils import MEASURE_INTERVAL, load_db_config
+
 
 class RefreshableComboBox(QComboBox):
     """ComboBox that refreshes its items before showing the popup."""
@@ -31,14 +32,8 @@ class RecordTab(QWidget):
     def __init__(self):
         super().__init__()
 
-        # Database configuration
-        self.db_config = {
-            'host': '192.168.100.2',
-            'port': 5432,
-            'database': 'production_db',
-            'user': 'postgres',
-            'password': 'SkSB1660'
-        }
+        # Database configuration (loaded from config.ini next to the application)
+        self.db_config = load_db_config()
 
         self.connected = False
         self.test_running = False
