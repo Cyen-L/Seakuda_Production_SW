@@ -1,0 +1,770 @@
+This file is a merged representation of a subset of the codebase, containing files not matching ignore patterns, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of a subset of the repository's contents that is considered the most important context.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Files matching these patterns are excluded: env, dist, __pycache__, activity_log.csv, app.log
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+.gitignore
+build.bat
+config.ini
+config.py
+database.py
+logger.py
+main_window.py
+main.py
+README.txt
+run_repomix.bat
+tab_log.py
+tab_run.py
+</directory_structure>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path="build.bat">
+@echo off
+echo Packaging
+python -m PyInstaller --name "Seakuda Polarity Checker" --onedir --windowed main.py
+echo Packaging complete, cleaning up temporary files...
+rmdir /s /q build
+del /q "Seakuda Polarity Checker.spec"
+copy config.ini "dist\Seakuda Polarity Checker\config.ini"
+echo Cleanup complete! The final product is in the dist\Seakuda Polarity Checker V1.0 folder.
+pause
+</file>
+
+<file path="config.ini">
+[database]
+host = 192.168.100.2
+port = 5432
+dbname = production_db
+user = postgres
+password = SkSB1660
+</file>
+
+<file path="config.py">
+# config.py
+import configparser
+from pathlib import Path
+
+CONFIG_FILE = 'config.ini'
+
+def load_config():
+    """
+    Loads the database configuration from config.ini.
+    """
+    config = configparser.ConfigParser()
+    if not Path(CONFIG_FILE).exists():
+        # Default configuration if config.ini does not exist
+        config['database'] = {
+            'host': '192.168.100.2',
+            'port': '5432',
+            'dbname': 'production_db',
+            'user': 'postgres',
+            'password': 'SkSB1660'
+        }
+        with open(CONFIG_FILE, 'w', encoding='utf-8') as f:
+            config.write(f)
+    else:
+        config.read(CONFIG_FILE, encoding='utf-8')
+    
+    return config['database']
+</file>
+
+<file path="logger.py">
+# logger.py
+import csv
+from pathlib import Path
+from PyQt5.QtCore import QDateTime
+
+LOG_FILE = Path(__file__).with_name("activity_log.csv")
+HEADERS = ("Time", "Category", "Event", "Details")
+
+class ActivityLogger:
+    """Manages writing logs to a CSV file and provides an interface for adding entries."""
+
+    def __init__(self):
+        # Ensure the file exists and contains headers
+        if not LOG_FILE.exists():
+            self._write_header()
+
+    def _write_header(self):
+        try:
+            with LOG_FILE.open("w", newline="", encoding="utf-8") as f:
+                writer = csv.writer(f)
+                writer.writerow(HEADERS)
+        except OSError:
+            pass
+
+    def add_entry(self, category, event, details=""):
+        """Add a log entry with the current timestamp."""
+        timestamp = QDateTime.currentDateTime().toString("yyyy-MM-dd HH:mm:ss")
+        entry = (timestamp, str(category), str(event), str(details))
+        try:
+            with LOG_FILE.open("a", newline="", encoding="utf-8") as f:
+                writer = csv.writer(f)
+                writer.writerow(entry)
+        except OSError:
+            pass
+        return entry  # Return the tuple for display purposes
+</file>
+
+<file path="main_window.py">
+# main_window.py
+import sys
+from PyQt5.QtWidgets import QMainWindow, QTabWidget, QMessageBox
+from PyQt5.QtCore import pyqtSlot
+
+from tab_run import RunTab
+from tab_log import LogTab
+from database import get_connection
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Seakuda Polarity Checker V1.0")
+        self.setFixedSize(1200, 800)
+
+        # Create tabs
+        self.tab_widget = QTabWidget()
+        self.setCentralWidget(self.tab_widget)
+
+        # Initialize Run and Log tabs
+        self.run_tab = RunTab()
+        self.log_tab = LogTab()
+
+        # Connect RunTab's log signal to LogTab's add_entry
+        self.run_tab.log_signal.connect(self.log_tab.add_entry)
+
+        # Add tabs
+        self.tab_widget.addTab(self.run_tab, "Run")
+        self.tab_widget.addTab(self.log_tab, "Log")
+
+        # Log application start
+        self.log_tab.add_entry("Application", "Started", "Visual Inspection System")
+
+    def closeEvent(self, event):
+        """Log event when closing the window."""
+        self.log_tab.add_entry("Application", "Closing", "")
+        event.accept()
+</file>
+
+<file path="main.py">
+# main.py
+import sys
+from PyQt5.QtWidgets import QApplication, QMessageBox
+from PyQt5.QtGui import QFont
+
+from database import get_connection
+from main_window import MainWindow
+
+def main():
+    # Test database connection
+    try:
+        conn = get_connection()
+        conn.close()
+    except Exception as e:
+        app = QApplication(sys.argv)  # Create the application to display the message box
+        QMessageBox.critical(None, "Error", f"Cannot connect to the database:\n{e}\n\nThe program will exit.")
+        sys.exit(1)
+
+    # Start GUI
+    app = QApplication(sys.argv)
+    app.setFont(QFont("Arial", 10))
+
+    window = MainWindow()
+    window.show()
+    sys.exit(app.exec_())
+
+if __name__ == "__main__":
+    main()
+</file>
+
+<file path="run_repomix.bat">
+@echo off
+chcp 65001 >nul
+setlocal enabledelayedexpansion
+
+echo ============================================
+echo Preparing to run repomix ...
+echo ============================================
+
+:: 1. Run npx repomix
+::    --format xml         output XML format
+::    --include            only include specified dirs/files (comma separated)
+::    --output             target output path
+echo.
+echo Running repomix, please wait ...
+npx repomix --ignore "env,dist,__pycache__,activity_log.csv,app.log" --output "%OUTPUT_FILE%"
+
+:: 5. Check result
+if %errorlevel% equ 0 (
+    echo.
+    echo ============================================
+    echo Success! XML file generated at:
+    echo %OUTPUT_FILE%
+    echo ============================================
+) else (
+    echo.
+    echo Error occurred, please check messages above.
+)
+
+echo.
+pause
+</file>
+
+<file path="tab_log.py">
+# tab_log.py
+import csv
+from pathlib import Path
+from PyQt5.QtCore import Qt
+from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget,
+                             QTableWidgetItem, QPushButton, QHeaderView,
+                             QAbstractItemView)
+
+from logger import LOG_FILE, HEADERS
+
+class LogTab(QWidget):
+    """
+    Display activity logs, support clearing and auto-refresh.
+    """
+
+    MAX_ENTRIES = 2000
+
+    def __init__(self):
+        super().__init__()
+        self.init_ui()
+        self.load_entries()
+
+    def init_ui(self):
+        layout = QVBoxLayout()
+
+        # Clear button
+        btn_layout = QHBoxLayout()
+        btn_layout.addStretch()
+        self.clear_btn = QPushButton("Clear")
+        self.clear_btn.clicked.connect(self.clear_entries)
+        btn_layout.addWidget(self.clear_btn)
+        layout.addLayout(btn_layout)
+
+        # Table
+        self.table = QTableWidget()
+        self.table.setColumnCount(len(HEADERS))
+        self.table.setHorizontalHeaderLabels(HEADERS)
+        self.table.setAlternatingRowColors(True)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.verticalHeader().setVisible(False)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
+
+        layout.addWidget(self.table)
+        self.setLayout(layout)
+
+    def add_entry(self, category, event, details=""):
+        """Add a new log entry (called externally) and refresh the table display."""
+        # Import the global logger instance from the logger module (defined later)
+        from logger import ActivityLogger
+        logger = ActivityLogger()
+        entry = logger.add_entry(category, event, details)
+        self._add_entry_to_table(entry)
+
+    def load_entries(self):
+        """Load existing logs from the CSV file into the table."""
+        try:
+            with LOG_FILE.open("r", newline="", encoding="utf-8") as f:
+                # Skip the header
+                reader = csv.DictReader(f)
+                entries = [tuple(row.get(h, "") for h in HEADERS) for row in reader]
+        except (OSError, csv.Error):
+            return
+
+        # Only display the most recent MAX_ENTRIES entries
+        for entry in entries[-self.MAX_ENTRIES:]:
+            self._add_entry_to_table(entry)
+
+    def _add_entry_to_table(self, entry):
+        row = self.table.rowCount()
+        self.table.insertRow(row)
+        for col, value in enumerate(entry):
+            item = QTableWidgetItem(str(value))
+            if col == 0:  # Time column centered
+                item.setTextAlignment(Qt.AlignCenter)
+            self.table.setItem(row, col, item)
+
+        # Limit the number of rows
+        while self.table.rowCount() > self.MAX_ENTRIES:
+            self.table.removeRow(0)
+
+        self.table.scrollToBottom()
+
+    def clear_entries(self):
+        """Clear all log entries from the table and the CSV file."""
+        self.table.setRowCount(0)
+        try:
+            with LOG_FILE.open("w", newline="", encoding="utf-8") as f:
+                csv.writer(f).writerow(HEADERS)
+        except OSError:
+            pass
+</file>
+
+<file path=".gitignore">
+/env
+/__pycache__
+/activity_log.csv
+/app.log
+/repomix-output.xml
+/dist
+/build
+</file>
+
+<file path="database.py">
+# database.py
+import psycopg2
+from config import load_config
+
+def get_connection():
+    """创建并返回数据库连接"""
+    cfg = load_config()
+    return psycopg2.connect(
+        host=cfg['host'],
+        port=int(cfg['port']),
+        dbname=cfg['dbname'],
+        user=cfg['user'],
+        password=cfg['password']
+    )
+
+def fetch_active_employees():
+    """
+    查询 pc_access = True 的员工，返回 (id, name) 列表。
+    按姓名排序。
+    """
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute('SELECT id, name FROM employee WHERE pc_access = True ORDER BY name;')
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+    return rows
+
+def check_unit_exists(unit_id):
+    """
+    检查 battery_unit 表中是否存在指定的 id。
+    """
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute('SELECT 1 FROM battery_unit WHERE id = %s', (unit_id,))
+    exists = cur.fetchone() is not None
+    cur.close()
+    conn.close()
+    return exists
+
+def check_unit_passed(unit_id):
+    """
+    Check if the unit has already passed by looking for a result = True entry in pc_result.
+    """
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute('SELECT 1 FROM pc_result WHERE unit_id = %s AND result = %s', (unit_id, True))
+    passed = cur.fetchone() is not None
+    cur.close()
+    conn.close()
+    return passed
+
+def save_result(employee_id, unit_id, check_time, result):
+    """
+    Insert a record into the pc_result table.
+    Fields: employee_id, unit_id, check_time, result (boolean), image_path (NULL).
+    result: "Pass" -> True, "Fail" -> False.
+    """
+    result_bool = (result == "Pass")
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute(
+        'INSERT INTO pc_result (employee_id, unit_id, check_time, result) '
+        'VALUES (%s, %s, %s, %s)',
+        (employee_id, unit_id, check_time, result_bool)
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+</file>
+
+<file path="README.txt">
+SEAKUDA POLARITY CHECKER V1.0 - README
+========================================
+
+PROJECT STRUCTURE (DETAILED)
+----------------------------
+.
+├── activity_log.csv        # CSV log file containing all activity records (auto-generated on first run)
+├── config.ini              # Database connection settings (auto-generated with default values; modify as needed)
+├── config.py               # Module to load configuration from config.ini
+├── database.py             # Handles PostgreSQL connections and queries:
+│                           # - get_connection() – creates a DB connection
+│                           # - fetch_active_employees() – returns employees with PC_Access=True
+│                           # - check_unit_exists(serial) – verifies serial in battery_unit table
+│                           # - check_unit_passed(serial) – checks if serial already has a Pass record
+│                           # - save_pass_result(emp_id, serial, time) – inserts a Pass record
+├── logger.py               # ActivityLogger class for writing entries to activity_log.csv
+├── main.py                 # Application entry point:
+│                           # - Tests database connectivity on startup
+│                           # - Launches the main GUI window
+├── main_window.py          # Main window with QTabWidget containing Run and Log tabs
+├── tab_run.py              # "Run" tab – the primary operation interface:
+│                           # - Serial number input, employee dropdown, timestamp display
+│                           # - PASS and FAIL buttons
+│                           # - Camera preview placeholder
+├── tab_log.py              # "Log" tab – displays the activity log in a table:
+│                           # - Auto-refreshes when new entries are added
+│                           # - Clear button to erase all logs (CSV truncated)
+└── README.md               # This documentation file
+
+USAGE INSTRUCTIONS (UI OPERATION)
+---------------------------------
+This application is provided as a standalone executable (.exe) file. No installation or Python environment is required – simply double‑click the .exe to launch the program.
+
+The main window contains two tabs: "Run" and "Log".
+
+### RUN TAB (Inspection Interface)
+This is the primary screen where operators perform the polarity check.
+
+**UI Elements:**
+1. Serial Number – text input field for the battery unit's serial number.
+2. Employee – dropdown list populated with employees who have PC_Access = True. Click the dropdown to refresh the list from the database.
+3. Timestamp – read‑only field showing the current date and time (updated every second).
+4. Camera Preview – a placeholder frame (reserved for future camera integration); currently shows a static label.
+5. PASS Button – large green button to record a successful polarity check.
+6. FAIL Button – large red button (currently has no function; reserved for future use).
+
+**Complete Workflow (Step‑by‑Step):**
+
+Step 1 – Launch the application
+   - Double‑click the .exe file.
+   - The program automatically tests the connection to the PostgreSQL database.
+   - If the connection fails, an error dialog appears and the program exits. Otherwise, the main window opens.
+
+Step 2 – Select an employee
+   - Click the "Employee" dropdown to load the list of authorized employees.
+   - The list is retrieved from the database (PC_Access = True) and sorted alphabetically by name.
+   - Choose the employee performing the check.
+
+Step 3 – Enter the serial number
+   - Type or scan the battery unit's serial number into the "Serial Number" field.
+   - Ensure the serial is exactly as stored in the database (case‑sensitive).
+
+Step 4 – Perform the check (PASS)
+   - Click the green "PASS" button.
+   - The program performs the following validations automatically:
+       a) Checks that the serial number is not empty.
+       b) Verifies that the serial exists in the "battery_unit" table.
+          - If not found, a warning appears and the action is logged as "Unit not found".
+       c) Checks whether this serial already has a Pass record in "pc_result".
+          - If it has already passed, a message is shown and the action is logged as "Already passed".
+   - If all validations pass:
+       - The current time is captured.
+       - A new record is inserted into "pc_result" with:
+           - Employee_ID (from selected employee)
+           - Unit_ID (the serial)
+           - Check_Time (current timestamp)
+           - Result = 'Pass'
+           - Image_Path = 'N/A' (fixed placeholder)
+       - A success message appears, the serial input field is cleared, and the event is logged as "Pass saved".
+
+Step 5 – Handle failures (FAIL)
+   - The red "FAIL" button is intentionally inactive. It does not perform any action or logging. This is by design – only successful PASS checks are recorded.
+
+Step 6 – Review the log
+   - Switch to the "Log" tab to view all recorded activities.
+   - The table displays the most recent 2000 entries (older entries are truncated).
+   - Entries include timestamps, categories (e.g., Application, User action, Pass saved, Error), event descriptions, and details.
+   - Use the "Clear" button to delete all log entries (both from the table and the CSV file). The header row remains.
+
+Step 7 – Close the application
+   - Click the window's close button (X).
+   - An "Application Closing" entry is automatically added to the log before the program exits.
+
+ADDITIONAL NOTES FOR OPERATORS
+------------------------------
+- The database connection settings are stored in "config.ini" (located in the same folder as the .exe). If connection parameters change, edit this file manually (host, port, dbname, user, password).
+- The log file "activity_log.csv" is also saved in the application folder. It can be opened with any text editor or spreadsheet software for external review.
+- The employee list is refreshed every time you click the dropdown, so newly added employees with PC_Access become available immediately.
+- The "Timestamp" field is for operator reference only; it is not automatically used by the system (the system records its own time when saving a PASS record).
+
+--- End of README ---
+</file>
+
+<file path="tab_run.py">
+# tab_run.py
+import datetime
+import logging
+from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
+                             QGroupBox, QLabel, QLineEdit, QComboBox,
+                             QPushButton, QMessageBox, QFrame)
+from PyQt5.QtCore import QTimer, pyqtSignal, Qt
+
+from database import (fetch_active_employees, check_unit_exists,
+                      check_unit_passed, save_result)
+
+logger = logging.getLogger(__name__)
+
+class RefreshableComboBox(QComboBox):
+    """A ComboBox that automatically refreshes its options when clicked."""
+    def __init__(self, refresh_func=None, parent=None):
+        super().__init__(parent)
+        self._refresh_func = refresh_func
+
+    def showPopup(self):
+        if self._refresh_func is not None:
+            self._refresh_func()
+        super().showPopup()
+
+
+class RunTab(QWidget):
+    """Visual Inspection Run Tab."""
+
+    # Define log signal, received by the main window
+    log_signal = pyqtSignal(str, str, str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.employee_map = {}  # {display text: employee ID}
+        self.init_ui()
+
+        # Timer to update the timestamp
+        self.timer = QTimer()
+        self.timer.timeout.connect(self.update_timestamp)
+        self.timer.start(1000)
+        self.update_timestamp()  # Update immediately once
+
+        # Initial load of employees
+        self.load_employees()
+
+    def init_ui(self):
+        main_layout = QVBoxLayout()
+
+        # ---- Top Panel: Input Area ----
+        top_group = QGroupBox("Inspection Data")
+        form_layout = QFormLayout()
+        form_layout.setVerticalSpacing(10)
+        form_layout.setContentsMargins(20, 10, 20, 10)
+        top_group.setLayout(form_layout)
+
+        # Serial Number
+        self.serial_edit = QLineEdit()
+        form_layout.addRow("Serial Number:", self.serial_edit)
+
+        # Employee (using a refreshable combo box)
+        self.employee_combo = RefreshableComboBox(refresh_func=self.load_employees)
+        self.employee_combo.setEditable(False)
+        form_layout.addRow("Employee:", self.employee_combo)
+
+        # Timestamp (read-only)
+        self.timestamp_edit = QLineEdit()
+        self.timestamp_edit.setReadOnly(True)
+        form_layout.addRow("Timestamp:", self.timestamp_edit)
+
+        top_group.setLayout(form_layout)
+        main_layout.addWidget(top_group, 0)
+
+        # ---- Bottom Panel: Camera Placeholder + Buttons ----
+        bottom_group = QGroupBox("Camera Preview")
+        bottom_layout = QVBoxLayout()
+
+        # Camera placeholder area (a framed QFrame)
+        self.camera_frame = QFrame()
+        self.camera_frame.setFrameShape(QFrame.StyledPanel)
+        self.camera_frame.setFrameShadow(QFrame.Sunken)
+        self.camera_frame.setMinimumHeight(250)
+        # Place a label in the middle of the frame
+        camera_label = QLabel("Camera Preview Placeholder")
+        camera_label.setAlignment(Qt.AlignCenter)
+        camera_label.setStyleSheet("font-size: 16pt; color: gray;")
+        # Use a layout to center the label
+        frame_layout = QVBoxLayout(self.camera_frame)
+        frame_layout.addWidget(camera_label)
+        bottom_layout.addWidget(self.camera_frame)
+
+        # Button row
+        btn_layout = QHBoxLayout()
+        self.pass_btn = QPushButton("PASS")
+        self.pass_btn.clicked.connect(lambda: self.on_button("Pass"))
+        self.fail_btn = QPushButton("FAIL")
+        self.fail_btn.clicked.connect(lambda: self.on_button("Fail"))
+        btn_layout.addStretch()
+
+        pass_btn_style = """
+                    QPushButton {
+                        height: 80px;
+                        font-size: 28pt;
+                        font-weight: bold;
+                        color: Black;
+                        border: 2px solid Black;
+                        border-radius: 8px;
+                        padding: 10px 0;
+                        background-color: #dfffdf;
+                    }
+                """
+        fail_btn_style = """
+                    QPushButton {
+                        height: 80px;
+                        font-size: 28pt;
+                        font-weight: bold;
+                        color: Black;
+                        border: 2px solid Black;
+                        border-radius: 8px;
+                        padding: 10px 0;
+                        background-color: #ffdfdf;
+                    }
+                """
+        self.pass_btn.setStyleSheet(pass_btn_style)
+        self.fail_btn.setStyleSheet(fail_btn_style)
+
+        btn_layout.addWidget(self.pass_btn, 1)
+        btn_layout.addWidget(self.fail_btn, 1)
+        btn_layout.setSpacing(10)
+        btn_layout.addStretch()
+        bottom_layout.addLayout(btn_layout)
+
+        bottom_group.setLayout(bottom_layout)
+        main_layout.addWidget(bottom_group, 1)
+
+        self.setLayout(main_layout)
+
+    # -------------------- Load Employees --------------------
+    def load_employees(self):
+        """Load the list of employees from the database and update the combo box options."""
+        try:
+            rows = fetch_active_employees()
+            current_selection = self.employee_combo.currentText()
+            self.employee_combo.clear()
+            self.employee_map.clear()
+            display_list = []
+            for emp_id, name in rows:
+                display = name   # Only display the name, can be changed to name (ID) if needed
+                self.employee_map[display] = emp_id
+                display_list.append(display)
+            self.employee_combo.addItems(display_list)
+
+            # Restore the previously selected item (if it still exists)
+            if current_selection and current_selection in display_list:
+                self.employee_combo.setCurrentText(current_selection)
+            elif display_list:
+                self.employee_combo.setCurrentIndex(0)
+            else:
+                self.employee_combo.setCurrentText("")
+                self.log_signal.emit("Warning", "No employees found", "pc_access=True")
+        except Exception as e:
+            error_msg = f"Failed to load employee list: {e}"
+            self.log_signal.emit("Error", "Employee load error", error_msg)
+            QMessageBox.critical(self, "Error", error_msg)
+
+    # -------------------- Update Timestamp --------------------
+    def update_timestamp(self):
+        now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        self.timestamp_edit.setText(now)
+
+    # -------------------- Pass Button Logic --------------------
+    def on_button(self, result):
+        serial = self.serial_edit.text().strip()
+        if not serial:
+            QMessageBox.warning(self, "Warning", "Please enter the Serial Number.")
+            self.log_signal.emit("User action", "Pass rejected", "No Serial Number entered.")
+            return
+
+        # 1. Check if the Serial Number exists
+        try:
+            if not check_unit_exists(serial):
+                msg = f"Serial number does not exist: {serial}."
+                QMessageBox.warning(self, "Warning", msg)
+                self.log_signal.emit("Pass rejected", "Unit not found", serial)
+                return
+        except Exception as e:
+            error_msg = f"Failed to check if Serial number exists: {e}"
+            self.log_signal.emit("Error", "Database error", error_msg)
+            QMessageBox.critical(self, "Database Error", error_msg)
+            return
+
+        # 2. Check if it has already passed
+        try:
+            if check_unit_passed(serial):
+                msg = f"Serial number has already passed the Polarity Check: {serial}"
+                QMessageBox.information(self, "Info", msg)
+                self.log_signal.emit("Pass rejected", "Already passed", serial)
+                return
+        except Exception as e:
+            error_msg = f"Failed to check Pass record: {e}"
+            self.log_signal.emit("Error", "Database error", error_msg)
+            QMessageBox.critical(self, "Database Error", error_msg)
+            return
+
+        # 3. Get employee information
+        selected = self.employee_combo.currentText()
+        if not selected:
+            QMessageBox.warning(self, "Warning", "Please select an employee.")
+            self.log_signal.emit("Pass rejected", "No employee selected", "")
+            return
+
+        employee_id = self.employee_map.get(selected)
+        if employee_id is None:
+            error_msg = "Invalid employee selection, please select another employee."
+            QMessageBox.critical(self, "Error", error_msg)
+            self.log_signal.emit("Error", "Invalid employee", selected)
+            return
+
+        check_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+        # 4. Save the result to the database
+        try:
+            save_result(employee_id, serial, check_time, result)
+            success_msg = f"{result} record saved: Employee ID={employee_id}, Serial Number={serial}, Time={check_time}"
+            self.log_signal.emit("Pass saved", success_msg, "")
+            self.serial_edit.clear()
+            QMessageBox.information(self, "Success", f"Record saved.")
+        except Exception as e:
+            error_msg = f"Failed to save Pass record: {e}"
+            self.log_signal.emit("Error", "Save failed", error_msg)
+            QMessageBox.critical(self, "Database Error", error_msg)
+</file>
+
+</files>
