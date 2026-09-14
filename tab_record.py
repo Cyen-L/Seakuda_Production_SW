@@ -1,13 +1,12 @@
 # Import libraries
 import numpy as np
-import psycopg2
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QGridLayout,
                              QGroupBox, QLabel, QLineEdit, QPushButton,
                              QProgressBar, QMessageBox, QComboBox, QScrollArea)
 from PyQt5.QtCore import QTimer, QDateTime, pyqtSignal, Qt
 
 # Import local modules
-from utils import MEASURE_INTERVAL, load_db_config
+from utils import MEASURE_INTERVAL
 
 
 class RefreshableComboBox(QComboBox):
@@ -29,11 +28,11 @@ class RecordTab(QWidget):
     request_thresholds = pyqtSignal()
     activity_occurred = pyqtSignal(str, str)
 
-    def __init__(self):
+    def __init__(self, store):
         super().__init__()
 
-        # Database configuration (loaded from config.ini next to the application)
-        self.db_config = load_db_config()
+        # Offline-first data layer, shared with the main window's sync timers.
+        self.store = store
 
         self.connected = False
         self.test_running = False
@@ -165,82 +164,41 @@ class RecordTab(QWidget):
     # ------------------------ Database Loaders ------------------------
     def load_employees(self):
         """Load employee names with bs_access=True, store ID, display Name."""
-        try:
-            conn = psycopg2.connect(**self.db_config)
-            cur = conn.cursor()
-            cur.execute('SELECT id, name FROM employee WHERE bs_access = TRUE')
-            rows = cur.fetchall()
-            cur.close()
-            conn.close()
+        rows = self.store.load_employees()
 
-            self.employee_combo.clear()
-            if rows:
-                for emp_id, name in rows:
-                    self.employee_combo.addItem(name, emp_id)   # display=Name, data=ID
-            else:
-                self.employee_combo.addItem("No employees available", None)
-        except Exception as e:
-            self.employee_combo.clear()
-            self.employee_combo.addItem("Error loading employees", None)
-            self.activity_occurred.emit("Employee load error", str(e))
+        self.employee_combo.clear()
+        if rows:
+            for emp_id, name in rows:
+                self.employee_combo.addItem(name, emp_id)   # display=Name, data=ID
+        else:
+            self.employee_combo.addItem("No employees available", None)
 
     def load_work_orders(self):
         """Load work orders that still have remaining quantity."""
-        try:
-            conn = psycopg2.connect(**self.db_config)
-            cur = conn.cursor()
-            cur.execute('SELECT id FROM work_order WHERE remaining != 0')
-            rows = cur.fetchall()
-            cur.close()
-            conn.close()
+        rows = self.store.load_work_orders()
 
-            self.work_order_combo.clear()
-            if rows:
-                for (wo_id,) in rows:
-                    self.work_order_combo.addItem(wo_id, wo_id)
-            else:
-                self.work_order_combo.addItem("No ongoing work orders", None)
-        except Exception as e:
-            self.work_order_combo.clear()
-            self.work_order_combo.addItem("Error loading work orders", None)
-            self.activity_occurred.emit("Work order load error", str(e))
-        finally:
-            self.on_work_order_changed()   # update part combo
+        self.work_order_combo.clear()
+        if rows:
+            for wo_id, _remaining in rows:
+                self.work_order_combo.addItem(wo_id, wo_id)
+        else:
+            self.work_order_combo.addItem("No ongoing work orders", None)
+
+        self.on_work_order_changed()   # update part combo
 
     def load_work_order_product(self):
         """Load the product for the selected WO into the read-only Part combo."""
         wo_id = self.work_order_combo.currentData()
-        if not wo_id:
-            self.part_combo.clear()
+        prod_id = self.store.get_work_order_product_id(wo_id) if wo_id else None
+
+        self.part_combo.clear()
+        if prod_id:
+            self.part_combo.addItem(prod_id, prod_id)   # display=Product_ID, data=Product_ID
+        elif wo_id:
+            self.part_combo.addItem("No product", None)
+        else:
             self.part_combo.addItem("No work order selected", None)
-            self.part_combo.setEnabled(False)
-            return
-
-        try:
-            conn = psycopg2.connect(**self.db_config)
-            cur = conn.cursor()
-            cur.execute(
-                'SELECT p.id FROM work_order wo '
-                'JOIN product p ON p.id = wo.product_id '
-                'WHERE wo.id = %s',
-                (wo_id,)
-            )
-            row = cur.fetchone()
-            cur.close()
-            conn.close()
-
-            self.part_combo.clear()
-            if row:
-                prod_id = row[0]
-                self.part_combo.addItem(prod_id, prod_id)   # display=Product_ID, data=Product_ID
-            else:
-                self.part_combo.addItem("No product", None)
-            self.part_combo.setEnabled(False)  # read-only display
-        except Exception as e:
-            self.part_combo.clear()
-            self.part_combo.addItem("Error loading product", None)
-            self.part_combo.setEnabled(False)
-            self.activity_occurred.emit("Product load error", str(e))
+        self.part_combo.setEnabled(False)  # read-only display
 
     def on_work_order_changed(self):
         """When WO changes, refresh Part list; the remaining display is updated on part selection."""
@@ -269,119 +227,15 @@ class RecordTab(QWidget):
     # -------------------- Product Parameters from DB --------------------
     def load_product_params(self, part_id):
         """
-        Retrieve product parameters from `product` table for the given Product_ID.
+        Retrieve product parameters from the database (or the offline cache).
         Returns a dict with keys matching the old `part_data` structure.
         """
-        try:
-            conn = psycopg2.connect(**self.db_config)
-            cur = conn.cursor()
-            cur.execute("""
-                SELECT cell_count, voltage_upper_limit, voltage_lower_limit,
-                       resistance_upper_limit, resistance_lower_limit,
-                       holding_duration,
-                       voltage_range_threshold, voltage_sd_threshold, voltage_cov_threshold,
-                       resistance_range_threshold, resistance_sd_threshold, resistance_cov_threshold
-                FROM product
-                WHERE id = %s
-            """, (part_id,))
-            row = cur.fetchone()
-            cur.close()
-            conn.close()
-            if row is None:
-                return None
-            # Map to the same keys used in old parts.csv
-            return {
-                'part_id': part_id,
-                'cell_count': row[0],
-                'voltage_upper': row[1],
-                'voltage_lower': row[2],
-                'resistance_upper': row[3],
-                'resistance_lower': row[4],
-                'duration': row[5],
-                'voltage_range_threshold': row[6],
-                'voltage_sd_threshold': row[7],
-                'voltage_cv_threshold': row[8],
-                'resistance_range_threshold': row[9],
-                'resistance_sd_threshold': row[10],
-                'resistance_cv_threshold': row[11]
-            }
-        except Exception as e:
-            self.activity_occurred.emit("Product param load error", str(e))
-            return None
+        return self.store.load_product(part_id)
 
     # ---------------- Work Order / Product Order Helpers ----------------
     def get_product_remaining(self, wo_id):
         """Get remaining quantity for a specific work order."""
-        try:
-            conn = psycopg2.connect(**self.db_config)
-            cur = conn.cursor()
-            cur.execute('SELECT remaining FROM work_order WHERE id = %s', (wo_id,))
-            row = cur.fetchone()
-            cur.close()
-            conn.close()
-            return row[0] if row else 0
-        except Exception:
-            return 0
-
-    def update_product_remaining(self, cur, wo_id, delta=-1):
-        """Decrement (or increment) remaining quantity for a work order."""
-        try:
-            cur.execute(
-                'SELECT remaining FROM work_order WHERE id = %s',
-                (wo_id,)
-            )
-            row = cur.fetchone()
-            if row:
-                new_rem = max(0, row[0] + delta)
-                cur.execute(
-                    'UPDATE work_order SET remaining = %s WHERE id = %s',
-                    (new_rem, wo_id)
-                )
-        except Exception as e:
-            self.activity_occurred.emit("Work order update error", str(e))
-
-    def create_battery_unit(self, cur, serial_number, wo_id):
-        try:
-
-            cur.execute(
-                'INSERT INTO battery_unit (id, wo_id) VALUES (%s, %s)',
-                (serial_number, wo_id)
-            )
-        except Exception as e:
-            self.activity_occurred.emit("Battery unit creation error", str(e))
-            raise e
-    # ------------------------ Save Result to DB ------------------------
-    def save_result_to_db(self, cur, part_data, serial_number, employee_id, work_order_id,
-                          final_result, voltage_list, v_max, v_min, v_mean, v_range, v_sd, v_cv,
-                          resistance_list, r_max, r_min, r_mean, r_range, r_sd, r_cv):
-        """
-        Insert a test result into `bs_result` table.
-        The table does not include part_id or work_order_id directly, but we store
-        employee_id, unit_id (serial), and timestamp.
-        """
-        try:
-            # Use current timestamp for Produced_Time
-            now = QDateTime.currentDateTime().toString("yyyy-MM-dd HH:mm:ss")
-            # We'll treat Voltage and Resistance as the mean values
-            insert_sql = """
-                INSERT INTO bs_result (
-                    employee_id, unit_id, produced_time,
-                    voltage, voltage_max, voltage_min, voltage_mean,
-                    voltage_range, voltage_sd, voltage_cv,
-                    resistance, resistance_max, resistance_min, resistance_mean,
-                    resistance_range, resistance_sd, resistance_cv
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """
-            cur.execute(insert_sql, (
-                employee_id, serial_number, now,
-                v_mean, v_max, v_min, v_mean,   # Voltage and Voltage_Mean both set to mean
-                v_range, v_sd, v_cv,
-                r_mean, r_max, r_min, r_mean,
-                r_range, r_sd, r_cv
-            ))
-        except Exception as e:
-            self.activity_occurred.emit("Save result DB error", str(e))
-            raise e
+        return self.store.get_remaining(wo_id)
 
     # ------------------------ UI Updates ------------------------------
     def update_time_display(self):
@@ -433,7 +287,15 @@ class RecordTab(QWidget):
         if self.test_running:
             return
 
-        # Check if Serial Number exists in battery_unit table
+        # Refuse to start when offline and no cached reference data is available.
+        if not self.store.has_cache() and not self.store.is_online():
+            self.activity_occurred.emit("Test start rejected", "No offline data available.")
+            QMessageBox.warning(
+                self, "Warning",
+                "No offline data available.\n\nPlease connect to the network so the reference "
+                "data (employees / products / work orders) can be downloaded first."
+            )
+            return
 
         # Gather inputs
         self.serial_number = self.serial_edit.text().strip()
@@ -454,21 +316,10 @@ class RecordTab(QWidget):
             QMessageBox.warning(self, "Warning", "Please enter a valid Serial Number.")
             return
 
-        # Verify if serial number already exists in battery_unit table
-        try:
-            conn = psycopg2.connect(**self.db_config)
-            cur = conn.cursor()
-            cur.execute('SELECT id FROM battery_unit WHERE id = %s', (self.serial_number,))
-            exists = cur.fetchone() is not None
-            cur.close()
-            conn.close()
-            if exists:
-                self.activity_occurred.emit("Test start rejected", "Serial number already exist.")
-                QMessageBox.warning(self, "Warning", "Serial number already exist.")
-                return
-        except Exception as e:
-            self.activity_occurred.emit("Serial check error", str(e))
-            QMessageBox.critical(self, "Error", "Failed to validate serial number.")
+        # Verify the serial number is not already used (DB when online, local queue when offline).
+        if self.store.unit_exists(self.serial_number):
+            self.activity_occurred.emit("Test start rejected", "Serial number already exist.")
+            QMessageBox.warning(self, "Warning", "Serial number already exist.")
             return
 
         if not self.employee_id:
@@ -649,6 +500,12 @@ class RecordTab(QWidget):
         temp_woid = self.work_order_combo.currentData()
         temp_poinfo = self.part_combo.currentData()
 
+        # Nothing to store when no cell was captured.
+        if not self.voltage or not self.resistance:
+            self.activity_occurred.emit("Test result save failed", "No cell data collected.")
+            QMessageBox.critical(self, "Error", "No cell data was collected; nothing was saved.")
+            return
+
         # Calculate statistics
         voltage_max = max(self.voltage)
         voltage_min = min(self.voltage)
@@ -691,43 +548,13 @@ class RecordTab(QWidget):
         else:
             self.set_status("Test stopped by user or error.", "orange")
 
-        # Persist the result in a single transaction, rolling back on failure.
-        conn = None
-        try:
-            conn = psycopg2.connect(**self.db_config)
-            cur = conn.cursor()
-
-            # Create battery unit mapped to the work order
-            self.create_battery_unit(cur, self.serial_number, self.work_order_id)
-
-            # Save result to bs_result table
-            self.save_result_to_db(
-                cur,
-                self.part_data, self.serial_number, self.employee_id, self.work_order_id,
-                final_result,
-                self.voltage, voltage_max, voltage_min, voltage_mean, voltage_range, voltage_sd, voltage_cv,
-                self.resistance, resistance_max, resistance_min, resistance_mean, resistance_range, resistance_sd, resistance_cv
-            )
-
-            # Decrement remaining quantity in work_order
-            self.update_product_remaining(cur, self.work_order_id, delta=-1)
-
-            conn.commit()
-        except Exception as e:
-            if conn is not None:
-                try:
-                    conn.rollback()
-                except Exception:
-                    pass
-            self.activity_occurred.emit("Test result save failed", str(e))
-            QMessageBox.critical(self, "Error", f"Failed to save results: {e}")
-            return
-        finally:
-            if conn is not None:
-                try:
-                    conn.close()
-                except Exception:
-                    pass
+        # Persist the result; the store writes to the database or buffers locally when offline.
+        produced_time = QDateTime.currentDateTime().toString("yyyy-MM-dd HH:mm:ss")
+        mode = self.store.save_test(
+            self.employee_id, self.work_order_id, self.serial_number, produced_time,
+            voltage_mean, voltage_max, voltage_min, voltage_range, voltage_sd, voltage_cv,
+            resistance_mean, resistance_max, resistance_min, resistance_range, resistance_sd, resistance_cv
+        )
 
         # Refresh the UI now that the result has been persisted.
         self.load_work_orders()  # refresh WO list in case of changes
@@ -749,15 +576,26 @@ class RecordTab(QWidget):
         remaining = self.get_product_remaining(self.work_order_id)
         self.remaining_label.setText(f"Remaining: {remaining}")
 
-        self.activity_occurred.emit(
-            "Test result saved",
-            f"Result: {final_result}; Part: {self.part_id}; Serial: {self.serial_number}; "
-            f"WO: {self.work_order_id}; Remaining: {remaining}"
-        )
-
-        if remaining == 0:
-            QMessageBox.information(self, "Product Completed",
-                                    f"Product {self.part_id} in Work Order {self.work_order_id} is completed!")
+        if mode == 'queue':
+            self.activity_occurred.emit(
+                "Test result queued offline",
+                f"Result: {final_result}; Part: {self.part_id}; Serial: {self.serial_number}; "
+                f"WO: {self.work_order_id}; Remaining: {remaining}"
+            )
+            QMessageBox.information(
+                self, "Saved Offline",
+                "Database unreachable.\n\nThe result was saved locally and will be uploaded "
+                "automatically once the connection is restored."
+            )
+        else:
+            self.activity_occurred.emit(
+                "Test result saved",
+                f"Result: {final_result}; Part: {self.part_id}; Serial: {self.serial_number}; "
+                f"WO: {self.work_order_id}; Remaining: {remaining}"
+            )
+            if remaining == 0:
+                QMessageBox.information(self, "Product Completed",
+                                        f"Product {self.part_id} in Work Order {self.work_order_id} is completed!")
 
         # After test finishes, set focus back to Serial Number input and select all text
         self.serial_edit.setFocus()

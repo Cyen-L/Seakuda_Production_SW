@@ -2,7 +2,7 @@
 
 # Import libraries
 from PyQt5.QtWidgets import QMainWindow, QTabWidget
-from PyQt5.QtCore import pyqtSlot
+from PyQt5.QtCore import QTimer, pyqtSlot
 
 # Import local modules
 from tab_connection import ConnectionTab
@@ -11,6 +11,8 @@ from tab_record import RecordTab
 from tab_history import HistoryTab
 from tab_log import LogTab
 from serial_thread import SerialReaderThread
+from offline_store import OfflineStore
+from utils import load_db_config
 
 class MainWindow(QMainWindow):
     """
@@ -18,6 +20,10 @@ class MainWindow(QMainWindow):
     * Individual tabs keep their own UI and state
     * Provides their shared serial connection, distributes incoming measurements, and records application activity in the Log tab.
     """
+
+    # Offline cache refresh and upload-queue retry intervals (milliseconds).
+    CACHE_REFRESH_MS = 5 * 60 * 1000
+    QUEUE_FLUSH_MS = 60 * 1000
 
     def __init__(self):
 
@@ -28,6 +34,13 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("AT526B Battery Tester V1.1")
         self.setFixedSize(1200, 800)
 
+        # Offline-first data layer, shared by the Record tab and the sync timers.
+        self.store = OfflineStore(load_db_config())
+        self._db_online = None
+
+        # Prime the offline cache before the tabs read any reference data.
+        initial_online = self.store.sync_cache()
+
         # Create a QTabWidget to hold the different tabs of the application
         self.tabs = QTabWidget()
         self.setCentralWidget(self.tabs)
@@ -35,7 +48,7 @@ class MainWindow(QMainWindow):
         # Create instances of each tab and add them to the QTabWidget
         self.conn_tab = ConnectionTab()
         self.meas_tab = MeasurementTab()
-        self.rec_tab = RecordTab()
+        self.rec_tab = RecordTab(self.store)
         self.hist_tab = HistoryTab()
         self.log_tab = LogTab()
 
@@ -65,6 +78,15 @@ class MainWindow(QMainWindow):
         self.hist_tab.refresh_btn.clicked.connect(lambda: self.log_event("User action", "Button clicked", "Refresh"))
         self.log_tab.clear_btn.clicked.connect(lambda: self.log_event("User action", "Button clicked", "Clear"))
 
+        # Report the initial database state, then keep the cache and upload queue in sync.
+        self._report_db_state(initial_online)
+        self.cache_timer = QTimer()
+        self.cache_timer.timeout.connect(self.sync_cache)
+        self.cache_timer.start(self.CACHE_REFRESH_MS)
+        self.queue_timer = QTimer()
+        self.queue_timer.timeout.connect(self.flush_queue)
+        self.queue_timer.start(self.QUEUE_FLUSH_MS)
+
         # Log the application start event
         self.log_event("Application", "Started", "AT526B Battery Tester V1.0")
 
@@ -75,6 +97,33 @@ class MainWindow(QMainWindow):
 
         # Add a new event to the Log tab
         self.log_tab.add_entry(category, event, details)
+
+    def sync_cache(self):
+        """
+        Refresh the offline reference cache (employees / products / work orders) from the database.
+        """
+
+        self._report_db_state(self.store.sync_cache())
+
+    def flush_queue(self):
+        """
+        Upload any locally buffered test results to the database.
+        """
+
+        self._report_db_state(self.store.flush_queue())
+
+    def _report_db_state(self, online):
+        """
+        Log database reachability only when it changes, to avoid flooding the log.
+        """
+
+        if online != self._db_online:
+            self._db_online = online
+            self.log_event(
+                "Database",
+                "Connected" if online else "Offline",
+                "" if online else "Using local cache and upload queue"
+            )
 
     def on_tab_changed(self, index):
         """

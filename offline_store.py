@@ -1,0 +1,488 @@
+# Offline-first data layer: local CSV cache plus an upload queue, backed by PostgreSQL.
+#
+# Five CSVs live next to config.ini:
+#   employee.csv / product.csv / work_order.csv  -> cache copies (DB -> local, never deleted)
+#   battery_unit.csv / bs_result.csv             -> upload queues (local -> DB, deleted after upload)
+#
+# Reads use the database when reachable and fall back to the cache otherwise.
+# Writes go straight to the database when reachable, otherwise they are queued locally.
+
+import csv
+import os
+import tempfile
+import time
+
+import psycopg2
+
+from utils import _app_base_dir
+
+
+# --- Local CSV file names ---
+EMPLOYEE_CSV = 'employee.csv'
+PRODUCT_CSV = 'product.csv'
+WORK_ORDER_CSV = 'work_order.csv'
+BATTERY_UNIT_CSV = 'battery_unit.csv'
+BS_RESULT_CSV = 'bs_result.csv'
+
+EMPLOYEE_HEADER = ['id', 'name', 'bs_access']
+PRODUCT_HEADER = [
+    'id', 'cell_count', 'voltage_upper_limit', 'voltage_lower_limit',
+    'resistance_upper_limit', 'resistance_lower_limit', 'holding_duration',
+    'voltage_range_threshold', 'voltage_sd_threshold', 'voltage_cov_threshold',
+    'resistance_range_threshold', 'resistance_sd_threshold', 'resistance_cov_threshold',
+]
+# The trailing 'synced' flag marks a locally decremented remaining count that has
+# not been uploaded to the database yet.
+WORK_ORDER_HEADER = ['id', 'product_id', 'total', 'remaining', 'status', 'synced']
+BATTERY_UNIT_HEADER = ['id', 'wo_id']
+BS_RESULT_HEADER = [
+    'employee_id', 'unit_id', 'produced_time',
+    'voltage', 'voltage_max', 'voltage_min', 'voltage_mean',
+    'voltage_range', 'voltage_sd', 'voltage_cv',
+    'resistance', 'resistance_max', 'resistance_min', 'resistance_mean',
+    'resistance_range', 'resistance_sd', 'resistance_cv',
+]
+
+# Numeric columns of bs_result, coerced back to float before upload.
+BS_RESULT_NUMERIC = BS_RESULT_HEADER[3:]
+
+# Seconds to wait for a TCP connection before treating the database as unreachable.
+CONNECT_TIMEOUT = 3
+
+# After a failed connection, skip further attempts for this long: without it, an
+# unreachable database makes every read/write stall for the full connect timeout.
+OFFLINE_BACKOFF = 5
+
+
+def _csv_path(name):
+    return os.path.join(_app_base_dir(), name)
+
+
+def _read_csv(name, header):
+    """Read a CSV into a list of dicts; [] when the file is missing or unreadable."""
+    try:
+        with open(_csv_path(name), 'r', newline='', encoding='utf-8') as f:
+            return [dict(row) for row in csv.DictReader(f)]
+    except (OSError, csv.Error):
+        return []
+
+
+def _write_csv_atomic(name, header, rows):
+    """Rewrite a CSV through a temp file plus an atomic replace."""
+    path = _csv_path(name)
+    fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(path), suffix='.tmp')
+    try:
+        with os.fdopen(fd, 'w', newline='', encoding='utf-8') as f:
+            writer = csv.DictWriter(f, fieldnames=header)
+            writer.writeheader()
+            for row in rows:
+                writer.writerow({key: row.get(key, '') for key in header})
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+def _append_csv(name, header, row):
+    """Append a single row, writing the header when the file is new."""
+    path = _csv_path(name)
+    is_new = not os.path.exists(path)
+    with open(path, 'a', newline='', encoding='utf-8') as f:
+        writer = csv.DictWriter(f, fieldnames=header)
+        if is_new:
+            writer.writeheader()
+        writer.writerow({key: row.get(key, '') for key in header})
+
+
+def _to_int(value, default=0):
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return default
+
+
+def _to_float(value, default=None):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _to_bool(value):
+    return str(value).strip().lower() in ('true', 't', '1', 'yes')
+
+
+def _product_dict(product_id, values):
+    """Map a product row (dict keyed by PRODUCT_HEADER) to the dict the UI expects."""
+    def num(key):
+        return _to_float(values.get(key), 0.0)
+
+    return {
+        'part_id': product_id,
+        'cell_count': _to_int(values.get('cell_count')),
+        'voltage_upper': num('voltage_upper_limit'),
+        'voltage_lower': num('voltage_lower_limit'),
+        'resistance_upper': num('resistance_upper_limit'),
+        'resistance_lower': num('resistance_lower_limit'),
+        'duration': num('holding_duration'),
+        'voltage_range_threshold': num('voltage_range_threshold'),
+        'voltage_sd_threshold': num('voltage_sd_threshold'),
+        'voltage_cv_threshold': num('voltage_cov_threshold'),
+        'resistance_range_threshold': num('resistance_range_threshold'),
+        'resistance_sd_threshold': num('resistance_sd_threshold'),
+        'resistance_cv_threshold': num('resistance_cov_threshold'),
+    }
+
+
+class OfflineStore:
+    """Offline-first access layer: PostgreSQL when reachable, local CSVs otherwise."""
+
+    def __init__(self, db_config, offline_backoff=OFFLINE_BACKOFF):
+        self.db_config = db_config
+        self.offline_backoff = offline_backoff
+        self._offline_until = 0.0
+
+    # ------------------------------ connection ------------------------------
+    def connect(self):
+        """Return a new connection, or None when the database is unreachable."""
+        if not self.db_config:
+            return None
+        # Skip reconnecting while a recent attempt is still known to have failed.
+        if time.monotonic() < self._offline_until:
+            return None
+        try:
+            conn = psycopg2.connect(connect_timeout=CONNECT_TIMEOUT, **self.db_config)
+            self._offline_until = 0.0
+            return conn
+        except Exception:
+            self._offline_until = time.monotonic() + self.offline_backoff
+            return None
+
+    def is_online(self):
+        """Return True when a connection can be established right now."""
+        conn = self.connect()
+        if conn is None:
+            return False
+        conn.close()
+        return True
+
+    def has_cache(self):
+        """True when the essential offline caches (employees, products) are present."""
+        return (bool(_read_csv(EMPLOYEE_CSV, EMPLOYEE_HEADER))
+                and bool(_read_csv(PRODUCT_CSV, PRODUCT_HEADER)))
+
+    # --------------------------- cache sync (DB) ----------------------------
+    def sync_cache(self):
+        """Refresh the employee/product/work_order caches from the database."""
+        conn = self.connect()
+        if conn is None:
+            return False
+        try:
+            cur = conn.cursor()
+            self._sync_employees(cur)
+            self._sync_products(cur)
+            self._sync_work_orders(cur)
+            cur.close()
+            return True
+        except Exception:
+            return False
+        finally:
+            conn.close()
+
+    def _sync_employees(self, cur):
+        cur.execute('SELECT id, name, bs_access FROM employee')
+        rows = [dict(zip(EMPLOYEE_HEADER, row)) for row in cur.fetchall()]
+        _write_csv_atomic(EMPLOYEE_CSV, EMPLOYEE_HEADER, rows)
+
+    def _sync_products(self, cur):
+        cur.execute('SELECT ' + ', '.join(PRODUCT_HEADER) + ' FROM product')
+        rows = [dict(zip(PRODUCT_HEADER, row)) for row in cur.fetchall()]
+        _write_csv_atomic(PRODUCT_CSV, PRODUCT_HEADER, rows)
+
+    def _sync_work_orders(self, cur):
+        cur.execute('SELECT id, product_id, total, remaining, status FROM work_order')
+        # Rows with synced='0' carry a local decrement that is not uploaded yet;
+        # keep their remaining count so the pending change is not lost.
+        local = {row['id']: row for row in _read_csv(WORK_ORDER_CSV, WORK_ORDER_HEADER)}
+        rows = []
+        for wo_id, product_id, total, remaining, status in cur.fetchall():
+            existing = local.get(wo_id)
+            if existing is not None and str(existing.get('synced', '1')) == '0':
+                rows.append({'id': wo_id, 'product_id': product_id, 'total': total,
+                             'remaining': existing.get('remaining', remaining),
+                             'status': status, 'synced': '0'})
+            else:
+                rows.append({'id': wo_id, 'product_id': product_id, 'total': total,
+                             'remaining': remaining, 'status': status, 'synced': '1'})
+        _write_csv_atomic(WORK_ORDER_CSV, WORK_ORDER_HEADER, rows)
+
+    # -------------------------------- reads --------------------------------
+    def load_employees(self):
+        """Return [(id, name)] for BS-enabled employees."""
+        conn = self.connect()
+        if conn is not None:
+            try:
+                cur = conn.cursor()
+                cur.execute('SELECT id, name FROM employee WHERE bs_access = TRUE ORDER BY name')
+                rows = cur.fetchall()
+                cur.close()
+                return rows
+            finally:
+                conn.close()
+        return [(row.get('id'), row.get('name'))
+                for row in _read_csv(EMPLOYEE_CSV, EMPLOYEE_HEADER)
+                if _to_bool(row.get('bs_access'))]
+
+    def load_work_orders(self):
+        """Return [(id, remaining)] for work orders that still have stock."""
+        conn = self.connect()
+        if conn is not None:
+            try:
+                cur = conn.cursor()
+                cur.execute('SELECT id, remaining FROM work_order WHERE remaining != 0')
+                rows = cur.fetchall()
+                cur.close()
+                return rows
+            finally:
+                conn.close()
+        return [(row.get('id'), _to_int(row.get('remaining')))
+                for row in _read_csv(WORK_ORDER_CSV, WORK_ORDER_HEADER)
+                if _to_int(row.get('remaining')) != 0]
+
+    def get_work_order_product_id(self, wo_id):
+        """Return the product id linked to a work order, or None."""
+        conn = self.connect()
+        if conn is not None:
+            try:
+                cur = conn.cursor()
+                cur.execute('SELECT product_id FROM work_order WHERE id = %s', (wo_id,))
+                row = cur.fetchone()
+                cur.close()
+                return row[0] if row else None
+            finally:
+                conn.close()
+        for row in _read_csv(WORK_ORDER_CSV, WORK_ORDER_HEADER):
+            if row.get('id') == wo_id:
+                return row.get('product_id') or None
+        return None
+
+    def load_product(self, product_id):
+        """Return the product parameter dict, or None."""
+        conn = self.connect()
+        if conn is not None:
+            try:
+                cur = conn.cursor()
+                cur.execute('SELECT ' + ', '.join(PRODUCT_HEADER) + ' FROM product WHERE id = %s',
+                            (product_id,))
+                row = cur.fetchone()
+                cur.close()
+                if row is None:
+                    return None
+                return _product_dict(product_id, dict(zip(PRODUCT_HEADER, row)))
+            finally:
+                conn.close()
+        for row in _read_csv(PRODUCT_CSV, PRODUCT_HEADER):
+            if row.get('id') == product_id:
+                return _product_dict(product_id, row)
+        return None
+
+    def get_remaining(self, wo_id):
+        """Return the remaining quantity for a work order."""
+        conn = self.connect()
+        if conn is not None:
+            try:
+                cur = conn.cursor()
+                cur.execute('SELECT remaining FROM work_order WHERE id = %s', (wo_id,))
+                row = cur.fetchone()
+                cur.close()
+                return row[0] if row else 0
+            finally:
+                conn.close()
+        for row in _read_csv(WORK_ORDER_CSV, WORK_ORDER_HEADER):
+            if row.get('id') == wo_id:
+                return _to_int(row.get('remaining'))
+        return 0
+
+    def unit_exists(self, serial_number):
+        """Check for an existing battery unit (DB when online, local queue when offline)."""
+        conn = self.connect()
+        if conn is not None:
+            try:
+                cur = conn.cursor()
+                cur.execute('SELECT 1 FROM battery_unit WHERE id = %s', (serial_number,))
+                found = cur.fetchone() is not None
+                cur.close()
+                return found
+            finally:
+                conn.close()
+        return any(row.get('id') == serial_number
+                   for row in _read_csv(BATTERY_UNIT_CSV, BATTERY_UNIT_HEADER))
+
+    # -------------------------------- writes -------------------------------
+    def save_test(self, employee_id, wo_id, serial_number, produced_time,
+                  v_mean, v_max, v_min, v_range, v_sd, v_cv,
+                  r_mean, r_max, r_min, r_range, r_sd, r_cv):
+        """
+        Persist one completed test as a single transaction.
+        Falls back to the local upload queue when the database is unreachable.
+        Returns 'db' or 'queue'.
+        """
+        conn = self.connect()
+        if conn is not None:
+            try:
+                cur = conn.cursor()
+                cur.execute('INSERT INTO battery_unit (id, wo_id) VALUES (%s, %s)',
+                            (serial_number, wo_id))
+                cur.execute(
+                    'INSERT INTO bs_result ('
+                    'employee_id, unit_id, produced_time, '
+                    'voltage, voltage_max, voltage_min, voltage_mean, voltage_range, voltage_sd, voltage_cv, '
+                    'resistance, resistance_max, resistance_min, resistance_mean, resistance_range, resistance_sd, resistance_cv'
+                    ') VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)',
+                    (employee_id, serial_number, produced_time,
+                     v_mean, v_max, v_min, v_mean, v_range, v_sd, v_cv,
+                     r_mean, r_max, r_min, r_mean, r_range, r_sd, r_cv))
+                cur.execute('SELECT remaining FROM work_order WHERE id = %s', (wo_id,))
+                row = cur.fetchone()
+                if row is not None:
+                    cur.execute('UPDATE work_order SET remaining = %s WHERE id = %s',
+                                (max(0, _to_int(row[0]) - 1), wo_id))
+                conn.commit()
+                cur.close()
+                return 'db'
+            except Exception:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+            finally:
+                conn.close()
+
+        # Offline, or the online write failed: buffer it locally instead of losing it.
+        self._queue_battery_unit(serial_number, wo_id)
+        self._queue_bs_result(employee_id, serial_number, produced_time,
+                              v_mean, v_max, v_min, v_range, v_sd, v_cv,
+                              r_mean, r_max, r_min, r_range, r_sd, r_cv)
+        self._decrement_local_remaining(wo_id)
+        return 'queue'
+
+    def _queue_battery_unit(self, serial_number, wo_id):
+        _append_csv(BATTERY_UNIT_CSV, BATTERY_UNIT_HEADER,
+                    {'id': serial_number, 'wo_id': wo_id})
+
+    def _queue_bs_result(self, employee_id, serial_number, produced_time,
+                         v_mean, v_max, v_min, v_range, v_sd, v_cv,
+                         r_mean, r_max, r_min, r_range, r_sd, r_cv):
+        # Voltage and resistance are stored as the mean values, matching the online path.
+        _append_csv(BS_RESULT_CSV, BS_RESULT_HEADER, {
+            'employee_id': employee_id,
+            'unit_id': serial_number,
+            'produced_time': produced_time,
+            'voltage': v_mean, 'voltage_max': v_max, 'voltage_min': v_min, 'voltage_mean': v_mean,
+            'voltage_range': v_range, 'voltage_sd': v_sd, 'voltage_cv': v_cv,
+            'resistance': r_mean, 'resistance_max': r_max, 'resistance_min': r_min, 'resistance_mean': r_mean,
+            'resistance_range': r_range, 'resistance_sd': r_sd, 'resistance_cv': r_cv,
+        })
+
+    def _decrement_local_remaining(self, wo_id):
+        rows = _read_csv(WORK_ORDER_CSV, WORK_ORDER_HEADER)
+        for row in rows:
+            if row.get('id') == wo_id:
+                row['remaining'] = str(max(0, _to_int(row.get('remaining')) - 1))
+                row['synced'] = '0'
+                break
+        _write_csv_atomic(WORK_ORDER_CSV, WORK_ORDER_HEADER, rows)
+
+    # ---------------------------- upload queue ----------------------------
+    def flush_queue(self):
+        """
+        Upload buffered rows in dependency order (battery_unit -> bs_result -> work_order).
+        Rows upload successfully are removed from their CSV; failed rows stay for retry.
+        Returns True when the database was reachable.
+        """
+        conn = self.connect()
+        if conn is None:
+            return False
+        try:
+            self._flush_battery_units(conn)
+            self._flush_bs_results(conn)
+            self._flush_work_orders(conn)
+            return True
+        finally:
+            conn.close()
+
+    def _flush_battery_units(self, conn):
+        rows = _read_csv(BATTERY_UNIT_CSV, BATTERY_UNIT_HEADER)
+        if not rows:
+            return
+        pending = []
+        for row in rows:
+            try:
+                cur = conn.cursor()
+                # ON CONFLICT keeps a retried row idempotent.
+                cur.execute('INSERT INTO battery_unit (id, wo_id) VALUES (%s, %s) '
+                            'ON CONFLICT (id) DO NOTHING',
+                            (row.get('id'), row.get('wo_id') or None))
+                conn.commit()
+                cur.close()
+            except Exception:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                pending.append(row)
+        if len(pending) != len(rows):
+            _write_csv_atomic(BATTERY_UNIT_CSV, BATTERY_UNIT_HEADER, pending)
+
+    def _flush_bs_results(self, conn):
+        rows = _read_csv(BS_RESULT_CSV, BS_RESULT_HEADER)
+        if not rows:
+            return
+        placeholders = ', '.join(['%s'] * len(BS_RESULT_HEADER))
+        insert_sql = ('INSERT INTO bs_result (' + ', '.join(BS_RESULT_HEADER) + ') '
+                      'VALUES (' + placeholders + ')')
+        pending = []
+        for row in rows:
+            values = [row.get('employee_id'), row.get('unit_id'), row.get('produced_time')]
+            values.extend(_to_float(row.get(key)) for key in BS_RESULT_NUMERIC)
+            try:
+                cur = conn.cursor()
+                cur.execute(insert_sql, values)
+                conn.commit()
+                cur.close()
+            except Exception:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                pending.append(row)
+        if len(pending) != len(rows):
+            _write_csv_atomic(BS_RESULT_CSV, BS_RESULT_HEADER, pending)
+
+    def _flush_work_orders(self, conn):
+        rows = _read_csv(WORK_ORDER_CSV, WORK_ORDER_HEADER)
+        if not rows:
+            return
+        changed = False
+        for row in rows:
+            if str(row.get('synced')) != '0':
+                continue
+            try:
+                cur = conn.cursor()
+                # Uploading the absolute value is idempotent: recurring retries write the same number.
+                cur.execute('UPDATE work_order SET remaining = %s WHERE id = %s',
+                            (_to_int(row.get('remaining')), row.get('id')))
+                conn.commit()
+                cur.close()
+                row['synced'] = '1'
+                changed = True
+            except Exception:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+        if changed:
+            _write_csv_atomic(WORK_ORDER_CSV, WORK_ORDER_HEADER, rows)

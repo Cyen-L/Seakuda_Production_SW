@@ -2,3 +2,10 @@
 /__pycache__
 /dist
 /build
+
+# Offline cache and upload-queue files (runtime data, not source)
+/employee.csv
+/product.csv
+/work_order.csv
+/battery_unit.csv
+/bs_result.csv
