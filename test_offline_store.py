@@ -44,6 +44,7 @@ class _FakeConn:
         self.fail_on = None
         self.remaining = {'WO1': 5}
         self.units = set()
+        self.work_orders = []
 
     def cursor(self):
         return _FakeCursor(self)
@@ -62,6 +63,8 @@ class _FakeConn:
             return [(self.remaining.get(params[0]),)]
         if sql.startswith('SELECT 1 FROM battery_unit'):
             return [(1,)] if params[0] in self.units else []
+        if sql.startswith('SELECT id, product_id, total, remaining, status FROM work_order'):
+            return list(self.work_orders)
         return []
 
 
@@ -78,17 +81,30 @@ import offline_store as store_mod   # noqa: E402
 
 
 class _TempCsvDir:
-    """Context manager that redirects the CSV files into a temporary folder."""
+    """Context manager that redirects the CSV data folder into a temporary folder."""
 
     def __enter__(self):
         self._dir = tempfile.mkdtemp()
-        self._original = store_mod._app_base_dir
-        store_mod._app_base_dir = lambda: self._dir
-        return self._dir
+        self._data_dir = os.path.join(self._dir, 'data')
+        os.makedirs(self._data_dir)
+        self._original = store_mod.data_dir
+        store_mod.data_dir = lambda: self._data_dir
+        return self._data_dir
 
     def __exit__(self, *exc_info):
-        store_mod._app_base_dir = self._original
+        store_mod.data_dir = self._original
         shutil.rmtree(self._dir, ignore_errors=True)
+
+
+def test_missing_files():
+    """Without the data folder every required CSV is reported as missing."""
+    with tempfile.TemporaryDirectory() as tmp:
+        original = store_mod.data_dir
+        store_mod.data_dir = lambda: os.path.join(tmp, 'data')
+        try:
+            assert store_mod.missing_files() == [name for name, _ in store_mod.REQUIRED_FILES]
+        finally:
+            store_mod.data_dir = original
 
 
 def test_offline_cache_and_queue():
@@ -114,10 +130,19 @@ def test_offline_cache_and_queue():
         assert store.sync_cache() is False
         assert not os.path.exists(os.path.join(tmp, 'employee.csv'))
 
+        # The offline write above created the two queue files; the caches are still absent.
+        assert store_mod.missing_files() == ['employee.csv', 'product.csv']
+
+        # Every local CSV is required up front: the application never creates them itself.
+        for name, header in store_mod.REQUIRED_FILES:
+            store_mod._write_csv_atomic(name, header, [])
+            assert os.path.getsize(os.path.join(tmp, name)) > 0, name
+        assert store_mod.missing_files() == []
+
         # Seed a cache and verify the offline reads.
         store_mod._write_csv_atomic('employee.csv', store_mod.EMPLOYEE_HEADER, [
-            {'id': 'E1', 'name': 'Alice', 'bs_access': True},
-            {'id': 'E2', 'name': 'Bob', 'bs_access': False},
+            {'id': 'E1', 'name': 'Alice', 'bs_access': True, 'pc_access': False, 'wd_access': False},
+            {'id': 'E2', 'name': 'Bob', 'bs_access': False, 'pc_access': True, 'wd_access': False},
         ])
         store_mod._write_csv_atomic('product.csv', store_mod.PRODUCT_HEADER, [{
             'id': 'BUB1', 'cell_count': 4,
@@ -129,7 +154,7 @@ def test_offline_cache_and_queue():
         }])
         store_mod._write_csv_atomic('work_order.csv', store_mod.WORK_ORDER_HEADER, [{
             'id': 'WO1', 'product_id': 'BUB1', 'total': 10, 'remaining': 5,
-            'status': 'PROCESSING', 'synced': '1',
+            'status': 'PROCESSING', 'synced': 'TRUE',
         }])
 
         assert store.has_cache() is True
@@ -146,7 +171,32 @@ def test_offline_cache_and_queue():
                         5.0, 5.1, 4.9, 0.2, 0.03, 0.04)
         assert store.get_remaining('WO1') == 4
         row = store_mod._read_csv('work_order.csv', store_mod.WORK_ORDER_HEADER)[0]
-        assert row['synced'] == '0' and row['remaining'] == '4'
+        assert row['synced'] == 'FALSE' and row['remaining'] == '4'
+
+
+def test_sync_work_orders_keeps_pending_remaining():
+    """A cache refresh keeps a local decrement that has not been uploaded yet."""
+    with _TempCsvDir():
+        store = store_mod.OfflineStore({'host': 'x'}, offline_backoff=0)
+        store_mod._write_csv_atomic('work_order.csv', store_mod.WORK_ORDER_HEADER, [
+            {'id': 'WO1', 'product_id': 'BUB1', 'total': 10, 'remaining': 4,
+             'status': 'PROCESSING', 'synced': 'FALSE'},
+            {'id': 'WO2', 'product_id': 'BUB1', 'total': 10, 'remaining': 9,
+             'status': 'PROCESSING', 'synced': 'TRUE'},
+        ])
+
+        conn = _FakeConn()
+        conn.work_orders = [('WO1', 'BUB1', 10, 8, 'PROCESSING'),
+                            ('WO2', 'BUB1', 10, 8, 'PROCESSING')]
+        _psycopg2_stub.connect = lambda **kwargs: conn
+        try:
+            assert store.sync_cache() is True
+        finally:
+            _psycopg2_stub.connect = _offline
+
+        rows = {r['id']: r for r in store_mod._read_csv('work_order.csv', store_mod.WORK_ORDER_HEADER)}
+        assert rows['WO1']['remaining'] == '4' and rows['WO1']['synced'] == 'FALSE'
+        assert rows['WO2']['remaining'] == '8' and rows['WO2']['synced'] == 'TRUE'
 
 
 def test_online_save_and_flush():
@@ -177,7 +227,7 @@ def test_online_save_and_flush():
                         5.0, 5.1, 4.9, 0.2, 0.03, 0.04)
         store_mod._write_csv_atomic('work_order.csv', store_mod.WORK_ORDER_HEADER, [{
             'id': 'WO1', 'product_id': 'BUB1', 'total': 10, 'remaining': 4,
-            'status': 'PROCESSING', 'synced': '0',
+            'status': 'PROCESSING', 'synced': 'FALSE',
         }])
 
         _psycopg2_stub.connect = lambda **kwargs: _FakeConn()
@@ -188,7 +238,7 @@ def test_online_save_and_flush():
 
         assert store_mod._read_csv('battery_unit.csv', store_mod.BATTERY_UNIT_HEADER) == []
         assert store_mod._read_csv('bs_result.csv', store_mod.BS_RESULT_HEADER) == []
-        assert store_mod._read_csv('work_order.csv', store_mod.WORK_ORDER_HEADER)[0]['synced'] == '1'
+        assert store_mod._read_csv('work_order.csv', store_mod.WORK_ORDER_HEADER)[0]['synced'] == 'TRUE'
 
         # A row whose upload fails stays queued for the next retry.
         store.save_test('E1', 'WO1', 'SN3', '2026-01-01 00:20:00',
@@ -208,6 +258,8 @@ def test_online_save_and_flush():
 
 
 if __name__ == '__main__':
+    test_missing_files()
     test_offline_cache_and_queue()
+    test_sync_work_orders_keeps_pending_remaining()
     test_online_save_and_flush()
     print('ALL TESTS PASSED')

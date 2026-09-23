@@ -14,6 +14,10 @@ MEASURE_INTERVAL = 0.5
 CHART_DURATION = 60
 MAX_POINTS = int(CHART_DURATION / MEASURE_INTERVAL)
 
+# Sub-folder of the application directory holding every local CSV data file:
+# the offline caches, the upload queues, and the activity log.
+DATA_DIR = 'data'
+
 
 def _app_base_dir():
     """
@@ -24,6 +28,14 @@ def _app_base_dir():
     if getattr(sys, 'frozen', False):
         return os.path.dirname(sys.executable)
     return os.path.dirname(os.path.abspath(__file__))
+
+
+def data_dir():
+    """
+    Return the folder that holds the application's local CSV data files.
+    """
+
+    return os.path.join(_app_base_dir(), DATA_DIR)
 
 
 def load_db_config():

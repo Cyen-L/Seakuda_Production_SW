@@ -1,6 +1,6 @@
 # Offline-first data layer: local CSV cache plus an upload queue, backed by PostgreSQL.
 #
-# Five CSVs live next to config.ini:
+# Five CSVs live in the data/ folder next to config.ini:
 #   employee.csv / product.csv / work_order.csv  -> cache copies (DB -> local, never deleted)
 #   battery_unit.csv / bs_result.csv             -> upload queues (local -> DB, deleted after upload)
 #
@@ -14,7 +14,7 @@ import time
 
 import psycopg2
 
-from utils import _app_base_dir
+from utils import data_dir
 
 
 # --- Local CSV file names ---
@@ -24,15 +24,17 @@ WORK_ORDER_CSV = 'work_order.csv'
 BATTERY_UNIT_CSV = 'battery_unit.csv'
 BS_RESULT_CSV = 'bs_result.csv'
 
-EMPLOYEE_HEADER = ['id', 'name', 'bs_access']
+# The full employee row is cached so the CSV mirrors the table; the BS station only
+# ever acts on bs_access.
+EMPLOYEE_HEADER = ['id', 'name', 'bs_access', 'pc_access', 'wd_access']
 PRODUCT_HEADER = [
     'id', 'cell_count', 'voltage_upper_limit', 'voltage_lower_limit',
     'resistance_upper_limit', 'resistance_lower_limit', 'holding_duration',
     'voltage_range_threshold', 'voltage_sd_threshold', 'voltage_cov_threshold',
     'resistance_range_threshold', 'resistance_sd_threshold', 'resistance_cov_threshold',
 ]
-# The trailing 'synced' flag marks a locally decremented remaining count that has
-# not been uploaded to the database yet.
+# The trailing 'synced' flag is TRUE while the row matches the database; FALSE marks a
+# locally decremented remaining count that has not been uploaded yet.
 WORK_ORDER_HEADER = ['id', 'product_id', 'total', 'remaining', 'status', 'synced']
 BATTERY_UNIT_HEADER = ['id', 'wo_id']
 BS_RESULT_HEADER = [
@@ -46,6 +48,16 @@ BS_RESULT_HEADER = [
 # Numeric columns of bs_result, coerced back to float before upload.
 BS_RESULT_NUMERIC = BS_RESULT_HEADER[3:]
 
+# Local CSVs the application requires next to config.ini. The application only ever
+# rewrites these files; it never creates them, so all five must already be present.
+REQUIRED_FILES = (
+    (EMPLOYEE_CSV, EMPLOYEE_HEADER),
+    (PRODUCT_CSV, PRODUCT_HEADER),
+    (WORK_ORDER_CSV, WORK_ORDER_HEADER),
+    (BATTERY_UNIT_CSV, BATTERY_UNIT_HEADER),
+    (BS_RESULT_CSV, BS_RESULT_HEADER),
+)
+
 # Seconds to wait for a TCP connection before treating the database as unreachable.
 CONNECT_TIMEOUT = 3
 
@@ -55,7 +67,12 @@ OFFLINE_BACKOFF = 5
 
 
 def _csv_path(name):
-    return os.path.join(_app_base_dir(), name)
+    return os.path.join(data_dir(), name)
+
+
+def missing_files():
+    """Return the names of the required local CSVs that are absent."""
+    return [name for name, _ in REQUIRED_FILES if not os.path.exists(_csv_path(name))]
 
 
 def _read_csv(name, header):
@@ -111,8 +128,14 @@ def _to_float(value, default=None):
         return default
 
 
-def _to_bool(value):
-    return str(value).strip().lower() in ('true', 't', '1', 'yes')
+def _to_bool(value, default=False):
+    """Parse a CSV flag; blank or unrecognised values fall back to `default`."""
+    text = str(value).strip().lower()
+    if text in ('true', 't', '1', 'yes'):
+        return True
+    if text in ('false', 'f', '0', 'no'):
+        return False
+    return default
 
 
 def _product_dict(product_id, values):
@@ -193,7 +216,7 @@ class OfflineStore:
             conn.close()
 
     def _sync_employees(self, cur):
-        cur.execute('SELECT id, name, bs_access FROM employee')
+        cur.execute('SELECT ' + ', '.join(EMPLOYEE_HEADER) + ' FROM employee')
         rows = [dict(zip(EMPLOYEE_HEADER, row)) for row in cur.fetchall()]
         _write_csv_atomic(EMPLOYEE_CSV, EMPLOYEE_HEADER, rows)
 
@@ -204,19 +227,20 @@ class OfflineStore:
 
     def _sync_work_orders(self, cur):
         cur.execute('SELECT id, product_id, total, remaining, status FROM work_order')
-        # Rows with synced='0' carry a local decrement that is not uploaded yet;
-        # keep their remaining count so the pending change is not lost.
+        # Rows whose synced flag is FALSE carry a local decrement that is not uploaded
+        # yet; keep their remaining count so the pending change is not lost. Anything
+        # unreadable counts as synced, so a hand-edited file cannot push a stale count.
         local = {row['id']: row for row in _read_csv(WORK_ORDER_CSV, WORK_ORDER_HEADER)}
         rows = []
         for wo_id, product_id, total, remaining, status in cur.fetchall():
             existing = local.get(wo_id)
-            if existing is not None and str(existing.get('synced', '1')) == '0':
+            if existing is not None and not _to_bool(existing.get('synced'), default=True):
                 rows.append({'id': wo_id, 'product_id': product_id, 'total': total,
                              'remaining': existing.get('remaining', remaining),
-                             'status': status, 'synced': '0'})
+                             'status': status, 'synced': 'FALSE'})
             else:
                 rows.append({'id': wo_id, 'product_id': product_id, 'total': total,
-                             'remaining': remaining, 'status': status, 'synced': '1'})
+                             'remaining': remaining, 'status': status, 'synced': 'TRUE'})
         _write_csv_atomic(WORK_ORDER_CSV, WORK_ORDER_HEADER, rows)
 
     # -------------------------------- reads --------------------------------
@@ -392,7 +416,7 @@ class OfflineStore:
         for row in rows:
             if row.get('id') == wo_id:
                 row['remaining'] = str(max(0, _to_int(row.get('remaining')) - 1))
-                row['synced'] = '0'
+                row['synced'] = 'FALSE'
                 break
         _write_csv_atomic(WORK_ORDER_CSV, WORK_ORDER_HEADER, rows)
 
@@ -468,7 +492,7 @@ class OfflineStore:
             return
         changed = False
         for row in rows:
-            if str(row.get('synced')) != '0':
+            if _to_bool(row.get('synced'), default=True):
                 continue
             try:
                 cur = conn.cursor()
@@ -477,7 +501,7 @@ class OfflineStore:
                             (_to_int(row.get('remaining')), row.get('id')))
                 conn.commit()
                 cur.close()
-                row['synced'] = '1'
+                row['synced'] = 'TRUE'
                 changed = True
             except Exception:
                 try:

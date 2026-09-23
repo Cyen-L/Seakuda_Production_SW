@@ -4,6 +4,9 @@ from pathlib import Path
 from PyQt5.QtCore import QDateTime, Qt
 from PyQt5.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
+# Import local modules
+from utils import data_dir
+
 class LogTab(QWidget):
     """
     Displays recent user actions and application events.
@@ -11,7 +14,7 @@ class LogTab(QWidget):
 
     # Define maximum number of log entries to display, path to the log file, and the headers for the log table.
     MAX_ENTRIES = 2000
-    LOG_FILE = Path(__file__).with_name("activity_log.csv")
+    LOG_FILE = Path(data_dir()) / "activity_log.csv"
     HEADERS = ("Time", "Category", "Event", "Details")
 
     def __init__(self):

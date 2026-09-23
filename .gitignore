@@ -2,10 +2,7 @@
 /__pycache__
 /dist
 /build
+/release
 
-# Offline cache and upload-queue files (runtime data, not source)
-/employee.csv
-/product.csv
-/work_order.csv
-/battery_unit.csv
-/bs_result.csv
+# Local data folder (offline caches, upload queues, activity log — runtime data, not source)
+/data/

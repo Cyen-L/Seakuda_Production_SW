@@ -38,7 +38,7 @@ class MainWindow(QMainWindow):
         self.store = OfflineStore(load_db_config())
         self._db_online = None
 
-        # Prime the offline cache before the tabs read any reference data.
+        # Prime the local cache/queue files from the database.
         initial_online = self.store.sync_cache()
 
         # Create a QTabWidget to hold the different tabs of the application

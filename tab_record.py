@@ -495,6 +495,7 @@ class RecordTab(QWidget):
         self.serial_edit.setEnabled(True)
         self.serial_edit.clear()
         self.employee_combo.setEnabled(True)
+        self.delete_progress_bars()
 
         # Temporarily store the part_id and work_order_id before clearing them
         temp_woid = self.work_order_combo.currentData()
