@@ -31,16 +31,34 @@ if errorlevel 1 (
     exit /b 1
 )
 
-rem Move the packaged application out of dist into release\.
+rem Move the packaged application out of dist into release\. A same-named release from an
+rem earlier build has to be gone first, and it cannot be deleted while the application
+rem still runs from it or a shell / Explorer window sits inside it - so retry, then stop
+rem with a clear message instead of letting the move fail with a bare "Access is denied".
 if not exist "release" mkdir "release"
 if exist "%RELEASE_DIR%" (
     echo Removing the previous "%RELEASE_DIR%"...
-    rmdir /s /q "%RELEASE_DIR%"
+    for /l %%n in (1,1,5) do if exist "%RELEASE_DIR%" (
+        rmdir /s /q "%RELEASE_DIR%" 2>nul
+        if exist "%RELEASE_DIR%" ping -n 3 127.0.0.1 >nul
+    )
 )
+if exist "%RELEASE_DIR%" (
+    echo.
+    echo ERROR: "%RELEASE_DIR%" could not be deleted.
+    echo        Close the application if it is running, and close any Explorer window or
+    echo        terminal open inside that folder, then run this script again.
+    pause
+    exit /b 1
+)
+
 echo Moving "dist\%APPNAME%" to "%RELEASE_DIR%"...
 move "dist\%APPNAME%" "%RELEASE_DIR%"
 if errorlevel 1 (
-    echo Could not move the packaged application. Exiting.
+    echo.
+    echo ERROR: could not move "dist\%APPNAME%" to "%RELEASE_DIR%".
+    echo        A file in one of those folders is probably locked; close the application
+    echo        and any Explorer window inside them, then run this script again.
     pause
     exit /b 1
 )
@@ -56,6 +74,17 @@ if errorlevel 1 (
 xcopy "data" "%RELEASE_DIR%\data\" /e /i /y /q
 if errorlevel 1 (
     echo Could not copy the data folder. Exiting.
+    pause
+    exit /b 1
+)
+
+rem Start the field log empty: keep the header line so LogTab recognises the file, but
+rem drop the build machine's history. The project's own log is left untouched, and the
+rem header is read from tab_log so it cannot drift out of sync with the code.
+echo Resetting "%RELEASE_DIR%\data\activity_log.csv" to its header row...
+"%PYTHON%" -c "import csv, os, sys; from tab_log import LogTab; f = open(os.path.join(sys.argv[1], 'data', 'activity_log.csv'), 'w', newline='', encoding='utf-8'); csv.writer(f).writerow(LogTab.HEADERS); f.close()" "%RELEASE_DIR%"
+if errorlevel 1 (
+    echo Could not reset the activity log. Exiting.
     pause
     exit /b 1
 )

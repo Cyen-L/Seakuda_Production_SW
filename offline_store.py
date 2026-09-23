@@ -45,8 +45,19 @@ BS_RESULT_HEADER = [
     'resistance_range', 'resistance_sd', 'resistance_cv',
 ]
 
-# Numeric columns of bs_result, coerced back to float before upload.
-BS_RESULT_NUMERIC = BS_RESULT_HEADER[3:]
+# Columns holding one value per cell. They travel through the queue packed into a
+# single CSV field and are uploaded as a PostgreSQL numeric[].
+BS_RESULT_CELL_COLUMNS = ['voltage', 'resistance']
+
+# Remaining measurement columns hold a single number, coerced back to float before upload.
+BS_RESULT_NUMERIC = [name for name in BS_RESULT_HEADER[3:]
+                     if name not in BS_RESULT_CELL_COLUMNS]
+
+# Separator that packs a per-cell series into one CSV field.
+CELL_SEPARATOR = '|'
+
+# Seconds to wait for a TCP connection before treating the database as unreachable.
+CONNECT_TIMEOUT = 3
 
 # Local CSVs the application requires next to config.ini. The application only ever
 # rewrites these files; it never creates them, so all five must already be present.
@@ -136,6 +147,24 @@ def _to_bool(value, default=False):
     if text in ('false', 'f', '0', 'no'):
         return False
     return default
+
+
+def _join_cells(values):
+    """Pack a per-cell measurement series into a single CSV field."""
+    return CELL_SEPARATOR.join(str(value) for value in values)
+
+
+def _parse_cells(text):
+    """
+    Unpack a CSV field written by _join_cells; None when it holds no usable values.
+    Unreadable entries are dropped rather than raised, so one bad row cannot abort
+    the whole upload cycle.
+    """
+    if not text:
+        return None
+    values = [_to_float(value) for value in str(text).split(CELL_SEPARATOR)]
+    values = [value for value in values if value is not None]
+    return values or None
 
 
 def _product_dict(product_id, values):
@@ -347,10 +376,11 @@ class OfflineStore:
 
     # -------------------------------- writes -------------------------------
     def save_test(self, employee_id, wo_id, serial_number, produced_time,
-                  v_mean, v_max, v_min, v_range, v_sd, v_cv,
-                  r_mean, r_max, r_min, r_range, r_sd, r_cv):
+                  v_cells, v_max, v_min, v_mean, v_range, v_sd, v_cv,
+                  r_cells, r_max, r_min, r_mean, r_range, r_sd, r_cv):
         """
         Persist one completed test as a single transaction.
+        v_cells / r_cells are the per-cell series (one value per cell).
         Falls back to the local upload queue when the database is unreachable.
         Returns 'db' or 'queue'.
         """
@@ -367,8 +397,8 @@ class OfflineStore:
                     'resistance, resistance_max, resistance_min, resistance_mean, resistance_range, resistance_sd, resistance_cv'
                     ') VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)',
                     (employee_id, serial_number, produced_time,
-                     v_mean, v_max, v_min, v_mean, v_range, v_sd, v_cv,
-                     r_mean, r_max, r_min, r_mean, r_range, r_sd, r_cv))
+                     v_cells, v_max, v_min, v_mean, v_range, v_sd, v_cv,
+                     r_cells, r_max, r_min, r_mean, r_range, r_sd, r_cv))
                 cur.execute('SELECT remaining FROM work_order WHERE id = %s', (wo_id,))
                 row = cur.fetchone()
                 if row is not None:
@@ -388,8 +418,8 @@ class OfflineStore:
         # Offline, or the online write failed: buffer it locally instead of losing it.
         self._queue_battery_unit(serial_number, wo_id)
         self._queue_bs_result(employee_id, serial_number, produced_time,
-                              v_mean, v_max, v_min, v_range, v_sd, v_cv,
-                              r_mean, r_max, r_min, r_range, r_sd, r_cv)
+                              v_cells, v_max, v_min, v_mean, v_range, v_sd, v_cv,
+                              r_cells, r_max, r_min, r_mean, r_range, r_sd, r_cv)
         self._decrement_local_remaining(wo_id)
         return 'queue'
 
@@ -398,16 +428,16 @@ class OfflineStore:
                     {'id': serial_number, 'wo_id': wo_id})
 
     def _queue_bs_result(self, employee_id, serial_number, produced_time,
-                         v_mean, v_max, v_min, v_range, v_sd, v_cv,
-                         r_mean, r_max, r_min, r_range, r_sd, r_cv):
-        # Voltage and resistance are stored as the mean values, matching the online path.
+                         v_cells, v_max, v_min, v_mean, v_range, v_sd, v_cv,
+                         r_cells, r_max, r_min, r_mean, r_range, r_sd, r_cv):
+        # voltage / resistance carry the per-cell series, packed into one field each.
         _append_csv(BS_RESULT_CSV, BS_RESULT_HEADER, {
             'employee_id': employee_id,
             'unit_id': serial_number,
             'produced_time': produced_time,
-            'voltage': v_mean, 'voltage_max': v_max, 'voltage_min': v_min, 'voltage_mean': v_mean,
+            'voltage': _join_cells(v_cells), 'voltage_max': v_max, 'voltage_min': v_min, 'voltage_mean': v_mean,
             'voltage_range': v_range, 'voltage_sd': v_sd, 'voltage_cv': v_cv,
-            'resistance': r_mean, 'resistance_max': r_max, 'resistance_min': r_min, 'resistance_mean': r_mean,
+            'resistance': _join_cells(r_cells), 'resistance_max': r_max, 'resistance_min': r_min, 'resistance_mean': r_mean,
             'resistance_range': r_range, 'resistance_sd': r_sd, 'resistance_cv': r_cv,
         })
 
@@ -470,8 +500,16 @@ class OfflineStore:
                       'VALUES (' + placeholders + ')')
         pending = []
         for row in rows:
-            values = [row.get('employee_id'), row.get('unit_id'), row.get('produced_time')]
-            values.extend(_to_float(row.get(key)) for key in BS_RESULT_NUMERIC)
+            # Build the values in header order: the cell series are unpacked back into
+            # lists, the measurement columns into floats, the rest stay text.
+            values = []
+            for name in BS_RESULT_HEADER:
+                if name in BS_RESULT_CELL_COLUMNS:
+                    values.append(_parse_cells(row.get(name)))
+                elif name in BS_RESULT_NUMERIC:
+                    values.append(_to_float(row.get(name)))
+                else:
+                    values.append(row.get(name))
             try:
                 cur = conn.cursor()
                 cur.execute(insert_sql, values)

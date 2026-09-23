@@ -122,10 +122,17 @@ def test_offline_cache_and_queue():
 
         # A write with no database goes to the local queue.
         assert store.save_test('E1', 'WO1', 'SN1', '2026-01-01 00:00:00',
-                               1.1, 1.2, 1.0, 0.2, 0.01, 0.02,
-                               5.0, 5.1, 4.9, 0.2, 0.03, 0.04) == 'queue'
+                               [3.30, 3.28], 1.2, 1.0, 1.1, 0.2, 0.01, 0.02,
+                               [0.015, 0.014], 5.1, 4.9, 5.0, 0.2, 0.03, 0.04) == 'queue'
         assert store.unit_exists('SN1') is True     # now visible in the queue
         assert store.unit_exists('SN2') is False
+
+        # The per-cell series is packed into one field; the scalar mean stays in voltage_mean.
+        queued = store_mod._read_csv('bs_result.csv', store_mod.BS_RESULT_HEADER)[0]
+        assert queued['voltage'] == '3.3|3.28' and queued['resistance'] == '0.015|0.014'
+        assert queued['voltage_mean'] == '1.1'
+        assert store_mod._parse_cells(queued['voltage']) == [3.3, 3.28]
+
         assert store.flush_queue() is False
         assert store.sync_cache() is False
         assert not os.path.exists(os.path.join(tmp, 'employee.csv'))
@@ -167,8 +174,8 @@ def test_offline_cache_and_queue():
 
         # An offline save decrements the cached remaining and flags it unsynced.
         store.save_test('E1', 'WO1', 'SN2', '2026-01-01 00:05:00',
-                        1.1, 1.2, 1.0, 0.2, 0.01, 0.02,
-                        5.0, 5.1, 4.9, 0.2, 0.03, 0.04)
+                        [3.30, 3.28], 1.2, 1.0, 1.1, 0.2, 0.01, 0.02,
+                        [0.015, 0.014], 5.1, 4.9, 5.0, 0.2, 0.03, 0.04)
         assert store.get_remaining('WO1') == 4
         row = store_mod._read_csv('work_order.csv', store_mod.WORK_ORDER_HEADER)[0]
         assert row['synced'] == 'FALSE' and row['remaining'] == '4'
@@ -209,8 +216,8 @@ def test_online_save_and_flush():
         _psycopg2_stub.connect = lambda **kwargs: conn
         try:
             assert store.save_test('E1', 'WO1', 'SN1', '2026-01-01 00:00:00',
-                                   1.1, 1.2, 1.0, 0.2, 0.01, 0.02,
-                                   5.0, 5.1, 4.9, 0.2, 0.03, 0.04) == 'db'
+                                   [3.30, 3.28], 1.2, 1.0, 1.1, 0.2, 0.01, 0.02,
+                                   [0.015, 0.014], 5.1, 4.9, 5.0, 0.2, 0.03, 0.04) == 'db'
         finally:
             _psycopg2_stub.connect = _offline
 
@@ -221,16 +228,22 @@ def test_online_save_and_flush():
         assert 'COMMIT' in sqls
         assert not os.path.exists(os.path.join(tmp, 'battery_unit.csv'))
 
+        # The per-cell series reaches the database as a list, the mean as a plain number.
+        insert = next(p for s, p in conn.executed if s.startswith('INSERT INTO bs_result'))
+        assert insert[3] == [3.3, 3.28] and insert[10] == [0.015, 0.014]
+        assert insert[6] == 1.1
+
         # Queue a row offline, then flush it online.
         store.save_test('E1', 'WO1', 'SN2', '2026-01-01 00:10:00',
-                        1.1, 1.2, 1.0, 0.2, 0.01, 0.02,
-                        5.0, 5.1, 4.9, 0.2, 0.03, 0.04)
+                        [3.30, 3.28], 1.2, 1.0, 1.1, 0.2, 0.01, 0.02,
+                        [0.015, 0.014], 5.1, 4.9, 5.0, 0.2, 0.03, 0.04)
         store_mod._write_csv_atomic('work_order.csv', store_mod.WORK_ORDER_HEADER, [{
             'id': 'WO1', 'product_id': 'BUB1', 'total': 10, 'remaining': 4,
             'status': 'PROCESSING', 'synced': 'FALSE',
         }])
 
-        _psycopg2_stub.connect = lambda **kwargs: _FakeConn()
+        flush_conn = _FakeConn()
+        _psycopg2_stub.connect = lambda **kwargs: flush_conn
         try:
             assert store.flush_queue() is True
         finally:
@@ -240,10 +253,14 @@ def test_online_save_and_flush():
         assert store_mod._read_csv('bs_result.csv', store_mod.BS_RESULT_HEADER) == []
         assert store_mod._read_csv('work_order.csv', store_mod.WORK_ORDER_HEADER)[0]['synced'] == 'TRUE'
 
+        # The series written to the queue is unpacked back into a list for the upload.
+        flushed = next(p for s, p in flush_conn.executed if s.startswith('INSERT INTO bs_result'))
+        assert flushed[3] == [3.3, 3.28] and flushed[10] == [0.015, 0.014]
+
         # A row whose upload fails stays queued for the next retry.
         store.save_test('E1', 'WO1', 'SN3', '2026-01-01 00:20:00',
-                        1.1, 1.2, 1.0, 0.2, 0.01, 0.02,
-                        5.0, 5.1, 4.9, 0.2, 0.03, 0.04)
+                        [3.30, 3.28], 1.2, 1.0, 1.1, 0.2, 0.01, 0.02,
+                        [0.015, 0.014], 5.1, 4.9, 5.0, 0.2, 0.03, 0.04)
         conn3 = _FakeConn()
         conn3.fail_on = 'INSERT INTO bs_result'
         _psycopg2_stub.connect = lambda **kwargs: conn3

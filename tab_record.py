@@ -553,8 +553,8 @@ class RecordTab(QWidget):
         produced_time = QDateTime.currentDateTime().toString("yyyy-MM-dd HH:mm:ss")
         mode = self.store.save_test(
             self.employee_id, self.work_order_id, self.serial_number, produced_time,
-            voltage_mean, voltage_max, voltage_min, voltage_range, voltage_sd, voltage_cv,
-            resistance_mean, resistance_max, resistance_min, resistance_range, resistance_sd, resistance_cv
+            self.voltage, voltage_max, voltage_min, voltage_mean, voltage_range, voltage_sd, voltage_cv,
+            self.resistance, resistance_max, resistance_min, resistance_mean, resistance_range, resistance_sd, resistance_cv
         )
 
         # Refresh the UI now that the result has been persisted.
