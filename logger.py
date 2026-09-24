@@ -1,9 +1,11 @@
 # logger.py
 import csv
-from pathlib import Path
+
 from PyQt5.QtCore import QDateTime
 
-LOG_FILE = Path(__file__).with_name("activity_log.csv")
+import paths
+
+LOG_FILE = paths.data_dir() / "activity_log.csv"
 HEADERS = ("Time", "Category", "Event", "Details")
 
 class ActivityLogger:
@@ -16,6 +18,7 @@ class ActivityLogger:
 
     def _write_header(self):
         try:
+            LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
             with LOG_FILE.open("w", newline="", encoding="utf-8") as f:
                 writer = csv.writer(f)
                 writer.writerow(HEADERS)
@@ -27,6 +30,7 @@ class ActivityLogger:
         timestamp = QDateTime.currentDateTime().toString("yyyy-MM-dd HH:mm:ss")
         entry = (timestamp, str(category), str(event), str(details))
         try:
+            LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
             with LOG_FILE.open("a", newline="", encoding="utf-8") as f:
                 writer = csv.writer(f)
                 writer.writerow(entry)
