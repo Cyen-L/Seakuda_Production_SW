@@ -1,0 +1,3 @@
+id,name,bs_access,pc_access,wd_access
+LOCAL,Local,TRUE,TRUE,TRUE
+E0001,Local,TRUE,TRUE,TRUE
