@@ -1,0 +1,42 @@
+# main_window.py
+"""Main window: owns the two tabs and wires them together."""
+from PyQt5.QtWidgets import QMainWindow, QTabWidget
+
+from paths import CONFIG_FILE
+from tab_log import LogTab
+from tab_run import RunTab
+
+
+class MainWindow(QMainWindow):
+
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle('Welding Data Tool')
+        self.resize(880, 620)
+
+        self.init_ui()
+
+        self.log_tab.log('INFO', 'application started.')
+        self.log_tab.log('INFO', f'config file: {CONFIG_FILE}')
+        self.run_tab.initialise()
+
+    def init_ui(self):
+        self.run_tab = RunTab()
+        self.log_tab = LogTab()
+        self.run_tab.log_signal.connect(self.log_tab.log)
+        self.run_tab.status_signal.connect(self.on_status)
+
+        tabs = QTabWidget()
+        tabs.addTab(self.run_tab, '  Run  ')
+        tabs.addTab(self.log_tab, '  Log  ')
+        self.setCentralWidget(tabs)
+
+        self.statusBar().showMessage('Ready')
+
+    def on_status(self, text):
+        """Mirror the short Run status in the window's status bar."""
+        self.statusBar().showMessage(text)
+
+    def closeEvent(self, event):
+        self.run_tab.shutdown()
+        event.accept()

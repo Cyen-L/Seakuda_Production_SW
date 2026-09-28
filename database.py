@@ -1,0 +1,216 @@
+# database.py
+"""Reads the master data and writes the welding results to PostgreSQL."""
+import pandas as pd
+import psycopg2
+from psycopg2.extras import execute_values
+
+# Each welding position appears as L1/L2/R1/R2 in the file, i.e. 4 detail rows.
+# Used as the expected record count when deciding "pass".
+WELDS_PER_POSITION = 4
+
+WD_DETAIL_COLUMNS = (
+    'wd_result_id, wd_num, welding_location, x_coordinate, y_coordinate, z_coordinate,'
+    ' r_coordinate, welding_time, data_type, standard_number, power_code,'
+    ' peak_current_ka, average_current_ka, peak_voltage_v, average_voltage_v,'
+    ' power_kw, resistance_mo, pressure_1_n, pressure_2_n, result'
+)
+
+
+def build_pg_dsn(cfg):
+    """[PostgreSQL] section -> arguments for psycopg2.connect."""
+    return dict(
+        host=cfg.get('PostgreSQL', 'host', fallback='127.0.0.1'),
+        port=cfg.getint('PostgreSQL', 'port', fallback=5432),
+        user=cfg.get('PostgreSQL', 'user', fallback='postgres'),
+        password=cfg.get('PostgreSQL', 'password', fallback=''),
+        dbname=cfg.get('PostgreSQL', 'database', fallback='production_db'),
+        connect_timeout=5,
+    )
+
+
+def fetch_employees(cfg):
+    """Load the employee list from PostgreSQL, returns [(id, name), ...].
+
+    The optional [PostgreSQL] employee_filter is appended as a WHERE clause so a
+    station only lists the employees allowed to work there. This tool is the
+    welding station, so it filters on wd_access.
+    """
+    table = cfg.get('PostgreSQL', 'employee_table', fallback='employee')
+    id_col = cfg.get('PostgreSQL', 'employee_id_column', fallback='id')
+    name_col = cfg.get('PostgreSQL', 'employee_name_column', fallback='name')
+    where = cfg.get('PostgreSQL', 'employee_filter', fallback='').strip()
+
+    sql = f'SELECT {id_col}, {name_col} FROM {table}'
+    if where:
+        sql += f' WHERE {where}'
+    sql += f' ORDER BY {id_col}'
+
+    conn = psycopg2.connect(**build_pg_dsn(cfg))
+    try:
+        with conn.cursor() as cur:
+            cur.execute(sql)
+            return [(row[0], row[1]) for row in cur.fetchall()]
+    finally:
+        conn.close()
+
+
+def fetch_product_for_serial(cfg, serial):
+    """Serial number -> product_id (battery_unit -> work_order -> product).
+
+    Returns None when the serial number is not a known battery unit.
+    """
+    conn = psycopg2.connect(**build_pg_dsn(cfg))
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                'SELECT wo.product_id'
+                ' FROM battery_unit bu'
+                ' JOIN work_order wo ON wo.id = bu.wo_id'
+                ' WHERE bu.id = %s',
+                (serial,),
+            )
+            row = cur.fetchone()
+            return row[0] if row else None
+    finally:
+        conn.close()
+
+
+def find_missing_station_results(cfg, serials, tables):
+    """Return [(label, serial), ...] for serials with no record in the given table."""
+    if not tables or not serials:
+        return []
+
+    missing = []
+    conn = psycopg2.connect(**build_pg_dsn(cfg))
+    try:
+        with conn.cursor() as cur:
+            for label, table in tables.items():
+                cur.execute(f'SELECT DISTINCT unit_id FROM {table} WHERE unit_id = ANY(%s)',
+                            (list(serials),))
+                found = {row[0] for row in cur.fetchall()}
+                missing.extend((label, s) for s in serials if s not in found)
+    finally:
+        conn.close()
+    return missing
+
+
+def find_already_passed(cfg, serials):
+    """Return the serial numbers that already have wd_result.pass = TRUE.
+
+    Such a unit is finished and must not be welded again.
+    """
+    if not serials:
+        return []
+
+    conn = psycopg2.connect(**build_pg_dsn(cfg))
+    try:
+        with conn.cursor() as cur:
+            cur.execute('SELECT unit_id FROM wd_result'
+                        ' WHERE pass AND unit_id = ANY(%s)',
+                        (list(serials),))
+            return sorted(row[0] for row in cur.fetchall())
+    finally:
+        conn.close()
+
+
+class UnitAlreadyPassed(Exception):
+    """The unit already has pass=TRUE in wd_result, so it is never overwritten."""
+
+
+def _write_unit(conn, unit_id, part, welding_time, produced_time, employee_id, expected):
+    """Write one unit: one wd_result row plus all wd_detail rows, in its own transaction.
+
+    unit_id here is the serial number the operator entered; it is the value stored
+    in wd_result.unit_id.
+    """
+    all_ok = bool((part['Result'].astype(str) == 'OK').all())
+    count_ok = expected is not None and len(part) == expected
+    passed = all_ok and count_ok
+
+    with conn:                                  # one transaction per unit
+        with conn.cursor() as cur:
+            cur.execute('SELECT pass FROM wd_result WHERE unit_id = %s', (unit_id,))
+            row = cur.fetchone()
+            if row is not None and row[0]:
+                raise UnitAlreadyPassed('already pass=TRUE')
+
+            cur.execute(
+                'INSERT INTO wd_result (unit_id, employee_id, produced_time, pass)'
+                ' VALUES (%s, %s, %s, %s)'
+                ' ON CONFLICT (unit_id) DO UPDATE SET'
+                '   employee_id = EXCLUDED.employee_id,'
+                '   produced_time = EXCLUDED.produced_time,'
+                '   pass = EXCLUDED.pass'
+                ' RETURNING id',
+                (unit_id, employee_id, produced_time, passed),
+            )
+            wd_result_id = cur.fetchone()[0]
+            cur.execute('DELETE FROM wd_detail WHERE wd_result_id = %s', (wd_result_id,))
+
+            # astype(object) converts numpy scalars to native Python types,
+            # because psycopg2 cannot adapt numpy values
+            clean = part.astype(object).where(pd.notna(part), None)
+            rows = [
+                (
+                    wd_result_id,
+                    str(r['Welding_Number']),
+                    r['Welding_Location'],
+                    r['X_Coordinate'], r['Y_Coordinate'], r['Z_Coordinate'], r['R_Coordinate'],
+                    welding_time.loc[idx].to_pydatetime(),
+                    r['Data_Type'], r['Standard_Number'], r['Power_Code'],
+                    r['Peak_Current_KA'], r['Average_Current_KA'],
+                    r['Peak_Voltage_V'], r['Average_Voltage_V'], r['Power_KW'],
+                    r['Resistance_mO'], r['Pressure_1_N'], r['Pressure_2_N'],
+                    r['Result'],
+                )
+                for idx, r in clean.iterrows()
+            ]
+            execute_values(cur, f'INSERT INTO wd_detail ({WD_DETAIL_COLUMNS}) VALUES %s', rows)
+
+
+def upload_to_db(df, cfg, expected_counts):
+    """
+    Write the processed rows to wd_result / wd_detail, one transaction per unit.
+
+    expected_counts: {unit_id: expected number of detail rows}
+                     (= number of positions in that group * WELDS_PER_POSITION)
+    Returns (list of written units, [(unit_id, reason), ...], number of dropped rows).
+    Rows that did not match a welding position have no wd_num, so they are dropped.
+    """
+    matched = df[df['Welding_Number'].notna()]
+    dropped = len(df) - len(matched)
+    if matched.empty:
+        return [], [], dropped
+
+    welding_time = pd.to_datetime(matched['Welding_Time'],
+                                  format='%Y-%m-%d_%H:%M:%S', errors='coerce')
+    if welding_time.isna().any():
+        bad = list(matched.loc[welding_time.isna(), 'Welding_Time'].astype(str).unique()[:3])
+        raise ValueError(f'Welding_Time could not be parsed, for example: {bad}')
+
+    produced_time = pd.to_datetime(str(matched['Timestamp'].iloc[0])).to_pydatetime()
+    employee_id = str(matched['EmployeeID'].iloc[0])
+
+    written, problems = [], []
+    conn = psycopg2.connect(**build_pg_dsn(cfg))
+    try:
+        # Model_Number holds the serial number of each unit at this point
+        for unit_id, part in matched.groupby('Model_Number', sort=False):
+            unit_id = str(unit_id)
+            try:
+                _write_unit(conn, unit_id, part, welding_time, produced_time,
+                            employee_id, expected_counts.get(unit_id))
+            except UnitAlreadyPassed as e:
+                conn.rollback()
+                problems.append((unit_id, str(e)))
+            except (psycopg2.OperationalError, psycopg2.InterfaceError):
+                raise                            # connection trouble: let the caller retry
+            except Exception as e:
+                conn.rollback()
+                problems.append((unit_id, f'{type(e).__name__}: {e}'))
+            else:
+                written.append(unit_id)
+    finally:
+        conn.close()
+
+    return written, problems, dropped
