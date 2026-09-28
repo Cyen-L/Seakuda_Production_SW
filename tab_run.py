@@ -115,10 +115,12 @@ class RunTab(QWidget):
         top_group.setLayout(form_layout)
         main_layout.addWidget(top_group, 0)
 
-        # ---- Bottom Panel: Camera Preview + Status + Buttons ----
+        # ---- Bottom Panel: rectangular image on the left, buttons on the right ----
         bottom_group = QGroupBox("Camera Preview")
-        bottom_layout = QVBoxLayout()
+        bottom_layout = QHBoxLayout()
 
+        # Left: the rectangular camera image, with the status line beneath it.
+        left_layout = QVBoxLayout()
         self.camera_frame = QFrame()
         self.camera_frame.setObjectName("cameraFrame")
         self.camera_frame.setFrameShape(QFrame.StyledPanel)
@@ -131,13 +133,16 @@ class RunTab(QWidget):
         self.preview_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
         frame_layout = QVBoxLayout(self.camera_frame)
         frame_layout.addWidget(self.preview_label)
-        bottom_layout.addWidget(self.camera_frame, 1)
+        left_layout.addWidget(self.camera_frame, 1)
 
         self.status_label = QLabel("Status: idle")
         self.status_label.setStyleSheet("font-size: 12pt;")
-        bottom_layout.addWidget(self.status_label)
+        self.status_label.setMinimumHeight(24)
+        left_layout.addWidget(self.status_label, 0)
 
-        btn_layout = QHBoxLayout()
+        bottom_layout.addLayout(left_layout, 1)
+
+        # Right: START above STOP, each taking half of the column height.
         self.start_btn = StartButton("START")
         self.start_btn.setToolTip("Double-click during a run to force the pass")
         self.start_btn.clicked.connect(self.on_start)
@@ -148,7 +153,6 @@ class RunTab(QWidget):
 
         start_btn_style = """
                     QPushButton {
-                        height: 80px;
                         font-size: 28pt;
                         font-weight: bold;
                         color: Black;
@@ -161,7 +165,6 @@ class RunTab(QWidget):
                 """
         stop_btn_style = """
                     QPushButton {
-                        height: 80px;
                         font-size: 28pt;
                         font-weight: bold;
                         color: Black;
@@ -174,13 +177,20 @@ class RunTab(QWidget):
                 """
         self.start_btn.setStyleSheet(start_btn_style)
         self.stop_btn.setStyleSheet(stop_btn_style)
+        for button in (self.start_btn, self.stop_btn):
+            button.setMinimumHeight(80)
+            button.setFixedWidth(240)
+            # A QPushButton is Fixed vertically by default, which would pin both
+            # buttons at their minimum height instead of splitting the column.
+            button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
 
-        btn_layout.addStretch()
-        btn_layout.addWidget(self.start_btn, 1)
-        btn_layout.addWidget(self.stop_btn, 1)
-        btn_layout.setSpacing(10)
-        btn_layout.addStretch()
-        bottom_layout.addLayout(btn_layout)
+        right_layout = QVBoxLayout()
+        right_layout.addWidget(self.start_btn, 1)
+        right_layout.addWidget(self.stop_btn, 1)
+        right_layout.setSpacing(10)
+        bottom_layout.addLayout(right_layout, 0)
+
+        bottom_layout.setSpacing(10)
 
         bottom_group.setLayout(bottom_layout)
         main_layout.addWidget(bottom_group, 1)
@@ -189,8 +199,9 @@ class RunTab(QWidget):
         self._set_border(BORDER_IDLE)
 
     def _set_border(self, style):
-        """Colour the Camera Preview border to show the current state."""
-        self.camera_frame.setStyleSheet(f"#cameraFrame {{ border: {style}; }}")
+        """Colour the Camera Preview border; the dark background letterboxes the image."""
+        self.camera_frame.setStyleSheet(
+            f"#cameraFrame {{ border: {style}; background-color: #202020; }}")
 
     # -------------------- Camera / detection --------------------
     def start_camera(self):
@@ -208,7 +219,7 @@ class RunTab(QWidget):
         if self.model_path is None:
             self.detection_ready = False
             self.preview_label.setText("No model configured in config.ini\n"
-                                       "[detection]\nweight = models/best.pt")
+                                       "[detection]\nweight = <file>.pt")
             self.log_signal.emit("Error", "No model configured", config.CONFIG_FILE)
             return
         if not self.model_path.is_file():
