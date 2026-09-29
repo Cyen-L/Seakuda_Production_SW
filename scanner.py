@@ -8,17 +8,50 @@ from datetime import datetime
 
 from PyQt5.QtCore import QThread, pyqtSignal
 
-from database import WELDS_PER_POSITION, upload_to_db
+from database import TRANSIENT_DB_ERRORS, upload_to_db
 from paths import resolve_path
-from welding import process_excel
+from welding import expected_welding_numbers, process_excel
+
+
+def _dealt_with_dirs(cfg):
+    """Folders inside the scan folder that hold files which were already handled."""
+    return [
+        os.path.normcase(os.path.abspath(
+            resolve_path(cfg.get('Scan', key, fallback=fallback))))
+        for key, fallback in (('processed_folder', './processed'),
+                              ('failed_folder', './scan/failed'))
+    ]
+
+
+def list_pending(cfg):
+    """The export files waiting in the scan folder, in name order.
+
+    Excel temporary files (~$...) and hidden files are skipped, and so is anything
+    inside the processed / failed folders: the scan folder only ever holds work
+    that is still to be done.
+    """
+    folder = resolve_path(cfg.get('Scan', 'folder', fallback='./scan'))
+    pattern = cfg.get('Scan', 'file_pattern', fallback='*.xls')
+    excluded = _dealt_with_dirs(cfg)
+
+    pending = []
+    for path in glob.glob(os.path.join(folder, pattern)):
+        if os.path.basename(path).startswith(('~$', '.')):
+            continue
+        full = os.path.normcase(os.path.abspath(path))
+        if any(full.startswith(directory + os.sep) for directory in excluded):
+            continue
+        pending.append(path)
+    return sorted(pending)
 
 
 class ScannerWorker(QThread):
     """Wait for the next file to show up, process it, then end the run.
 
     One run handles exactly one file: a batch is one exported Excel file plus the
-    serial numbers typed before Start. Files that were already in the folder when
-    Start was pressed belong to an earlier batch and are left alone.
+    serial numbers typed before Start. A processed file is archived, a file that
+    cannot be used is quarantined, and a file that failed for a transient reason is
+    deliberately left in place so the next start retries it.
     """
 
     sig_log = pyqtSignal(str, str)          # level, message
@@ -30,7 +63,6 @@ class ScannerWorker(QThread):
         self._params = params
         self._units = units
         self._running = False
-        self._preexisting = set()           # files already present when the run started
 
     # ---- called from outside ----
     def stop(self):
@@ -51,24 +83,21 @@ class ScannerWorker(QThread):
             self.sig_log.emit('ERROR', f'cannot create scan folder {folder}: {e}')
             return
 
-        # Snapshot what is already there: only files that turn up later belong to this
-        # batch and are processed
-        self._preexisting = {
-            os.path.abspath(p) for p in glob.glob(os.path.join(folder, pattern))
-            if not os.path.basename(p).startswith(('~$', '.'))
-        }
-        if self._preexisting:
-            self.sig_log.emit('WARN', 'ignoring file(s) already in the folder: '
-                                      + ', '.join(sorted(os.path.basename(p)
-                                                         for p in self._preexisting)))
+        # Anything already here is still waiting to be processed, so say so instead
+        # of silently picking it up.
+        pending = list_pending(cfg)
+        if pending:
+            self.sig_log.emit('INFO', f'{len(pending)} file(s) already in the scan folder, '
+                                      f'starting with '
+                                      + ', '.join(os.path.basename(p) for p in pending[:5]))
 
         self.sig_log.emit('INFO', f'scanner started | folder: {folder} | '
                                   f'pattern: {pattern} | interval: {interval}s | '
-                                  f'waiting for a new file')
+                                  f'waiting for a file')
 
         while self._running:
             try:
-                self._scan_once(folder, pattern)
+                self._scan_once(cfg)
             except Exception:
                 self.sig_log.emit('ERROR', 'scan failed:\n' + traceback.format_exc())
 
@@ -81,18 +110,11 @@ class ScannerWorker(QThread):
         self.sig_log.emit('INFO', 'run finished, scanner stopped.')
 
     # ---- one scan pass ----
-    def _scan_once(self, folder, pattern):
-        for fp in sorted(glob.glob(os.path.join(folder, pattern))):
+    def _scan_once(self, cfg):
+        for filepath in list_pending(cfg):
             if not self._running:
                 return
-            name = os.path.basename(fp)
-            # skip Excel temporary files, hidden files and leftovers from earlier runs
-            if name.startswith('~$') or name.startswith('.'):
-                continue
-            if os.path.abspath(fp) in self._preexisting:
-                continue
-
-            self._process(fp)
+            self._process(filepath)
             return                          # one file per run
 
     # ---- process a single file ----
@@ -102,14 +124,24 @@ class ScannerWorker(QThread):
         try:
             df = process_excel(filepath, self._params, self._units)
             expected = {
-                serial: len(group) * WELDS_PER_POSITION
+                serial: expected_welding_numbers(group)
                 for serial, group in zip(self._params['serials'], self._units)
             }
             written, problems, dropped = upload_to_db(df, self._cfg, expected)
-        except Exception:
+        except TRANSIENT_DB_ERRORS:
+            # Connection trouble says nothing about the file, so keep it: the next
+            # start picks it up again.
             self.sig_log.emit('ERROR', f'processing failed: {name}\n' + traceback.format_exc())
-            self.sig_done.emit(False)
-            self._running = False           # end the run, the file stays in place
+            self.sig_log.emit('WARN', f'{name} was not uploaded and stays in the scan '
+                                      f'folder, it will be retried on the next start')
+            self._finish(False)
+            return
+        except Exception:
+            # The file itself is unusable; move it out of the way but keep it.
+            self.sig_log.emit('ERROR', f'processing failed: {name}\n' + traceback.format_exc())
+            dst_dir = self._cfg.get('Scan', 'failed_folder', fallback='./scan/failed')
+            self._move(filepath, dst_dir, 'WARN', 'could not be processed, moved aside')
+            self._finish(False)
             return
 
         if dropped:
@@ -119,20 +151,28 @@ class ScannerWorker(QThread):
             self.sig_log.emit('ERROR', f'{name}: unit {unit_id} not written - {reason}')
 
         if not written:
-            self.sig_log.emit('ERROR', f'nothing was written for {name}, '
-                                       f'the file stays in the folder for inspection')
-            self.sig_done.emit(False)
-            self._running = False
+            self.sig_log.emit('ERROR', f'nothing was written for {name}, it stays in the '
+                                       f'scan folder and will be retried on the next start')
+            self._finish(False)
             return
 
         self.sig_log.emit('SUCCESS', f'processed and uploaded: {name} '
                                      f'({len(df)} rows, {len(written)}/{len(self._units)} units)')
         self._post_process(filepath)
-        self.sig_done.emit(True)
+        self._finish(True)
+
+    def _finish(self, success):
+        self.sig_done.emit(success)
         self._running = False               # one file per run
 
     # ---- what to do with the file afterwards ----
     def _post_process(self, filepath):
+        """Take a processed file out of the scan folder.
+
+        The scan folder has to end up free of files that are already done, because
+        whatever is still in it is picked up by the next start; a processed file is
+        therefore always either deleted or archived, never left where it is.
+        """
         cfg = self._cfg
         name = os.path.basename(filepath)
 
@@ -142,16 +182,23 @@ class ScannerWorker(QThread):
                 self.sig_log.emit('INFO', f'deleted file: {name}')
             except OSError as e:
                 self.sig_log.emit('WARN', f'could not delete {name}: {e}')
+            return
 
-        elif cfg.getboolean('Scan', 'move_after_process', fallback=False):
-            dst_dir = resolve_path(cfg.get('Scan', 'processed_folder', fallback='./processed'))
-            try:
-                os.makedirs(dst_dir, exist_ok=True)
-                dst = os.path.join(dst_dir, name)
-                if os.path.exists(dst):     # never overwrite an existing archive
-                    base, ext = os.path.splitext(name)
-                    dst = os.path.join(dst_dir, f"{base}_{datetime.now():%Y%m%d%H%M%S}{ext}")
-                shutil.move(filepath, dst)
-                self.sig_log.emit('INFO', f'archived: {name} -> {dst}')
-            except OSError as e:
-                self.sig_log.emit('WARN', f'could not archive {name}: {e}')
+        dst_dir = cfg.get('Scan', 'processed_folder', fallback='./processed')
+        self._move(filepath, dst_dir, 'INFO', 'archived')
+
+    def _move(self, filepath, dst_dir, level, label):
+        """Move a file into dst_dir, never overwriting what is already there."""
+        name = os.path.basename(filepath)
+        dst_dir = resolve_path(dst_dir)
+        try:
+            os.makedirs(dst_dir, exist_ok=True)
+            dst = os.path.join(dst_dir, name)
+            if os.path.exists(dst):
+                base, ext = os.path.splitext(name)
+                dst = os.path.join(dst_dir, f'{base}_{datetime.now():%Y%m%d%H%M%S}{ext}')
+            shutil.move(filepath, dst)
+        except OSError as e:
+            self.sig_log.emit('WARN', f'could not move {name} to {dst_dir}: {e}')
+            return
+        self.sig_log.emit(level, f'{label}: {name} -> {dst}')

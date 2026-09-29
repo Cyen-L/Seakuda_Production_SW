@@ -1,8 +1,5 @@
 # welding.py
 """Turns one exported Excel file into the rows that get stored."""
-import os
-from datetime import datetime
-
 import pandas as pd
 
 # Column names of the exported Excel (order must match the file, 19 columns)
@@ -12,6 +9,28 @@ COLUMNS = [
     'Peak_Current_KA', 'Average_Current_KA', 'Peak_Voltage_V', 'Average_Voltage_V',
     'Power_KW', 'Resistance_mO', 'Pressure_1_N', 'Pressure_2_N', 'Result',
 ]
+
+# Every welding position is welded twice per side, so it reports four seals:
+# L1, L2, R1, R2. This is what the numbering below produces.
+SEALS_PER_POSITION = 4
+_SIDES = ('L', 'R')
+_SEALS_PER_SIDE = SEALS_PER_POSITION // len(_SIDES)
+
+
+def expected_welding_numbers(positions):
+    """The welding numbers a unit must report for the given layout positions.
+
+    Mirrors the numbering built by process_excel: <position:02d><side><sequence>,
+    four seals per position. Comparing a unit's actual numbers against this set
+    catches a missing position, a missing seal or a duplicated one, which the row
+    count alone cannot.
+    """
+    return {
+        f'{position:02d}{side}{seq}'
+        for position in range(1, len(positions) + 1)
+        for side in _SIDES
+        for seq in range(1, _SEALS_PER_SIDE + 1)
+    }
 
 
 def process_excel(filepath, params, units):
@@ -67,9 +86,7 @@ def process_excel(filepath, params, units):
     df['Welding_Number'] = df['Welding_Number'].astype(str) + seq.astype(str)
     # ---------------------------------------------
 
-    # Attach the parameters of this run so they can be stored together
+    # Attach the parameter of this run so it can be stored with the rows
     df['EmployeeID'] = params.get('employee_id', '')
-    df['Timestamp'] = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-    df['Source_File'] = os.path.basename(filepath)
 
     return df

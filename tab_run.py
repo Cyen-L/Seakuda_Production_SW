@@ -2,17 +2,101 @@
 """The Run tab: batch parameters, the serial number fields and start/stop."""
 from datetime import datetime
 
-from PyQt5.QtCore import Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QThread, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel,
                              QLineEdit, QComboBox, QPushButton, QGroupBox, QMessageBox)
 
 from config import load_config
-from database import (fetch_employees, fetch_product_for_serial, find_already_passed,
+from database import (employee_status, fetch_employees, fetch_product_for_serial,
+                      fetch_products_for_serials, find_already_passed,
                       find_missing_station_results)
 from paths import resolve_path
 from products import enabled_station_checks, get_products_dir, load_products
 from scanner import ScannerWorker
+
+
+class StartBlocked(Exception):
+    """A database check refused the batch; the message is meant for the operator."""
+
+
+class DbTask(QThread):
+    """Run one database callable off the GUI thread and report what it returned.
+
+    Every round trip used to happen on the GUI thread, where a slow or unreachable
+    server froze the window for the connection timeout - once per serial number.
+    """
+
+    sig_done = pyqtSignal(object)
+    sig_error = pyqtSignal(object)          # the exception, for the caller to classify
+
+    def __init__(self, fn, parent=None):
+        super().__init__(parent)
+        self._fn = fn
+
+    def run(self):
+        try:
+            result = self._fn()
+        except Exception as e:
+            self.sig_error.emit(e)
+        else:
+            self.sig_done.emit(result)
+
+
+def check_parameters(cfg, serials, employee_id, products):
+    """The database half of a start press, done off the GUI thread.
+
+    Returns (product_id, units) when the batch may start. Raises StartBlocked with
+    an operator-readable reason when it may not, and lets database trouble
+    propagate unchanged.
+    """
+    # The employee has to exist and be allowed at this station. Normally the id
+    # comes out of the dropdown, but the dropdown falls back to manual entry when
+    # the database was unreachable at start up - and wd_result.employee_id has a
+    # foreign key to employee, so a wrong id would fail the upload per unit.
+    status = employee_status(cfg, employee_id)
+    if status == 'unknown':
+        raise StartBlocked(f'employee {employee_id!r} was not found in the employee '
+                           f'table')
+    if status == 'not_allowed':
+        raise StartBlocked(f'employee {employee_id!r} is not allowed at this station '
+                           f'(employee_filter in config.ini)')
+
+    found = fetch_products_for_serials(cfg, serials)
+    unknown = [serial for serial in serials if not found.get(serial)]
+    if unknown:
+        raise StartBlocked('these battery units were not found in the database: '
+                           + ', '.join(unknown))
+
+    pid = found[serials[0]]
+    offender = next((s for s in serials if found[s] != pid), None)
+    if offender:
+        raise StartBlocked(f'{offender} belongs to product {found[offender]}, which '
+                           f'does not match {pid} of {serials[0]}.')
+
+    product = products.get(pid)
+    if not product:
+        raise StartBlocked(f'product {pid} has no layout file '
+                           f'({get_products_dir(cfg)})')
+
+    units = product.get('units') or []
+    if len(units) != len(serials):
+        raise StartBlocked(f'product {pid} needs {len(units)} serial numbers but '
+                           f'{len(serials)} were entered. Press Enter once in '
+                           f'Serial Number 1 to refresh the fields.')
+
+    already = find_already_passed(cfg, serials)
+    if already:
+        raise StartBlocked('these battery units already have pass=TRUE in wd_result: '
+                           + ', '.join(already))
+
+    missing = find_missing_station_results(cfg, serials, enabled_station_checks(product))
+    if missing:
+        raise StartBlocked('these battery units have no record yet, so they have not '
+                           'passed that test: '
+                           + ', '.join(f'{label}={serial}' for label, serial in missing))
+
+    return pid, units
 
 
 class RunTab(QWidget):
@@ -25,6 +109,8 @@ class RunTab(QWidget):
         super().__init__()
         self.cfg = load_config()
         self.worker = None
+        self._preflight = None              # DbTask while the start checks run
+        self._employee_task = None          # DbTask while the dropdown loads
         self.products = {}                  # product_id -> layout
         self._run_succeeded = False         # did the last run write anything?
 
@@ -42,7 +128,7 @@ class RunTab(QWidget):
         folder = resolve_path(self.cfg.get('Scan', 'folder', fallback='./scan'))
         self._log('INFO', f'scan folder: {folder}')
         self._load_products()
-        self._load_employees()
+        self._reload_employees()
         self._refresh_status('Idle')
 
     # ------------------------------------------------------------------- UI
@@ -74,8 +160,8 @@ class RunTab(QWidget):
         self.ed_ts = QLineEdit()
         self.ed_product = QLineEdit()
         self.ed_ts.setReadOnly(True)
-        self.ed_ts.setToolTip('read-only, follows the system clock; '
-                              'the value used is taken when a file is processed')
+        self.ed_ts.setToolTip('read-only, follows the system clock; it is only a display, '
+                              'the stored produced_time comes from the welding file')
         self.ed_product.setReadOnly(True)
         self.ed_product.setToolTip('product resolved from the database by serial number')
         info_form = self._make_form()
@@ -130,15 +216,22 @@ class RunTab(QWidget):
         root.addStretch(1)
 
     # ------------------------------------------------- employee / product / time
-    def _load_employees(self):
-        """Fill the dropdown from PostgreSQL; fall back to manual entry on failure."""
-        self.cmb_emp.clear()
-        try:
-            rows = fetch_employees(self.cfg)
-        except Exception as e:
-            self.cmb_emp.setEditable(True)
-            self._log('ERROR', f'could not load the employee list, '
-                               f'falling back to manual entry: {e}')
+    def _reload_employees(self):
+        """Load the dropdown from PostgreSQL in the background.
+
+        The window stays responsive while this runs; on failure the box becomes
+        editable so an id can be typed by hand instead.
+        """
+        task = DbTask(lambda: fetch_employees(self.cfg), self)
+        self._employee_task = task
+        task.sig_done.connect(self._apply_employees)
+        task.sig_error.connect(self._on_employees_failed)
+        task.start()
+
+    def _apply_employees(self, rows):
+        """Fill the dropdown. A name typed by hand meanwhile is left alone."""
+        if self.cmb_emp.isEditable() and self.cmb_emp.currentText().strip():
+            self._log('INFO', 'employee list loaded, keeping the name entered by hand')
             return
 
         if not rows:
@@ -147,10 +240,16 @@ class RunTab(QWidget):
             return
 
         self.cmb_emp.setEditable(False)
+        self.cmb_emp.clear()
         for emp_id, emp_name in rows:
             label = f'{emp_id} - {emp_name}' if emp_name else str(emp_id)
             self.cmb_emp.addItem(label, emp_id)
         self._log('INFO', f'loaded {len(rows)} employees from the database.')
+
+    def _on_employees_failed(self, exc):
+        self.cmb_emp.setEditable(True)
+        self._log('ERROR', f'could not load the employee list, '
+                           f'falling back to manual entry: {exc}')
 
     def _current_employee(self):
         """Selected employee id (falls back to the text when the box is editable)."""
@@ -289,7 +388,7 @@ class RunTab(QWidget):
 
     # ----------------------------------------------------------------- start/stop
     def on_start(self):
-        if self.worker and self.worker.isRunning():
+        if self._busy():
             return
 
         self._run_succeeded = False
@@ -297,16 +396,20 @@ class RunTab(QWidget):
         # Reload the config so edits to config.ini do not require a restart
         self.cfg = load_config()
 
-        # The dropdown was empty because the database was unreachable at start up;
-        # give it another try now.
-        if self.cmb_emp.count() == 0:
-            self._load_employees()
+        # The dropdown is empty because the database was unreachable at start up;
+        # try once more, unless one is already loading or an id has been typed by hand.
+        if (self.cmb_emp.count() == 0 and not self.cmb_emp.currentText().strip()
+                and not (self._employee_task and self._employee_task.isRunning())):
+            self._reload_employees()
 
-        # Collect parameters. Timestamp is not a parameter: it is taken from the
-        # clock when a file is processed.
+        if not self.products:
+            QMessageBox.warning(self, 'No product layout',
+                                'No usable product layout was loaded, check the products '
+                                f'folder:\n\n{get_products_dir(self.cfg)}')
+            return
+
         serials = [ed.text().strip() for ed in self.serial_edits]
         employee_id = self._current_employee()
-        params = {'serials': serials, 'employee_id': employee_id}
 
         # Required fields
         missing = [f'Serial Number {i + 1}' for i, v in enumerate(serials) if not v]
@@ -329,75 +432,27 @@ class RunTab(QWidget):
             )
             return
 
-        # Resolve the product from the database using the serial numbers
-        try:
-            pid, product = self._lookup_product(serials[0])
-            for serial in serials[1:]:
-                other, _ = self._lookup_product(serial)
-                if other != pid:
-                    QMessageBox.warning(
-                        self, 'Product mismatch',
-                        f'{serial} belongs to product {other}, which does not match '
-                        f'{pid} of {serials[0]}.',
-                    )
-                    return
-        except LookupError as e:
-            QMessageBox.warning(self, 'Product not resolved', str(e))
-            return
-        except Exception as e:
-            QMessageBox.critical(self, 'Database error', f'product lookup failed:\n{e}')
-            return
-
-        units = product.get('units') or []
-        if len(units) != len(serials):
-            QMessageBox.warning(
-                self, 'Wrong number of serial numbers',
-                f'product {pid} needs {len(units)} serial numbers but there are '
-                f'{len(serials)} input fields.\n'
-                f'Press Enter once in Serial Number 1 to refresh the fields.',
-            )
-            return
-
-        # A unit that already passed welding is finished and must not be welded again
-        try:
-            already = find_already_passed(self.cfg, serials)
-        except Exception as e:
-            QMessageBox.critical(self, 'Database error',
-                                 f'wd_result lookup failed:\n{e}')
-            return
-        if already:
-            self._log('WARN', 'already pass=TRUE: ' + ', '.join(already))
-            QMessageBox.warning(
-                self, 'Already passed welding',
-                'These battery units already have pass=TRUE in wd_result:\n\n  '
-                + '\n  '.join(already),
-            )
-            return
-
-        # Some battery units must have passed an earlier station before welding
-        tables = enabled_station_checks(product)
-        try:
-            missing = find_missing_station_results(self.cfg, serials, tables)
-        except Exception as e:
-            QMessageBox.critical(self, 'Database error',
-                                 f'station result lookup failed:\n{e}')
-            return
-        if missing:
-            self._log('WARN', 'missing station results: '
-                              + ', '.join(f'{label}={serial}' for label, serial in missing))
-            QMessageBox.warning(
-                self, 'Missing station result',
-                'These battery units have no record yet, so they have not passed that '
-                'test:\n\n  ' + '\n  '.join(f'{label}: {serial}'
-                                            for label, serial in missing),
-            )
-            return
-
-        self.ed_product.setText(pid)
-
+        # Everything else needs the database, which must not block the window
         self._log('INFO', '=' * 60)
-        self._log('INFO', f'run started | product={pid} | employee={employee_id} | '
+        self._log('INFO', f'checking parameters | employee={employee_id} | '
                           f'serials={", ".join(serials)}')
+        self.btn_start.setEnabled(False)
+        self._set_inputs_enabled(False)
+        self._refresh_status('Checking...')
+
+        params = {'serials': serials, 'employee_id': employee_id}
+        self._preflight = DbTask(
+            lambda: check_parameters(self.cfg, serials, employee_id, self.products), self)
+        self._preflight.sig_done.connect(lambda result: self._on_checked(result, params))
+        self._preflight.sig_error.connect(self._on_check_failed)
+        self._preflight.start()
+
+    def _on_checked(self, result, params):
+        """The start checks passed: hand the batch to the scanner."""
+        pid, units = result
+        self.ed_product.setText(pid)
+        self._log('INFO', f'run started | product={pid} | employee={params["employee_id"]} | '
+                          f'serials={", ".join(params["serials"])}')
 
         self.worker = ScannerWorker(self.cfg, params, units)
         self.worker.sig_log.connect(self.log_signal)
@@ -405,10 +460,26 @@ class RunTab(QWidget):
         self.worker.finished.connect(self._on_worker_finished)
         self.worker.start()
 
-        self.btn_start.setEnabled(False)
         self.btn_stop.setEnabled(True)
-        self._set_inputs_enabled(False)
         self._refresh_status('Running...')
+
+    def _on_check_failed(self, exc):
+        """The start checks refused the batch; nothing has been written yet."""
+        if isinstance(exc, StartBlocked):
+            self._log('WARN', str(exc))
+            QMessageBox.warning(self, 'Cannot start', str(exc))
+        else:
+            self._log('ERROR', f'parameter check failed: {exc}')
+            QMessageBox.critical(self, 'Database error',
+                                 f'the parameter check failed:\n{exc}')
+        self._set_inputs_enabled(True)
+        self.btn_start.setEnabled(True)
+        self._refresh_status('Idle')
+
+    def _busy(self):
+        """A start press is already in flight, either checking or scanning."""
+        return bool((self.worker and self.worker.isRunning())
+                    or (self._preflight and self._preflight.isRunning()))
 
     def on_stop(self):
         if self.worker and self.worker.isRunning():
@@ -448,7 +519,15 @@ class RunTab(QWidget):
 
     # -------------------------------------------------------------------- closing
     def shutdown(self):
-        """Stop the scanner before the window goes away."""
+        """Stop the background work before the window goes away.
+
+        A database round trip already in flight cannot be cancelled, so waiting is
+        best effort.
+        """
+        if self._preflight and self._preflight.isRunning():
+            self._preflight.wait(3000)
+        if self._employee_task and self._employee_task.isRunning():
+            self._employee_task.wait(3000)
         if self.worker and self.worker.isRunning():
             self.worker.stop()
             self.worker.wait(3000)

@@ -8,15 +8,20 @@ from paths import CONFIG_FILE
 DEFAULT_CONFIG = """[Scan]
 ; Folder to scan (relative paths are resolved against the config.ini directory)
 folder = ./scan
-; File pattern to pick up (e.g. *.xls / *.xlsx / BAT*.xls)
+; File pattern to pick up (e.g. *.xls / *.xlsx / BAT*.xls), matched in the scan
+; folder itself
 file_pattern = *.xls
 ; Scan interval in seconds
 interval_seconds = 5
-; After processing: move the file or delete it. If both are false the file is
-; kept in place but will never be processed twice.
-move_after_process = true
+; A processed file always leaves the scan folder, otherwise the next start would
+; pick it up again: delete it, or archive it in processed_folder.
 processed_folder = ./processed
 delete_after_process = false
+; Where a file goes when it cannot be processed at all (bad export, layout
+; mismatch): out of the scan folder but kept for inspection. A file that failed
+; because the database was unreachable stays in the scan folder instead and is
+; retried automatically on the next start.
+failed_folder = ./scan/failed
 
 [Products]
 ; Folder holding one JSON layout file per product. The "id" inside each file must

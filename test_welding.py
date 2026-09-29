@@ -77,7 +77,7 @@ def test_output_matches_recorded_golden():
     """The full processed output matches the recorded file row by row."""
     for sample, (case, df) in _process_cases().items():
         expected = pd.read_csv(os.path.join(GOLDEN_DIR, case[0]))
-        actual = df.drop(columns=['Timestamp'])
+        actual = df
         assert list(actual.columns) == list(expected.columns), (
             f'{sample}: columns changed\n'
             f'  expected: {list(expected.columns)}\n'
@@ -105,7 +105,7 @@ def regenerate_golden():
     """Rewrite test_golden/ with what the current implementation produces."""
     for sample, (case, df) in _process_cases().items():
         path = os.path.join(GOLDEN_DIR, case[0])
-        df.drop(columns=['Timestamp']).to_csv(path, index=False)
+        df.to_csv(path, index=False)
         print(f'rewrote {os.path.relpath(path, PROJECT_DIR)}')
 
 

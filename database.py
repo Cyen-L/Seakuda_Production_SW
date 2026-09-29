@@ -4,9 +4,9 @@ import pandas as pd
 import psycopg2
 from psycopg2.extras import execute_values
 
-# Each welding position appears as L1/L2/R1/R2 in the file, i.e. 4 detail rows.
-# Used as the expected record count when deciding "pass".
-WELDS_PER_POSITION = 4
+# Connection trouble, as opposed to data that was rejected. The scanner keeps the
+# export file in place for these, so the next start retries it.
+TRANSIENT_DB_ERRORS = (psycopg2.OperationalError, psycopg2.InterfaceError)
 
 WD_DETAIL_COLUMNS = (
     'wd_result_id, wd_num, welding_location, x_coordinate, y_coordinate, z_coordinate,'
@@ -54,6 +54,32 @@ def fetch_employees(cfg):
         conn.close()
 
 
+def employee_status(cfg, employee_id):
+    """'ok' | 'unknown' | 'not_allowed' for an employee id, in one round trip.
+
+    Same table and same employee_filter as the dropdown, so an id typed by hand
+    cannot start a batch the dropdown would not have offered. wd_result.employee_id
+    has a foreign key to employee, so an unknown id would fail the upload anyway -
+    this turns that into a clear message before anything is attempted.
+    """
+    table = cfg.get('PostgreSQL', 'employee_table', fallback='employee')
+    id_col = cfg.get('PostgreSQL', 'employee_id_column', fallback='id')
+    where = cfg.get('PostgreSQL', 'employee_filter', fallback='').strip()
+    allowed = f'({where})' if where else 'TRUE'
+
+    conn = psycopg2.connect(**build_pg_dsn(cfg))
+    try:
+        with conn.cursor() as cur:
+            cur.execute(f'SELECT {allowed} FROM {table} WHERE {id_col} = %s',
+                        (employee_id,))
+            row = cur.fetchone()
+            if row is None:
+                return 'unknown'
+            return 'ok' if row[0] else 'not_allowed'
+    finally:
+        conn.close()
+
+
 def fetch_product_for_serial(cfg, serial):
     """Serial number -> product_id (battery_unit -> work_order -> product).
 
@@ -71,6 +97,29 @@ def fetch_product_for_serial(cfg, serial):
             )
             row = cur.fetchone()
             return row[0] if row else None
+    finally:
+        conn.close()
+
+
+def fetch_products_for_serials(cfg, serials):
+    """Serial numbers -> {serial: product_id}, in one round trip.
+
+    Serials that are not a known battery unit are simply absent from the result.
+    """
+    if not serials:
+        return {}
+
+    conn = psycopg2.connect(**build_pg_dsn(cfg))
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                'SELECT bu.id, wo.product_id'
+                ' FROM battery_unit bu'
+                ' JOIN work_order wo ON wo.id = bu.wo_id'
+                ' WHERE bu.id = ANY(%s)',
+                (list(serials),),
+            )
+            return {row[0]: row[1] for row in cur.fetchall()}
     finally:
         conn.close()
 
@@ -117,15 +166,20 @@ class UnitAlreadyPassed(Exception):
     """The unit already has pass=TRUE in wd_result, so it is never overwritten."""
 
 
-def _write_unit(conn, unit_id, part, welding_time, produced_time, employee_id, expected):
+def _write_unit(conn, unit_id, part, welding_time, employee_id, expected):
     """Write one unit: one wd_result row plus all wd_detail rows, in its own transaction.
 
     unit_id here is the serial number the operator entered; it is the value stored
-    in wd_result.unit_id.
+    in wd_result.unit_id. expected is the set of welding numbers the unit has to
+    report, or None when the layout is unknown.
     """
     all_ok = bool((part['Result'].astype(str) == 'OK').all())
-    count_ok = expected is not None and len(part) == expected
-    passed = all_ok and count_ok
+    # The set, not the row count: a missing position with a duplicated one elsewhere
+    # keeps the count right, so only the numbers themselves show it up.
+    complete = expected is not None and set(part['Welding_Number']) == expected
+    passed = all_ok and complete
+    # When the unit started welding, i.e. the earliest welding time it reports
+    produced_time = welding_time.loc[part.index].min().to_pydatetime()
 
     with conn:                                  # one transaction per unit
         with conn.cursor() as cur:
@@ -168,12 +222,12 @@ def _write_unit(conn, unit_id, part, welding_time, produced_time, employee_id, e
             execute_values(cur, f'INSERT INTO wd_detail ({WD_DETAIL_COLUMNS}) VALUES %s', rows)
 
 
-def upload_to_db(df, cfg, expected_counts):
+def upload_to_db(df, cfg, expected_numbers):
     """
     Write the processed rows to wd_result / wd_detail, one transaction per unit.
 
-    expected_counts: {unit_id: expected number of detail rows}
-                     (= number of positions in that group * WELDS_PER_POSITION)
+    expected_numbers: {unit_id: set of welding numbers that unit has to report}
+                      (see welding.expected_welding_numbers)
     Returns (list of written units, [(unit_id, reason), ...], number of dropped rows).
     Rows that did not match a welding position have no wd_num, so they are dropped.
     """
@@ -188,7 +242,6 @@ def upload_to_db(df, cfg, expected_counts):
         bad = list(matched.loc[welding_time.isna(), 'Welding_Time'].astype(str).unique()[:3])
         raise ValueError(f'Welding_Time could not be parsed, for example: {bad}')
 
-    produced_time = pd.to_datetime(str(matched['Timestamp'].iloc[0])).to_pydatetime()
     employee_id = str(matched['EmployeeID'].iloc[0])
 
     written, problems = [], []
@@ -198,12 +251,12 @@ def upload_to_db(df, cfg, expected_counts):
         for unit_id, part in matched.groupby('Model_Number', sort=False):
             unit_id = str(unit_id)
             try:
-                _write_unit(conn, unit_id, part, welding_time, produced_time,
-                            employee_id, expected_counts.get(unit_id))
+                _write_unit(conn, unit_id, part, welding_time,
+                            employee_id, expected_numbers.get(unit_id))
             except UnitAlreadyPassed as e:
                 conn.rollback()
                 problems.append((unit_id, str(e)))
-            except (psycopg2.OperationalError, psycopg2.InterfaceError):
+            except TRANSIENT_DB_ERRORS:
                 raise                            # connection trouble: let the caller retry
             except Exception as e:
                 conn.rollback()
