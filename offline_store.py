@@ -30,8 +30,7 @@ EMPLOYEE_HEADER = ['id', 'name', 'bs_access', 'pc_access', 'wd_access']
 PRODUCT_HEADER = [
     'id', 'cell_count', 'voltage_upper_limit', 'voltage_lower_limit',
     'resistance_upper_limit', 'resistance_lower_limit', 'holding_duration',
-    'voltage_range_threshold', 'voltage_sd_threshold', 'voltage_cov_threshold',
-    'resistance_range_threshold', 'resistance_sd_threshold', 'resistance_cov_threshold',
+    'voltage_range_threshold', 'resistance_range_threshold',
 ]
 # The trailing 'synced' flag is TRUE while the row matches the database; FALSE marks a
 # locally decremented remaining count that has not been uploaded yet.
@@ -39,10 +38,8 @@ WORK_ORDER_HEADER = ['id', 'product_id', 'total', 'remaining', 'status', 'synced
 BATTERY_UNIT_HEADER = ['id', 'wo_id']
 BS_RESULT_HEADER = [
     'employee_id', 'unit_id', 'produced_time',
-    'voltage', 'voltage_max', 'voltage_min', 'voltage_mean',
-    'voltage_range', 'voltage_sd', 'voltage_cv',
-    'resistance', 'resistance_max', 'resistance_min', 'resistance_mean',
-    'resistance_range', 'resistance_sd', 'resistance_cv',
+    'voltage', 'voltage_max', 'voltage_min', 'voltage_mean', 'voltage_range',
+    'resistance', 'resistance_max', 'resistance_min', 'resistance_mean', 'resistance_range',
 ]
 
 # Columns holding one value per cell. They travel through the queue packed into a
@@ -59,8 +56,8 @@ CELL_SEPARATOR = '|'
 # Seconds to wait for a TCP connection before treating the database as unreachable.
 CONNECT_TIMEOUT = 3
 
-# Local CSVs the application requires next to config.ini. The application only ever
-# rewrites these files; it never creates them, so all five must already be present.
+# Local CSVs the application requires next to config.ini. They must already be present
+# before the application starts; nothing recreates a missing one.
 REQUIRED_FILES = (
     (EMPLOYEE_CSV, EMPLOYEE_HEADER),
     (PRODUCT_CSV, PRODUCT_HEADER),
@@ -69,12 +66,18 @@ REQUIRED_FILES = (
     (BS_RESULT_CSV, BS_RESULT_HEADER),
 )
 
-# Seconds to wait for a TCP connection before treating the database as unreachable.
-CONNECT_TIMEOUT = 3
-
 # After a failed connection, skip further attempts for this long: without it, an
 # unreachable database makes every read/write stall for the full connect timeout.
 OFFLINE_BACKOFF = 5
+
+# psycopg2 raises these when the link itself is the problem, so a later retry can succeed.
+# Every other failure - wrong column, constraint violation, missing permission - would keep
+# failing forever, and must not be mistaken for "the database is unreachable".
+TRANSIENT_ERRORS = tuple(
+    error for error in (getattr(psycopg2, name, None)
+                        for name in ('OperationalError', 'InterfaceError'))
+    if error is not None
+) or (ConnectionError, OSError)
 
 
 def _csv_path(name):
@@ -181,11 +184,7 @@ def _product_dict(product_id, values):
         'resistance_lower': num('resistance_lower_limit'),
         'duration': num('holding_duration'),
         'voltage_range_threshold': num('voltage_range_threshold'),
-        'voltage_sd_threshold': num('voltage_sd_threshold'),
-        'voltage_cv_threshold': num('voltage_cov_threshold'),
         'resistance_range_threshold': num('resistance_range_threshold'),
-        'resistance_sd_threshold': num('resistance_sd_threshold'),
-        'resistance_cv_threshold': num('resistance_cov_threshold'),
     }
 
 
@@ -196,6 +195,40 @@ class OfflineStore:
         self.db_config = db_config
         self.offline_backoff = offline_backoff
         self._offline_until = 0.0
+        # Permanent upload failures awaiting a log entry, and everything already reported.
+        self._pending_alerts = []
+        self._alerted = set()
+
+    # ------------------------------ alerting -------------------------------
+    def pop_alerts(self):
+        """
+        Return and clear the permanent failures recorded since the last call.
+        """
+
+        alerts, self._pending_alerts = self._pending_alerts, []
+        return alerts
+
+    def _note_permanent(self, detail):
+        """
+        Record a failure a retry cannot fix, once.
+
+        Such a row stays in the queue and is retried every cycle; reporting it every time
+        would bury the rest of the activity log, so each distinct detail is reported once.
+        """
+
+        if detail not in self._alerted:
+            self._alerted.add(detail)
+            self._pending_alerts.append(detail)
+
+    def _note_row_failure(self, table, row, exc):
+        """
+        Record a failed upload unless it was only the connection that broke.
+        """
+
+        if isinstance(exc, TRANSIENT_ERRORS):
+            return
+        self._note_permanent(f"{table} row {row.get('id') or row.get('unit_id')}: "
+                             f"{type(exc).__name__}: {exc}")
 
     # ------------------------------ connection ------------------------------
     def connect(self):
@@ -376,29 +409,42 @@ class OfflineStore:
 
     # -------------------------------- writes -------------------------------
     def save_test(self, employee_id, wo_id, serial_number, produced_time,
-                  v_cells, v_max, v_min, v_mean, v_range, v_sd, v_cv,
-                  r_cells, r_max, r_min, r_mean, r_range, r_sd, r_cv):
+                  v_cells, v_max, v_min, v_mean, v_range,
+                  r_cells, r_max, r_min, r_mean, r_range):
         """
         Persist one completed test as a single transaction.
         v_cells / r_cells are the per-cell series (one value per cell).
-        Falls back to the local upload queue when the database is unreachable.
-        Returns 'db' or 'queue'.
+
+        Returns (mode, detail):
+          ('db', None)      the row is in the database
+          ('queue', None)   buffered locally, the database was unreachable
+          ('queue', detail) buffered locally, but the write failed for a permanent reason
+                            (schema mismatch, constraint, permission) that a retry cannot
+                            fix. The caller has to tell the operator; there is no point
+                            waiting for the queue to drain on its own.
         """
+        detail = None
         conn = self.connect()
         if conn is not None:
             try:
                 cur = conn.cursor()
+                # Re-running a test the server already committed must not write it twice
+                # nor decrement the remaining count a second time.
+                cur.execute('SELECT 1 FROM bs_result WHERE unit_id = %s', (serial_number,))
+                if cur.fetchone() is not None:
+                    cur.close()
+                    return ('db', None)
                 cur.execute('INSERT INTO battery_unit (id, wo_id) VALUES (%s, %s)',
                             (serial_number, wo_id))
                 cur.execute(
                     'INSERT INTO bs_result ('
                     'employee_id, unit_id, produced_time, '
-                    'voltage, voltage_max, voltage_min, voltage_mean, voltage_range, voltage_sd, voltage_cv, '
-                    'resistance, resistance_max, resistance_min, resistance_mean, resistance_range, resistance_sd, resistance_cv'
-                    ') VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)',
+                    'voltage, voltage_max, voltage_min, voltage_mean, voltage_range, '
+                    'resistance, resistance_max, resistance_min, resistance_mean, resistance_range'
+                    ') VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)',
                     (employee_id, serial_number, produced_time,
-                     v_cells, v_max, v_min, v_mean, v_range, v_sd, v_cv,
-                     r_cells, r_max, r_min, r_mean, r_range, r_sd, r_cv))
+                     v_cells, v_max, v_min, v_mean, v_range,
+                     r_cells, r_max, r_min, r_mean, r_range))
                 cur.execute('SELECT remaining FROM work_order WHERE id = %s', (wo_id,))
                 row = cur.fetchone()
                 if row is not None:
@@ -406,39 +452,41 @@ class OfflineStore:
                                 (max(0, _to_int(row[0]) - 1), wo_id))
                 conn.commit()
                 cur.close()
-                return 'db'
-            except Exception:
+                return ('db', None)
+            except Exception as exc:
                 try:
                     conn.rollback()
                 except Exception:
                     pass
+                if not isinstance(exc, TRANSIENT_ERRORS):
+                    detail = f"{type(exc).__name__}: {exc}"
             finally:
                 conn.close()
 
         # Offline, or the online write failed: buffer it locally instead of losing it.
         self._queue_battery_unit(serial_number, wo_id)
         self._queue_bs_result(employee_id, serial_number, produced_time,
-                              v_cells, v_max, v_min, v_mean, v_range, v_sd, v_cv,
-                              r_cells, r_max, r_min, r_mean, r_range, r_sd, r_cv)
+                              v_cells, v_max, v_min, v_mean, v_range,
+                              r_cells, r_max, r_min, r_mean, r_range)
         self._decrement_local_remaining(wo_id)
-        return 'queue'
+        return ('queue', detail)
 
     def _queue_battery_unit(self, serial_number, wo_id):
         _append_csv(BATTERY_UNIT_CSV, BATTERY_UNIT_HEADER,
                     {'id': serial_number, 'wo_id': wo_id})
 
     def _queue_bs_result(self, employee_id, serial_number, produced_time,
-                         v_cells, v_max, v_min, v_mean, v_range, v_sd, v_cv,
-                         r_cells, r_max, r_min, r_mean, r_range, r_sd, r_cv):
+                         v_cells, v_max, v_min, v_mean, v_range,
+                         r_cells, r_max, r_min, r_mean, r_range):
         # voltage / resistance carry the per-cell series, packed into one field each.
         _append_csv(BS_RESULT_CSV, BS_RESULT_HEADER, {
             'employee_id': employee_id,
             'unit_id': serial_number,
             'produced_time': produced_time,
-            'voltage': _join_cells(v_cells), 'voltage_max': v_max, 'voltage_min': v_min, 'voltage_mean': v_mean,
-            'voltage_range': v_range, 'voltage_sd': v_sd, 'voltage_cv': v_cv,
-            'resistance': _join_cells(r_cells), 'resistance_max': r_max, 'resistance_min': r_min, 'resistance_mean': r_mean,
-            'resistance_range': r_range, 'resistance_sd': r_sd, 'resistance_cv': r_cv,
+            'voltage': _join_cells(v_cells), 'voltage_max': v_max, 'voltage_min': v_min,
+            'voltage_mean': v_mean, 'voltage_range': v_range,
+            'resistance': _join_cells(r_cells), 'resistance_max': r_max, 'resistance_min': r_min,
+            'resistance_mean': r_mean, 'resistance_range': r_range,
         })
 
     def _decrement_local_remaining(self, wo_id):
@@ -482,11 +530,12 @@ class OfflineStore:
                             (row.get('id'), row.get('wo_id') or None))
                 conn.commit()
                 cur.close()
-            except Exception:
+            except Exception as exc:
                 try:
                     conn.rollback()
                 except Exception:
                     pass
+                self._note_row_failure('battery_unit', row, exc)
                 pending.append(row)
         if len(pending) != len(rows):
             _write_csv_atomic(BATTERY_UNIT_CSV, BATTERY_UNIT_HEADER, pending)
@@ -496,8 +545,10 @@ class OfflineStore:
         if not rows:
             return
         placeholders = ', '.join(['%s'] * len(BS_RESULT_HEADER))
+        # unit_id is unique in bs_result, so a row the server already holds drains from the
+        # queue instead of failing forever on the constraint.
         insert_sql = ('INSERT INTO bs_result (' + ', '.join(BS_RESULT_HEADER) + ') '
-                      'VALUES (' + placeholders + ')')
+                      'VALUES (' + placeholders + ') ON CONFLICT (unit_id) DO NOTHING')
         pending = []
         for row in rows:
             # Build the values in header order: the cell series are unpacked back into
@@ -515,11 +566,12 @@ class OfflineStore:
                 cur.execute(insert_sql, values)
                 conn.commit()
                 cur.close()
-            except Exception:
+            except Exception as exc:
                 try:
                     conn.rollback()
                 except Exception:
                     pass
+                self._note_row_failure('bs_result', row, exc)
                 pending.append(row)
         if len(pending) != len(rows):
             _write_csv_atomic(BS_RESULT_CSV, BS_RESULT_HEADER, pending)
@@ -541,10 +593,11 @@ class OfflineStore:
                 cur.close()
                 row['synced'] = 'TRUE'
                 changed = True
-            except Exception:
+            except Exception as exc:
                 try:
                     conn.rollback()
                 except Exception:
                     pass
+                self._note_row_failure('work_order', row, exc)
         if changed:
             _write_csv_atomic(WORK_ORDER_CSV, WORK_ORDER_HEADER, rows)

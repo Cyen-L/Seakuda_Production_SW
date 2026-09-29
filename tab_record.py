@@ -1,12 +1,13 @@
 # Import libraries
-import numpy as np
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QGridLayout,
                              QGroupBox, QLabel, QLineEdit, QPushButton,
                              QProgressBar, QMessageBox, QComboBox, QScrollArea)
 from PyQt5.QtCore import QTimer, QDateTime, pyqtSignal, Qt
 
 # Import local modules
-from utils import MEASURE_INTERVAL
+from test_session import (TestSession, Status, Progress, CellPassed, TestFinished,
+                          PLACE_BATTERY, WAIT_BATTERY, HOLDING, REMOVE_BATTERY,
+                          OUT_OF_RANGE, RANGE_OVER, dispersion)
 
 
 class RefreshableComboBox(QComboBox):
@@ -39,17 +40,13 @@ class RecordTab(QWidget):
 
         # Test data
         self.part_data = None          # will hold product parameters
-        self.cell_index = 0
-        self.total_cells = 0
+        self.session = None            # TestSession while a test is running
         self.part_id = ""              # Product_ID (str)
         self.serial_number = ""
         self.employee_id = None        # employee ID (str)
         self.work_order_id = ""        # WO_ID (str)
         self.current_voltage = 0.0
         self.current_resistance = 0.0
-        self.record_pass_timer = 0.0
-        self.record_in_range = False
-        self.waiting_for_battery_removal = False
 
         self.progress_bars = []
 
@@ -147,7 +144,9 @@ class RecordTab(QWidget):
         self.scroll_area = QScrollArea()
         self.scroll_area.setWidgetResizable(True)
         self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self.scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        # As-needed, not always-off: a product with more rows than the window can show
+        # must stay reachable rather than silently hiding the bars at the bottom.
+        self.scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
 
         self.scroll_widget = QWidget()
         self.scroll_layout = QGridLayout(self.scroll_widget)
@@ -264,19 +263,56 @@ class RecordTab(QWidget):
             self.voltage_display.setText(f"{voltage:.4f} V")
             self.resistance_display.setText(f"{resistance:.4f} Ω")
         if self.test_running:
-            self.evaluate_cell(voltage, resistance)
+            self.apply_actions(self.session.feed(voltage, resistance))
 
     def set_status(self, text, color="black"):
         self.status_big_label.setText(text)
         self.status_big_label.setStyleSheet(f"font-size: 16pt; font-weight: bold; color: {color};")
 
     # ------------------------ Test Logic ------------------------------
-    def is_no_battery(self, voltage, resistance):
-        if abs(voltage) > 1e10 or abs(resistance) > 1e10:
-            return True
-        if abs(voltage) < 0.5 and abs(resistance) < 0.05:
-            return True
-        return False
+    def apply_actions(self, actions):
+        """
+        Carry out what the test session decided for one reading.
+        """
+
+        for action in actions:
+            if isinstance(action, Progress):
+                self.update_progress_bar(action.index, action.state, action.value)
+
+            elif isinstance(action, Status):
+                text, color = self.phase_text(action)
+                self.set_status(text, color)
+
+            elif isinstance(action, CellPassed):
+                self.activity_occurred.emit(
+                    "Cell passed",
+                    f"Cell: {action.cell_number}/{action.total_cells}; "
+                    f"Avg V: {action.avg_voltage:.4f} V; Avg R: {action.avg_resistance:.4f} Ohm"
+                )
+
+            elif isinstance(action, TestFinished):
+                self.finish_test()
+
+    def phase_text(self, status):
+        """
+        Return the operator-facing text and colour for one session phase.
+        """
+
+        number = status.cell_number
+        if status.phase == PLACE_BATTERY:
+            return f"Cell {number}/{status.total_cells} - Place battery", "orange"
+        if status.phase == WAIT_BATTERY:
+            return f"Cell {number} - Waiting for battery", "orange"
+        if status.phase == HOLDING:
+            return f"Cell {number} - Holding {status.held_seconds:.1f}s", "orange"
+        if status.phase == REMOVE_BATTERY:
+            return f"Cell {number} - Remove battery", "orange"
+        if status.phase == OUT_OF_RANGE:
+            return f"Cell {number} - Values out of range", "red"
+        if status.phase == RANGE_OVER:
+            return (f"Cell {number} - {status.detail.quantity} range "
+                    f"{status.detail.spread:.4f} over {status.detail.limit:.4f}", "red")
+        return f"Cell {number}", "black"
 
     def on_start(self):
 
@@ -350,16 +386,8 @@ class RecordTab(QWidget):
         self.remaining_label.setText(f"Remaining: {remaining}")
 
         # Initialize test
-        self.total_cells = self.part_data['cell_count']
-        self.cell_index = 0
-        self.voltage = []
-        self.resistance = []
-        self.voltage_within_duration = []
-        self.resistance_within_duration = []
+        self.session = TestSession(self.part_data)
         self.test_running = True
-        self.record_pass_timer = 0.0
-        self.record_in_range = False
-        self.waiting_for_battery_removal = False
 
         # Disable controls
         self.work_order_combo.setEnabled(False)
@@ -369,13 +397,13 @@ class RecordTab(QWidget):
         self.serial_edit.setEnabled(False)
         self.employee_combo.setEnabled(False)
 
-        self.create_progress_bars()
-        self.start_next_cell()
+        self.create_progress_bars(self.session.total_cells)
+        self.apply_actions(self.session.start_cell())
 
         self.activity_occurred.emit(
             "Test started",
             f"Part: {self.part_id}; Serial: {self.serial_number}; Employee: {self.employee_id}; "
-            f"WO: {self.work_order_id}; Cells: {self.total_cells}"
+            f"WO: {self.work_order_id}; Cells: {self.session.total_cells}"
         )
 
     # ---------- Progress Bars ----------
@@ -384,11 +412,13 @@ class RecordTab(QWidget):
             self.scroll_layout.removeWidget(bar)
             bar.deleteLater()
         self.progress_bars.clear()
+        # Drop the height demanded by the bars, an idle tab only needs the strip.
+        self.scroll_area.setMinimumHeight(0)
 
-    def create_progress_bars(self):
+    def create_progress_bars(self, total_cells):
         self.delete_progress_bars()
 
-        for i in range(self.total_cells):
+        for i in range(total_cells):
             bar = QProgressBar()
             bar.setOrientation(Qt.Vertical)
             bar.setRange(0, 100)
@@ -405,6 +435,10 @@ class RecordTab(QWidget):
             self.scroll_layout.addWidget(bar, row, col)
             self.progress_bars.append(bar)
 
+        # Grow the viewport to the whole grid so every bar is visible without scrolling.
+        self.scroll_area.setMinimumHeight(
+            self.scroll_widget.sizeHint().height() + 2 * self.scroll_area.frameWidth())
+
     def update_progress_bar(self, index, status, value=0):
         if index >= len(self.progress_bars):
             return
@@ -418,75 +452,7 @@ class RecordTab(QWidget):
         """)
         bar.update()
 
-    def start_next_cell(self):
-        if self.cell_index >= self.total_cells:
-            self.finish_test(all_passed=True)
-            return
-        self.record_pass_timer = 0.0
-        self.record_in_range = False
-        self.waiting_for_battery_removal = False
-        self.set_status(f"Cell {self.cell_index+1}/{self.total_cells} - Place battery", "orange")
-        self.update_progress_bar(self.cell_index, 'waiting', 0)
-
-    def evaluate_cell(self, voltage, resistance):
-        if not self.test_running:
-            return
-
-        th = self.part_data
-        th['duration'] = max(0.01, th['duration'])
-        in_range = (th['voltage_lower'] <= voltage <= th['voltage_upper']) and \
-                   (th['resistance_lower'] <= resistance <= th['resistance_upper'])
-        no_battery = self.is_no_battery(voltage, resistance)
-
-        if self.waiting_for_battery_removal:
-            if no_battery:
-                self.waiting_for_battery_removal = False
-                self.start_next_cell()
-            else:
-                self.set_status(f"Cell {self.cell_index+1} - Remove battery", "orange")
-            return
-
-        if no_battery:
-            self.record_pass_timer = 0.0
-            self.record_in_range = False
-            self.set_status(f"Cell {self.cell_index+1} - Waiting for battery", "orange")
-            self.update_progress_bar(self.cell_index, 'waiting', 0)
-            self.voltage_within_duration = []
-            self.resistance_within_duration = []
-            return
-
-        if in_range:
-            self.voltage_within_duration.append(voltage)
-            self.resistance_within_duration.append(resistance)
-            self.record_pass_timer += MEASURE_INTERVAL
-            progress = min(100, int((self.record_pass_timer / float(th['duration'])) * 100))
-            self.update_progress_bar(self.cell_index, 'testing', progress)
-            self.set_status(f"Cell {self.cell_index+1} - Holding {self.record_pass_timer:.1f}s", "orange")
-
-            if self.record_pass_timer >= th['duration']:
-                cell_number = self.cell_index + 1
-                avg_v = np.mean(self.voltage_within_duration).item()
-                avg_r = np.mean(self.resistance_within_duration).item()
-                self.voltage.append(avg_v)
-                self.resistance.append(avg_r)
-                self.voltage_within_duration = []
-                self.resistance_within_duration = []
-                self.set_status(f"Cell {cell_number} PASS", "green")
-                self.update_progress_bar(self.cell_index, 'pass', 100)
-                self.activity_occurred.emit(
-                    "Cell passed",
-                    f"Cell: {cell_number}/{self.total_cells}; Avg V: {avg_v:.4f} V; Avg R: {avg_r:.4f} Ohm"
-                )
-                self.cell_index += 1
-                self.waiting_for_battery_removal = True
-                self.set_status(f"Cell {self.cell_index} - Remove battery", "orange")
-        else:
-            self.record_pass_timer = 0.0
-            self.record_in_range = False
-            self.set_status(f"Cell {self.cell_index+1} - Values out of range", "red")
-            self.update_progress_bar(self.cell_index, 'waiting', 0)
-
-    def finish_test(self, all_passed=False):
+    def finish_test(self):
         self.test_running = False
         self.start_btn.setEnabled(True)
         self.stop_btn.setEnabled(False)
@@ -502,59 +468,39 @@ class RecordTab(QWidget):
         temp_poinfo = self.part_combo.currentData()
 
         # Nothing to store when no cell was captured.
-        if not self.voltage or not self.resistance:
+        if not self.session.voltage or not self.session.resistance:
             self.activity_occurred.emit("Test result save failed", "No cell data collected.")
             QMessageBox.critical(self, "Error", "No cell data was collected; nothing was saved.")
             return
 
         # Calculate statistics
-        voltage_max = max(self.voltage)
-        voltage_min = min(self.voltage)
-        voltage_mean = np.mean(self.voltage).item()
-        voltage_range = voltage_max - voltage_min
-        voltage_sd = np.std(self.voltage).item()
-        voltage_cv = (voltage_sd / voltage_mean) if voltage_mean != 0 else 0
+        voltage_max, voltage_min, voltage_mean, voltage_range = dispersion(self.session.voltage)
+        resistance_max, resistance_min, resistance_mean, resistance_range = dispersion(self.session.resistance)
 
-        resistance_max = max(self.resistance)
-        resistance_min = min(self.resistance)
-        resistance_mean = np.mean(self.resistance).item()
-        resistance_range = resistance_max - resistance_min
-        resistance_sd = np.std(self.resistance).item()
-        resistance_cv = (resistance_sd / resistance_mean) if resistance_mean != 0 else 0
-
-        # Determine PASS/FAIL
-        if not all_passed or self.cell_index != self.total_cells:
+        # Determine PASS/FAIL. finish_test only runs once every cell has passed, so the
+        # result turns on the thresholds alone.
+        if self.session.cell_index != self.session.total_cells:
             final_result = 'FAIL'
         else:
             final_result = 'PASS'
-            # Check thresholds
+            # Check thresholds; a zero threshold means the limit is not configured.
             if self.part_data['voltage_range_threshold'] and voltage_range > self.part_data['voltage_range_threshold']:
-                final_result = 'FAIL'
-            if self.part_data['voltage_sd_threshold'] and voltage_sd > self.part_data['voltage_sd_threshold']:
-                final_result = 'FAIL'
-            if self.part_data['voltage_cv_threshold'] and voltage_cv > self.part_data['voltage_cv_threshold']:
                 final_result = 'FAIL'
             if self.part_data['resistance_range_threshold'] and resistance_range > self.part_data['resistance_range_threshold']:
                 final_result = 'FAIL'
-            if self.part_data['resistance_sd_threshold'] and resistance_sd > self.part_data['resistance_sd_threshold']:
-                final_result = 'FAIL'
-            if self.part_data['resistance_cv_threshold'] and resistance_cv > self.part_data['resistance_cv_threshold']:
-                final_result = 'FAIL'
 
         # Update status message
-        if all_passed and final_result == 'PASS':
+        if final_result == 'PASS':
             self.set_status("All cells passed with acceptable variability. Test completed.", "green")
-        elif all_passed:
-            self.set_status("All cells passed, but with variability issues. Test failed.", "red")
         else:
-            self.set_status("Test stopped by user or error.", "orange")
+            self.set_status("All cells passed, but with variability issues. Test failed.", "red")
 
         # Persist the result; the store writes to the database or buffers locally when offline.
         produced_time = QDateTime.currentDateTime().toString("yyyy-MM-dd HH:mm:ss")
-        mode = self.store.save_test(
+        mode, detail = self.store.save_test(
             self.employee_id, self.work_order_id, self.serial_number, produced_time,
-            self.voltage, voltage_max, voltage_min, voltage_mean, voltage_range, voltage_sd, voltage_cv,
-            self.resistance, resistance_max, resistance_min, resistance_mean, resistance_range, resistance_sd, resistance_cv
+            self.session.voltage, voltage_max, voltage_min, voltage_mean, voltage_range,
+            self.session.resistance, resistance_max, resistance_min, resistance_mean, resistance_range
         )
 
         # Refresh the UI now that the result has been persisted.
@@ -577,23 +523,28 @@ class RecordTab(QWidget):
         remaining = self.get_product_remaining(self.work_order_id)
         self.remaining_label.setText(f"Remaining: {remaining}")
 
-        if mode == 'queue':
-            self.activity_occurred.emit(
-                "Test result queued offline",
-                f"Result: {final_result}; Part: {self.part_id}; Serial: {self.serial_number}; "
-                f"WO: {self.work_order_id}; Remaining: {remaining}"
+        summary = (f"Result: {final_result}; Part: {self.part_id}; Serial: {self.serial_number}; "
+                   f"WO: {self.work_order_id}; Remaining: {remaining}")
+
+        if detail is not None:
+            # The row is buffered, but the write failed for a reason a retry cannot fix, so
+            # waiting for the queue to drain would leave the result unsaved forever.
+            self.activity_occurred.emit("Test result save failed", f"{summary}; Error: {detail}")
+            QMessageBox.critical(
+                self, "Save Failed",
+                "The result could not be written to the database:\n\n" + detail +
+                "\n\nIt was kept in the local upload queue, but it will keep failing until the "
+                "problem above is fixed."
             )
+        elif mode == 'queue':
+            self.activity_occurred.emit("Test result queued offline", summary)
             QMessageBox.information(
                 self, "Saved Offline",
                 "Database unreachable.\n\nThe result was saved locally and will be uploaded "
                 "automatically once the connection is restored."
             )
         else:
-            self.activity_occurred.emit(
-                "Test result saved",
-                f"Result: {final_result}; Part: {self.part_id}; Serial: {self.serial_number}; "
-                f"WO: {self.work_order_id}; Remaining: {remaining}"
-            )
+            self.activity_occurred.emit("Test result saved", summary)
             if remaining == 0:
                 QMessageBox.information(self, "Product Completed",
                                         f"Product {self.part_id} in Work Order {self.work_order_id} is completed!")

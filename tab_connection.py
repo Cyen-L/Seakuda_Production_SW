@@ -16,8 +16,6 @@ class ConnectionTab(QWidget):
     # Initialize signals for communication with the main window
     connect_signal = pyqtSignal(dict)  # Validated serial settings requested by the user.
     disconnect_signal = pyqtSignal()  # Request to stop the active serial reader.
-    data_updated = pyqtSignal(float, float)  # Forwarded live voltage and resistance.
-    status_updated = pyqtSignal(bool, str)  # Forwarded connection state and message.
     activity_occurred = pyqtSignal(str, str)  # User action for the application log.
 
     def __init__(self):
@@ -194,14 +192,6 @@ class ConnectionTab(QWidget):
         self.activity_occurred.emit("Disconnect requested", f"Port: {port}")
         self.disconnect_signal.emit()
 
-    def on_data_received(self, voltage, resistance):
-        """
-        Forward the serial reader's live measurements to the main window for display.
-        """
-
-        # Emit the data_updated signal with the received voltage and resistance values to update the main window's display.
-        self.data_updated.emit(voltage, resistance)
-
     def on_connection_status(self, connected, message):
         """
         Reflect the reader's reported state in the controls and status summary.
@@ -224,9 +214,6 @@ class ConnectionTab(QWidget):
             self.connect_btn.setEnabled(True)
             self.disconnect_btn.setEnabled(False)
             self.status_labels['Device'].setText("Disconnected: " + message)
-
-        # Emit the status_updated signal to inform the main window of the connection state and message.
-        self.status_updated.emit(connected, message)
 
     def on_error(self, err_msg):
         """

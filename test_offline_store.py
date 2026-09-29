@@ -14,6 +14,14 @@ import types
 
 
 # --------------------------------------------------------------- psycopg2 stub
+class _TransientError(Exception):
+    """Stands in for psycopg2.OperationalError / InterfaceError (the link died)."""
+
+
+class _PermanentError(Exception):
+    """Stands in for psycopg2.ProgrammingError and friends (a retry cannot fix it)."""
+
+
 class _FakeCursor:
     """Cursor that records SQL and can be told to fail on matching statements."""
 
@@ -25,7 +33,7 @@ class _FakeCursor:
         flat = ' '.join(sql.split())
         self.conn.executed.append((flat, params))
         if self.conn.fail_on and self.conn.fail_on in flat:
-            raise RuntimeError('simulated failure: ' + self.conn.fail_on)
+            raise self.conn.fail_exc('simulated failure: ' + self.conn.fail_on)
         self._rows = self.conn.rows_for(flat, params)
 
     def fetchone(self):
@@ -42,9 +50,11 @@ class _FakeConn:
     def __init__(self):
         self.executed = []
         self.fail_on = None
+        self.fail_exc = _TransientError
         self.remaining = {'WO1': 5}
         self.units = set()
         self.work_orders = []
+        self.results = set()        # unit_ids that already have a bs_result row
 
     def cursor(self):
         return _FakeCursor(self)
@@ -63,17 +73,23 @@ class _FakeConn:
             return [(self.remaining.get(params[0]),)]
         if sql.startswith('SELECT 1 FROM battery_unit'):
             return [(1,)] if params[0] in self.units else []
+        if sql.startswith('SELECT 1 FROM bs_result'):
+            return [(1,)] if params[0] in self.results else []
         if sql.startswith('SELECT id, product_id, total, remaining, status FROM work_order'):
             return list(self.work_orders)
         return []
 
 
 def _offline(**kwargs):
-    raise RuntimeError('offline')
+    raise _TransientError('offline')
 
 
 _psycopg2_stub = types.ModuleType('psycopg2')
 _psycopg2_stub.connect = _offline
+_psycopg2_stub.OperationalError = _TransientError
+_psycopg2_stub.InterfaceError = _TransientError
+_psycopg2_stub.ProgrammingError = _PermanentError
+_psycopg2_stub.IntegrityError = _PermanentError
 _psycopg2_stub.Error = Exception
 sys.modules['psycopg2'] = _psycopg2_stub
 
@@ -122,8 +138,8 @@ def test_offline_cache_and_queue():
 
         # A write with no database goes to the local queue.
         assert store.save_test('E1', 'WO1', 'SN1', '2026-01-01 00:00:00',
-                               [3.30, 3.28], 1.2, 1.0, 1.1, 0.2, 0.01, 0.02,
-                               [0.015, 0.014], 5.1, 4.9, 5.0, 0.2, 0.03, 0.04) == 'queue'
+                               [3.30, 3.28], 1.2, 1.0, 1.1, 0.2,
+                               [0.015, 0.014], 5.1, 4.9, 5.0, 0.2) == ('queue', None)
         assert store.unit_exists('SN1') is True     # now visible in the queue
         assert store.unit_exists('SN2') is False
 
@@ -156,8 +172,7 @@ def test_offline_cache_and_queue():
             'voltage_upper_limit': 4.2, 'voltage_lower_limit': 3.0,
             'resistance_upper_limit': 0.5, 'resistance_lower_limit': 0.01,
             'holding_duration': 2.0,
-            'voltage_range_threshold': 0.1, 'voltage_sd_threshold': 0.05, 'voltage_cov_threshold': 0.02,
-            'resistance_range_threshold': 0.1, 'resistance_sd_threshold': 0.05, 'resistance_cov_threshold': 0.02,
+            'voltage_range_threshold': 0.1, 'resistance_range_threshold': 0.1,
         }])
         store_mod._write_csv_atomic('work_order.csv', store_mod.WORK_ORDER_HEADER, [{
             'id': 'WO1', 'product_id': 'BUB1', 'total': 10, 'remaining': 5,
@@ -169,13 +184,13 @@ def test_offline_cache_and_queue():
         assert store.load_work_orders() == [('WO1', 5)]
         assert store.get_work_order_product_id('WO1') == 'BUB1'
         params = store.load_product('BUB1')
-        assert params['cell_count'] == 4 and params['voltage_cv_threshold'] == 0.02
+        assert params['cell_count'] == 4 and params['voltage_range_threshold'] == 0.1
         assert store.get_remaining('WO1') == 5
 
         # An offline save decrements the cached remaining and flags it unsynced.
         store.save_test('E1', 'WO1', 'SN2', '2026-01-01 00:05:00',
-                        [3.30, 3.28], 1.2, 1.0, 1.1, 0.2, 0.01, 0.02,
-                        [0.015, 0.014], 5.1, 4.9, 5.0, 0.2, 0.03, 0.04)
+                        [3.30, 3.28], 1.2, 1.0, 1.1, 0.2,
+                        [0.015, 0.014], 5.1, 4.9, 5.0, 0.2)
         assert store.get_remaining('WO1') == 4
         row = store_mod._read_csv('work_order.csv', store_mod.WORK_ORDER_HEADER)[0]
         assert row['synced'] == 'FALSE' and row['remaining'] == '4'
@@ -216,8 +231,8 @@ def test_online_save_and_flush():
         _psycopg2_stub.connect = lambda **kwargs: conn
         try:
             assert store.save_test('E1', 'WO1', 'SN1', '2026-01-01 00:00:00',
-                                   [3.30, 3.28], 1.2, 1.0, 1.1, 0.2, 0.01, 0.02,
-                                   [0.015, 0.014], 5.1, 4.9, 5.0, 0.2, 0.03, 0.04) == 'db'
+                                   [3.30, 3.28], 1.2, 1.0, 1.1, 0.2,
+                                   [0.015, 0.014], 5.1, 4.9, 5.0, 0.2) == ('db', None)
         finally:
             _psycopg2_stub.connect = _offline
 
@@ -230,13 +245,13 @@ def test_online_save_and_flush():
 
         # The per-cell series reaches the database as a list, the mean as a plain number.
         insert = next(p for s, p in conn.executed if s.startswith('INSERT INTO bs_result'))
-        assert insert[3] == [3.3, 3.28] and insert[10] == [0.015, 0.014]
+        assert insert[3] == [3.3, 3.28] and insert[8] == [0.015, 0.014]
         assert insert[6] == 1.1
 
         # Queue a row offline, then flush it online.
         store.save_test('E1', 'WO1', 'SN2', '2026-01-01 00:10:00',
-                        [3.30, 3.28], 1.2, 1.0, 1.1, 0.2, 0.01, 0.02,
-                        [0.015, 0.014], 5.1, 4.9, 5.0, 0.2, 0.03, 0.04)
+                        [3.30, 3.28], 1.2, 1.0, 1.1, 0.2,
+                        [0.015, 0.014], 5.1, 4.9, 5.0, 0.2)
         store_mod._write_csv_atomic('work_order.csv', store_mod.WORK_ORDER_HEADER, [{
             'id': 'WO1', 'product_id': 'BUB1', 'total': 10, 'remaining': 4,
             'status': 'PROCESSING', 'synced': 'FALSE',
@@ -255,12 +270,12 @@ def test_online_save_and_flush():
 
         # The series written to the queue is unpacked back into a list for the upload.
         flushed = next(p for s, p in flush_conn.executed if s.startswith('INSERT INTO bs_result'))
-        assert flushed[3] == [3.3, 3.28] and flushed[10] == [0.015, 0.014]
+        assert flushed[3] == [3.3, 3.28] and flushed[8] == [0.015, 0.014]
 
         # A row whose upload fails stays queued for the next retry.
         store.save_test('E1', 'WO1', 'SN3', '2026-01-01 00:20:00',
-                        [3.30, 3.28], 1.2, 1.0, 1.1, 0.2, 0.01, 0.02,
-                        [0.015, 0.014], 5.1, 4.9, 5.0, 0.2, 0.03, 0.04)
+                        [3.30, 3.28], 1.2, 1.0, 1.1, 0.2,
+                        [0.015, 0.014], 5.1, 4.9, 5.0, 0.2)
         conn3 = _FakeConn()
         conn3.fail_on = 'INSERT INTO bs_result'
         _psycopg2_stub.connect = lambda **kwargs: conn3
@@ -274,9 +289,135 @@ def test_online_save_and_flush():
         assert len(kept) == 1 and kept[0]['unit_id'] == 'SN3'
 
 
+def _queue_one_result(store):
+    """Buffer a single result through the offline path."""
+    store.save_test('E1', 'WO1', 'SN1', '2026-01-01 00:00:00',
+                    [3.30, 3.28], 1.2, 1.0, 1.1, 0.2,
+                    [0.015, 0.014], 5.1, 4.9, 5.0, 0.2)
+
+
+def test_a_permanent_save_failure_reaches_the_caller():
+    """A write the database refuses for good is buffered AND reported, not passed off as offline."""
+    with _TempCsvDir():
+        store = store_mod.OfflineStore({'host': 'x'}, offline_backoff=0)
+        conn = _FakeConn()
+        conn.fail_on = 'INSERT INTO bs_result'
+        conn.fail_exc = _PermanentError
+        _psycopg2_stub.connect = lambda **kwargs: conn
+        try:
+            mode, detail = store.save_test('E1', 'WO1', 'SN1', '2026-01-01 00:00:00',
+                                           [3.30, 3.28], 1.2, 1.0, 1.1, 0.2,
+                                           [0.015, 0.014], 5.1, 4.9, 5.0, 0.2)
+        finally:
+            _psycopg2_stub.connect = _offline
+
+        assert mode == 'queue' and detail is not None
+        assert '_PermanentError' in detail
+        # The result is still kept, so nothing is lost while the problem is being fixed.
+        assert len(store_mod._read_csv('bs_result.csv', store_mod.BS_RESULT_HEADER)) == 1
+
+
+def test_a_transient_save_failure_still_looks_like_offline():
+    with _TempCsvDir():
+        store = store_mod.OfflineStore({'host': 'x'}, offline_backoff=0)
+        conn = _FakeConn()
+        conn.fail_on = 'INSERT INTO bs_result'      # fail_exc defaults to transient
+        _psycopg2_stub.connect = lambda **kwargs: conn
+        try:
+            assert store.save_test('E1', 'WO1', 'SN1', '2026-01-01 00:00:00',
+                                   [3.30, 3.28], 1.2, 1.0, 1.1, 0.2,
+                                   [0.015, 0.014], 5.1, 4.9, 5.0, 0.2) == ('queue', None)
+        finally:
+            _psycopg2_stub.connect = _offline
+
+
+def test_re_saving_a_result_the_server_already_has_changes_nothing():
+    """A lost commit confirmation must not write the row twice nor consume a second unit."""
+    with _TempCsvDir():
+        store = store_mod.OfflineStore({'host': 'x'}, offline_backoff=0)
+        conn = _FakeConn()
+        conn.results = {'SN1'}
+        _psycopg2_stub.connect = lambda **kwargs: conn
+        try:
+            assert store.save_test('E1', 'WO1', 'SN1', '2026-01-01 00:00:00',
+                                   [3.30, 3.28], 1.2, 1.0, 1.1, 0.2,
+                                   [0.015, 0.014], 5.1, 4.9, 5.0, 0.2) == ('db', None)
+        finally:
+            _psycopg2_stub.connect = _offline
+
+        sqls = [sql for sql, _ in conn.executed]
+        assert not any(s.startswith('INSERT INTO') for s in sqls)
+        assert not any(s.startswith('UPDATE work_order') for s in sqls)
+        assert store_mod._read_csv('bs_result.csv', store_mod.BS_RESULT_HEADER) == []
+
+
+def test_the_upload_queue_is_idempotent_for_bs_result():
+    """A row the server already holds has to drain instead of failing on the unique key."""
+    with _TempCsvDir():
+        store = store_mod.OfflineStore({'host': 'x'}, offline_backoff=0)
+        _queue_one_result(store)
+
+        conn = _FakeConn()
+        _psycopg2_stub.connect = lambda **kwargs: conn
+        try:
+            assert store.flush_queue() is True
+        finally:
+            _psycopg2_stub.connect = _offline
+
+        sql = next(s for s, _ in conn.executed if s.startswith('INSERT INTO bs_result'))
+        assert sql.endswith('ON CONFLICT (unit_id) DO NOTHING')
+        assert store_mod._read_csv('bs_result.csv', store_mod.BS_RESULT_HEADER) == []
+
+
+def test_a_permanently_stuck_row_is_reported_only_once():
+    """Such a row is retried on every cycle; reporting each attempt would bury the log."""
+    with _TempCsvDir():
+        store = store_mod.OfflineStore({'host': 'x'}, offline_backoff=0)
+        _queue_one_result(store)
+
+        conn = _FakeConn()
+        conn.fail_on = 'INSERT INTO bs_result'
+        conn.fail_exc = _PermanentError
+        _psycopg2_stub.connect = lambda **kwargs: conn
+        try:
+            for _ in range(3):
+                assert store.flush_queue() is True
+        finally:
+            _psycopg2_stub.connect = _offline
+
+        alerts = store.pop_alerts()
+        assert len(alerts) == 1 and 'SN1' in alerts[0] and '_PermanentError' in alerts[0]
+        assert store.pop_alerts() == []
+        # It stays queued for a future retry rather than being thrown away.
+        assert len(store_mod._read_csv('bs_result.csv', store_mod.BS_RESULT_HEADER)) == 1
+
+
+def test_a_transient_upload_failure_is_not_reported():
+    with _TempCsvDir():
+        store = store_mod.OfflineStore({'host': 'x'}, offline_backoff=0)
+        _queue_one_result(store)
+
+        conn = _FakeConn()
+        conn.fail_on = 'INSERT INTO bs_result'
+        _psycopg2_stub.connect = lambda **kwargs: conn
+        try:
+            assert store.flush_queue() is True
+        finally:
+            _psycopg2_stub.connect = _offline
+
+        assert store.pop_alerts() == []
+        assert len(store_mod._read_csv('bs_result.csv', store_mod.BS_RESULT_HEADER)) == 1
+
+
 if __name__ == '__main__':
     test_missing_files()
     test_offline_cache_and_queue()
     test_sync_work_orders_keeps_pending_remaining()
     test_online_save_and_flush()
+    test_a_permanent_save_failure_reaches_the_caller()
+    test_a_transient_save_failure_still_looks_like_offline()
+    test_re_saving_a_result_the_server_already_has_changes_nothing()
+    test_the_upload_queue_is_idempotent_for_bs_result()
+    test_a_permanently_stuck_row_is_reported_only_once()
+    test_a_transient_upload_failure_is_not_reported()
     print('ALL TESTS PASSED')

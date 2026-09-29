@@ -30,9 +30,10 @@ class MainWindow(QMainWindow):
         # Use super() to call the parent class constructor and initialize the QMainWindow
         super().__init__()
 
-        # Set the window title and fixed size for the main application window
+        # Set the window title and fixed size for the main application window. The height
+        # leaves room for every cell progress bar in the Record tab without scrolling.
         self.setWindowTitle("AT526B Battery Tester V1.1")
-        self.setFixedSize(1200, 800)
+        self.setFixedSize(1200, 900)
 
         # Offline-first data layer, shared by the Record tab and the sync timers.
         self.store = OfflineStore(load_db_config())
@@ -112,6 +113,11 @@ class MainWindow(QMainWindow):
 
         self._report_db_state(self.store.flush_queue())
 
+        # A row the database refuses for a permanent reason stays in the queue and would
+        # otherwise keep failing every cycle without anyone noticing.
+        for detail in self.store.pop_alerts():
+            self.log_event("Database", "Upload rejected", detail)
+
     def _report_db_state(self, online):
         """
         Log database reachability only when it changes, to avoid flooding the log.
@@ -180,8 +186,7 @@ class MainWindow(QMainWindow):
         * This method is called when the SerialReaderThread emits the data_received signal.
         """
 
-        # Forward the received voltage and resistance data to ConnectionTab, MeasurementTab, and RecordTab for processing and display
-        self.conn_tab.on_data_received(voltage, resistance)
+        # Forward the live readings to the views that display them.
         self.meas_tab.update_data(voltage, resistance)
         self.rec_tab.update_data(voltage, resistance)
 

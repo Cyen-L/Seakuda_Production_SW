@@ -61,15 +61,11 @@ class HistoryTab(QWidget):
         columns = [
             'date', 'time', 'part_id', 'serial_number', 'employee_id', 'work_order_id',
             'voltage_upper', 'voltage_lower', 'resistance_upper', 'resistance_lower',
-            'voltage_range', 'voltage_sd', 'voltage_cv',
-            'resistance_range', 'resistance_sd', 'resistance_cv'
+            'voltage_range', 'resistance_range'
         ]
 
         # Initialize a set of columns that should be treated as floating-point numbers for formatting purposes
-        float_columns = {
-            'voltage_range', 'voltage_sd', 'voltage_cv',
-            'resistance_range', 'resistance_sd', 'resistance_cv'
-        }
+        float_columns = {'voltage_range', 'resistance_range'}
 
         def format_header(col):
             """
@@ -96,11 +92,7 @@ class HistoryTab(QWidget):
                    p.resistance_upper_limit AS resistance_upper,
                    p.resistance_lower_limit AS resistance_lower,
                    r.voltage_range AS voltage_range,
-                   r.voltage_sd AS voltage_sd,
-                   r.voltage_cv AS voltage_cv,
-                   r.resistance_range AS resistance_range,
-                   r.resistance_sd AS resistance_sd,
-                   r.resistance_cv AS resistance_cv
+                   r.resistance_range AS resistance_range
             FROM bs_result r
             JOIN battery_unit bu ON bu.id = r.unit_id
             JOIN work_order wo ON wo.id = bu.wo_id
@@ -145,11 +137,7 @@ class HistoryTab(QWidget):
                     row.get('resistance_upper'),
                     row.get('resistance_lower'),
                     row.get('voltage_range'),
-                    row.get('voltage_sd'),
-                    row.get('voltage_cv'),
                     row.get('resistance_range'),
-                    row.get('resistance_sd'),
-                    row.get('resistance_cv'),
                 ]
 
                 data_rows.append(row_data)

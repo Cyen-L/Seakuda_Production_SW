@@ -5,12 +5,14 @@ PROJECT STRUCTURE (DETAILED)
 ----------------------------
 .
 ├── .gitignore               # Git ignore file (excludes env, __pycache__, dist, build)
-├── activity_log.csv         # CSV log file for user actions and system events (auto‑generated)
-├── main.py                  # Application entry point – creates QApplication and MainWindow
+├── main.py                  # Application entry point: checks config.ini and the data files,
+│                            #   then creates QApplication and MainWindow
 ├── main_window.py           # Main window: owns the QTabWidget and routes events between tabs
+│                            # - Owns the shared OfflineStore (cache sync + upload queue timers)
 │                            # - Manages the SerialReaderThread lifecycle
-│                            # - Forwards data to Connection, Measurement, and Record tabs
-│                            # - Logs events (tab switches, button clicks) to the Log tab
+│                            # - Forwards readings to the Measurement and Record tabs, and stops
+│                            #   a running test when the device disconnects
+│                            # - Logs events (tab switches, database state) to the Log tab
 ├── serial_thread.py         # QThread that handles all serial communication with the AT526B:
 │                            # - Opens the port, sends *IDN? to identify the device
 │                            # - Continuously reads FETCh? responses (voltage, resistance)
@@ -29,35 +31,51 @@ PROJECT STRUCTURE (DETAILED)
 │                            # - Fields: Serial Number, Employee (dropdown from DB), Work Order (from DB), Part (from DB)
 │                            # - Start / Stop buttons
 │                            # - Live readings (Voltage, Resistance) and big status label
-│                            # - Remaining quantity display (from product_order)
-│                            # - Vertical progress bars for each cell in the battery pack
-│                            # - Manages the entire test flow: cell‑by‑cell, holding time, battery removal detection
-│                            # - Saves results to PostgreSQL (bs_result, battery_unit, product_order)
-├── tab_history.py           # "History" tab: displays past test results from result.csv
+│                            # - Remaining quantity display
+│                            # - Vertical progress bars for each cell in the battery pack (14 per row)
+│                            # - Manages the entire test flow: cell‑by‑cell, holding time, the
+│                            #   per‑cell limits, the cross‑cell range gate, battery removal detection
+│                            # - Saves results through OfflineStore (bs_result, battery_unit, work_order)
+├── tab_history.py           # "History" tab: displays past test results read from PostgreSQL
 │                            # - Table with columns: date, time, part_id, serial_number, employee_id, work_order_id,
-│                            #   voltage_upper/lower, resistance_upper/lower, voltage_range/sd/cv, resistance_range/sd/cv
-│                            # - Refresh button to reload the CSV
+│                            #   voltage_upper/lower, resistance_upper/lower, voltage_range, resistance_range
+│                            # - Refresh button re-runs the query
 ├── tab_log.py               # "Log" tab: shows the activity log (up to 2000 entries)
-│                            # - Reads/writes activity_log.csv
+│                            # - Reads/writes data/activity_log.csv
 │                            # - Clear button to erase all entries (keeps header)
+├── offline_store.py         # Offline‑first data layer shared by every tab:
+│                            # - Reads from PostgreSQL when reachable, from the cached CSVs otherwise
+│                            # - save_test writes one transaction online, or buffers the row in the
+│                            #   upload queue offline (a timer flushes it once the database is back)
+│                            # - Defines the columns of every cached and queued CSV
 ├── utils.py                 # Utility functions and constants:
 │                            # - Serial parameters (BAUDRATES, BYTESIZES, PARITIES, STOPBITS)
-│                            # - File paths: PARTS_CSV, RESULT_CSV, WORK_ORDER_CSV
-│                            # - load_part_params(part_id) – reads parts.csv
-│                            # - load_work_orders() – reads work_order.csv
-│                            # - update_work_order(wo_id, delta) – updates count in work_order.csv
-│                            # - get_all_part_ids()
-│                            # - save_test_result(...) – appends a row to result.csv
-├── parts.csv                # Product/part definitions (CSV):
-│                            #   part_id, cell_count, voltage_upper, voltage_lower,
-│                            #   resistance_upper, resistance_lower, duration,
-│                            #   voltage_range_threshold, voltage_sd_threshold, voltage_cv_threshold,
-│                            #   resistance_range_threshold, resistance_sd_threshold, resistance_cv_threshold
-├── work_order.csv           # Work order remaining counts (CSV):
-│                            #   work_order_id, count
-├── result.csv               # Archived test results (CSV):
-│                            #   Contains all fields from utils.RESULT_HEADER
-├── README.txt               # PyInstaller command (for packaging)
+│                            # - Measurement timing (MEASURE_INTERVAL, CHART_DURATION, MAX_POINTS)
+│                            # - data_dir() – the folder holding every local CSV file
+│                            # - load_db_config() – reads the database settings from config.ini
+├── config.ini               # Database settings (host, port, database, user, password).
+│                            #   Must be present next to the executable.
+├── test_session.py          # Cell-by-cell test state machine, free of Qt and of database
+│                            #   access: feed() consumes one reading and returns the actions
+│                            #   the Record tab has to carry out. Holds the per-cell limits,
+│                            #   the hold timer and the cross-cell range gate.
+├── test_offline_store.py    # Offline cache / queue / upload tests (run: python test_offline_store.py)
+├── test_test_session.py     # State machine tests (run: python test_test_session.py)
+├── db_migration_drop_sd_cv.sql  # One‑off migration that drops the retired SD / COV columns
+├── build.bat                # PyInstaller packaging command
+├── run_repomix.bat          # Regenerates repomix-output.xml (repository snapshot for review)
+├── README.txt               # This file
+├── data/                    # Every local CSV file. The first five must exist before startup,
+│                            #   because nothing recreates a missing one:
+│                            #   employee.csv     – cached BS‑enabled employees
+│                            #   product.csv      – cached product parameters
+│                            #   work_order.csv   – cached work orders and remaining counts
+│                            #   battery_unit.csv – upload queue: units not yet in the database
+│                            #   bs_result.csv    – upload queue: results not yet in the database
+│                            #   activity_log.csv – activity log written by the Log tab; created
+│                            #                      automatically when the Log tab first writes
+├── backup/data/             # Snapshot of the data folder. Also the only remaining record of the
+│                            #   retired SD / COV thresholds – do not delete.
 └── main.ipynb               # Jupyter notebook (development/testing – not used in production)
 
 USAGE INSTRUCTIONS (UI OPERATION)
@@ -161,18 +179,19 @@ Step 4 – The test proceeds cell by cell:
        a) The status label says "Cell X/Y - Place battery" and the progress bar for that cell turns orange.
        b) The operator places the battery (or connects the test leads).
        c) The program waits until a valid reading appears (voltage > 0.5 V and resistance > 0.05 Ω, and not the "NO SIGNAL" overflow values).
-       d) Once a valid reading is detected, the system starts measuring the hold time. It continuously checks if voltage and resistance stay within the product's limits (from the `product` table: Voltage_Upper_Limit, Voltage_Lower_Limit, Resistance_Upper_Limit, Resistance_Lower_Limit).
+       d) Once a valid reading is detected, the system starts measuring the hold time. It continuously checks if voltage and resistance stay within the product's limits (from the `product` table: Voltage_Upper_Limit, Voltage_Lower_Limit, Resistance_Upper_Limit, Resistance_Lower_Limit). On every reading it also checks the spread (max minus min) of the per-cell averages collected so far, counting the cell in progress as one more data point, against Voltage_Range_Threshold and Resistance_Range_Threshold.
        e) The progress bar fills as the hold time approaches the Holding_Duration (also from `product`).
        f) If the reading remains within limits for the full duration, the cell is marked PASS (green bar). The average voltage and average resistance during that hold period are stored.
-       g) If at any point the reading goes out of limits, the hold timer resets and the bar returns to orange (waiting).
+       g) If at any point the reading goes out of limits, or the spread exceeds its threshold, the hold timer resets, the samples held so far are discarded, and the bar returns to orange (waiting).
        h) After a cell passes, the status changes to "Cell X - Remove battery". The operator must remove the battery (or disconnect the leads). The program waits until the reading drops to "no battery" (voltage < 0.5 V and resistance < 0.05 Ω or NO SIGNAL) before proceeding to the next cell.
        i) The next cell starts, and steps a–h repeat until all cells have been tested.
 
 Step 5 – Test completion:
    - After all cells pass, the system calculates overall statistics:
-       * For voltage: max, min, mean, range, standard deviation, coefficient of variation.
+       * For voltage: max, min, mean, range.
        * For resistance: same statistics.
-   - The final result is PASS only if all cells passed AND all variability metrics (range, SD, CV) are within the product's thresholds (from `product` table: Voltage_Range_Threshold, Voltage_SD_Threshold, Voltage_COV_Threshold, Resistance_Range_Threshold, Resistance_SD_Threshold, Resistance_COV_Threshold). Otherwise, the result is FAIL.
+   - The final result is PASS only if all cells passed AND the spread of the cell averages is within the product's thresholds (from `product` table: Voltage_Range_Threshold, Resistance_Range_Threshold). Otherwise, the result is FAIL.
+   - Because the spread is gated during the hold (step 4d), a unit whose cell averages drift too far apart can never be completed: the hold timer keeps resetting and no cell will pass. In that case press Stop to discard the unit — nothing is written to the database and the Remaining count is not decremented. Fix the pack (e.g. replace the outlier cell) and start the unit again.
    - The system then:
        * Creates a new record in `battery_unit` with the serial number and links it to the product order (PO_ID).
        * Inserts the test results into `bs_result` (Employee_ID, Unit_ID, Produced_Time, all voltage/resistance statistics).
@@ -186,11 +205,11 @@ Step 6 – Manual Stop:
 Step 7 – Repeat for the next unit (enter new serial number and click Start again).
 
 ### HISTORY TAB (View Past Results)
-This tab displays all previously saved test results from `result.csv`.
+This tab displays previously saved test results, queried from the PostgreSQL `bs_result` table.
 
 **UI Elements:**
-- Table with columns: date, time, part_id, serial_number, employee_id, work_order_id, threshold values, and computed statistics (voltage_range, voltage_sd, voltage_cv, resistance_range, resistance_sd, resistance_cv).
-- Refresh button: Reloads the CSV file.
+- Table with columns: date, time, part_id, serial_number, employee_id, work_order_id, threshold values, and computed statistics (voltage_range, resistance_range).
+- Refresh button: Re‑runs the query and reloads the table. The query has no row limit, so this tab slows down as `bs_result` grows.
 
 **Workflow:**
 Simply open the tab to see the latest results. Use the Refresh button to update the view if new results have been added by other means.
@@ -200,20 +219,35 @@ This tab shows a chronological list of all significant events, including applica
 
 **UI Elements:**
 - Table with columns: Time, Category, Event, Details.
-- Clear button: Deletes all entries from the table and truncates `activity_log.csv` (only the header remains).
+- Clear button: Deletes all entries from the table and truncates `data/activity_log.csv` (only the header remains).
 
 **Workflow:**
 - Events are added automatically. Use this tab for auditing and troubleshooting.
-- The log is persisted in `activity_log.csv` in the application folder.
+- The log is persisted in `data/activity_log.csv`.
 
 ADDITIONAL NOTES FOR OPERATORS
 ------------------------------
-- Database connection: The program uses hard‑coded credentials (host=192.168.100.2, port=5432, database=production_db, user=postgres, password=SkSB1660). If your environment differs, you must modify the `db_config` dictionary in `tab_record.py` and rebuild the executable.
-- CSV files (`parts.csv`, `work_order.csv`, `result.csv`) are stored in the same folder as the executable. They are used for offline part definitions, work order counts, and historical result storage (for the History tab). The PostgreSQL database is used for employee lists, work order status, product parameters, product orders, battery unit registration, and final test results (`bs_result`).
-- The Record tab relies on PostgreSQL for all live production data; the CSV files are only for fallback or legacy support (parts.csv and work_order.csv are still read for the Measurement tab's threshold presets and for the History tab's display).
+- Database connection: the settings (host, port, database, user, password) come from `config.ini`,
+  which must sit next to the executable. Edit that file if your environment differs – there is no
+  need to rebuild the executable. `main.py` refuses to start when `config.ini` is missing or invalid.
+- The local CSV files live in the `data` sub‑folder next to the executable: `employee.csv`,
+  `product.csv`, `work_order.csv`, `battery_unit.csv`, `bs_result.csv` and `activity_log.csv`.
+  The first five are the offline cache and the upload queue; all five must already exist before the
+  application starts, because nothing recreates a missing one.
+- The Record tab uses PostgreSQL for everything: employees, work order status, product parameters,
+  product orders, battery unit registration and the final results in `bs_result`. When the database
+  is unreachable the application keeps running: reads fall back to the cached CSVs and every finished
+  test is buffered in the upload queue, then uploaded automatically once the connection returns.
+- If the database refuses a result for a reason a retry cannot fix (a column that no longer
+  exists, a constraint violation, a missing permission), the operator gets a **Save Failed**
+  dialog naming the reason, and the Log tab records `Test result save failed`. The result is
+  still kept in the upload queue, but it will keep failing until that problem is fixed – unlike
+  a network outage, which clears itself.
+- Offline queue uploads that fail for a permanent reason are logged once each in the Log tab as
+  `Upload rejected`, rather than on every retry.
 - Before starting a production run, ensure that the work order exists in the database with Status='On‑going' and that it has at least one product order with Remaining > 0. Also ensure that the employee has `BS_Access=True`.
 - The application does not automatically reload work order or product lists during an active test. Changes to the database after the test starts will not affect the current test.
-- If a cell fails (goes out of range repeatedly), the operator may need to adjust the battery placement or connections. The test will not progress until the cell passes.
+- If a cell fails (goes out of range repeatedly, or the spread of the cell averages is over its threshold), the operator may need to adjust the battery placement or connections. The test will not progress until the cell passes.
 - The "NO SIGNAL" condition (1e20 values) is treated as "no battery" and will cause the system to wait for a valid reading.
 
 --- End of README ---

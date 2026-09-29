@@ -27,8 +27,6 @@ class MeasurementTab(QWidget):
 
         # These values track how long the current reading remains within all limits.
         self.pass_timer = 0.0
-        self.is_in_range = False
-        self.last_result = "FAIL"
 
         # Initialize the user interface for the measurement tab
         self.init_ui()
@@ -166,21 +164,16 @@ class MeasurementTab(QWidget):
         # If the readings are within range, increment the pass timer and update the result to "PASS" or "HOLDING" based on whether the hold time has been met. If the readings are out of range, reset the pass timer and update the result to "FAIL".
         if in_range:
             self.pass_timer += MEASURE_INTERVAL
-            self.is_in_range = True
             if self.pass_timer >= duration:
-                self.last_result = "PASS"
                 self.result_val.setText("PASS")
                 self.result_val.setStyleSheet("color: green; font-weight: bold; font-size: 16pt")
             else:
-                self.last_result = "HOLDING"
                 self.result_val.setText("HOLDING")
                 self.result_val.setStyleSheet("color: orange; font-weight: bold; font-size: 16pt")
 
         # If the readings are out of range, reset the pass timer and update the result to "FAIL".
         else:
             self.pass_timer = 0.0
-            self.is_in_range = False
-            self.last_result = "FAIL"
             self.result_val.setText("FAIL")
             self.result_val.setStyleSheet("color: red; font-weight: bold; font-size: 16pt")
 
