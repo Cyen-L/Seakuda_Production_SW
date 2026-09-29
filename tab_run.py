@@ -1,14 +1,16 @@
 # tab_run.py
 import datetime
 import logging
+from collections import Counter
 
-from PyQt5.QtCore import QTimer, Qt, pyqtSignal
-from PyQt5.QtGui import QImage, QPixmap
+from PyQt5.QtCore import QRect, QTimer, QSize, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QFont, QImage, QPainter, QPixmap
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
                              QGroupBox, QLabel, QLineEdit, QComboBox,
                              QPushButton, QMessageBox, QFrame, QSizePolicy)
 
 import config
+import tasks
 from hold_timer import HoldTimer
 
 logger = logging.getLogger(__name__)
@@ -16,11 +18,117 @@ logger = logging.getLogger(__name__)
 DEFAULT_HOLD_SECONDS = 3.0
 DEFAULT_CAMERA_INDEX = 1
 
-# Camera preview border colours.
-BORDER_IDLE = "3px solid #bdbdbd"
-BORDER_RED = "6px solid #e53935"      # wrong layout, or not a full pack
-BORDER_YELLOW = "6px solid #f9a825"   # layout OK, still counting
-BORDER_GREEN = "6px solid #2e7d32"    # hold time reached / forced pass
+# The run state drives both the preview border and the word drawn over the
+# image: (word, border width, colour). The border is wider once the detection
+# has something to say, so the state reads at a glance from across the station.
+STATE_IDLE = ("", 3, "#bdbdbd")
+STATE_FAIL = ("FAIL", 6, "#e53935")   # wrong layout, or not a full pack
+STATE_HOLD = ("HOLD", 6, "#f9a825")   # layout OK, still counting
+STATE_OK = ("OK", 6, "#2e7d32")       # hold time reached / forced pass
+
+# Fonts used for the state drawn over the camera image: the word itself and the
+# reason line under it.
+STATE_FONT = QFont("Arial", 40, QFont.Bold)
+REASON_FONT = QFont("Arial", 14)
+REASON_COLOUR = "#ffffff"
+
+# START and STOP keep a short fixed size instead of sharing the column height.
+BUTTON_WIDTH = 240
+BUTTON_HEIGHT = 110
+
+# Why a serial number cannot start a run (DataStore.check_units) and what the
+# operator is told about it: (Log event, message shown in the dialog).
+START_PROBLEMS = {
+    "not_found": ("Unit not found", "Serial number does not exist: {unit}"),
+    "wrong_product": ("Wrong product code",
+                      "Wrong product code for this Serial Number: {unit} "
+                      f"(expected {config.EXPECTED_PRODUCT_ID})"),
+    "no_bs_result": ("No BS result", "No BS result for this Serial Number: {unit}"),
+    "already_passed": ("Already passed", "Serial number has already passed: {unit}"),
+}
+
+
+class PreviewLabel(QLabel):
+    """
+    Camera image with the run state drawn over it.
+
+    The state word is painted in the middle of the image over a translucent
+    panel, so it stays readable whatever the camera sees. A failure that the
+    image itself cannot show (a wrong number of cells, say) adds a reason line
+    under the word; failures that are marked on the image, like the red boxes
+    around wrongly poled cells, need no text. The frame is drawn by QLabel, so a
+    new state only needs a repaint.
+    """
+
+    PADDING = 16
+    LINE_GAP = 8
+
+    def __init__(self, text="", parent=None):
+        super().__init__(text, parent)
+        self._state = ("", "", "")
+
+    def set_state(self, text, colour, reason=""):
+        """Draw `text` in `colour`, with `reason` under it; empty text draws
+        nothing."""
+        state = (text, colour, reason) if text else ("", "", "")
+        if state != self._state:
+            self._state = state
+            self.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        text, colour, reason = self._state
+        if not text:
+            return
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+
+        # The metrics have to come from the painter, not from the font: a
+        # QFontMetrics built from the font alone resolves a slightly different
+        # scale, and a panel sized from it cuts the sides off the word.
+        painter.setFont(STATE_FONT)
+        word_metrics = painter.fontMetrics()
+        box = QRect(0, 0, word_metrics.horizontalAdvance(text), word_metrics.height())
+
+        reason_height = 0
+        if reason:
+            painter.setFont(REASON_FONT)
+            reason_metrics = painter.fontMetrics()
+            # One line fits the image in the normal case, which keeps the panel
+            # narrow; a longer reason wraps within the image instead. The height
+            # has to be generous: a short rect makes boundingRect report more
+            # lines than are actually drawn.
+            width = max(160, self.width() - 2 * self.PADDING)
+            if reason_metrics.horizontalAdvance(reason) <= width:
+                reason_box = reason_metrics.boundingRect(reason)
+            else:
+                reason_box = reason_metrics.boundingRect(
+                    QRect(0, 0, width, 10000), Qt.TextWordWrap, reason)
+            reason_height = reason_box.height()
+            box = box.united(reason_box.translated(0, box.height() + self.LINE_GAP))
+
+        box = box.adjusted(-self.PADDING, -self.PADDING, self.PADDING, self.PADDING)
+        box.moveCenter(self.rect().center())
+        painter.fillRect(box, QColor(0, 0, 0, 150))
+
+        word_rect = QRect(box.left() + self.PADDING, box.top() + self.PADDING,
+                          box.width() - 2 * self.PADDING,
+                          box.height() - 2 * self.PADDING - reason_height
+                          - (self.LINE_GAP if reason else 0))
+        painter.setFont(STATE_FONT)
+        painter.setPen(QColor(colour))
+        painter.drawText(word_rect, Qt.AlignHCenter | Qt.AlignTop, text)
+
+        if reason:
+            reason_rect = QRect(word_rect.left(), word_rect.bottom() + self.LINE_GAP + 1,
+                                word_rect.width(), reason_height)
+            painter.setFont(REASON_FONT)
+            painter.setPen(QColor(REASON_COLOUR))
+            painter.drawText(reason_rect, Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap,
+                             reason)
+        painter.end()
+
 
 class RefreshableComboBox(QComboBox):
     """A ComboBox that automatically refreshes its options when clicked."""
@@ -62,7 +170,6 @@ class RunTab(QWidget):
     def __init__(self, store, parent=None):
         super().__init__(parent)
         self.store = store
-        self.employee_map = {}  # {display text: employee ID}
 
         self.camera_worker = None
         self.model_path = None
@@ -70,6 +177,7 @@ class RunTab(QWidget):
         self.run_active = False
         self.run_serials = ()
         self.run_employee_id = None
+        self._busy = False   # a database call is running in the background
         self.hold_timer = HoldTimer(self._hold_seconds())
 
         self.init_ui()
@@ -94,13 +202,20 @@ class RunTab(QWidget):
         form_layout.setVerticalSpacing(10)
         form_layout.setContentsMargins(20, 10, 20, 10)
 
-        # Serial Numbers: Enter moves on to the next box / starts the run
+        # Serial Numbers: Enter moves on to the next box / starts the run.
+        # Serial 1 is the pack at the top of the camera image, so the operator
+        # scans it first and every stored image keeps its own serial number.
+        # Entering only one of them checks a single pack.
         self.serial1_edit = QLineEdit()
+        self.serial1_edit.setToolTip("Serial number of the top pack.\n"
+                                     "Leave blank to check only the bottom pack.")
         self.serial1_edit.returnPressed.connect(self.on_serial1_enter)
-        form_layout.addRow("Serial Number 1:", self.serial1_edit)
+        form_layout.addRow("Serial Number 1 (top):", self.serial1_edit)
         self.serial2_edit = QLineEdit()
+        self.serial2_edit.setToolTip("Serial number of the bottom pack.\n"
+                                     "Leave blank to check only the top pack.")
         self.serial2_edit.returnPressed.connect(self.on_start)
-        form_layout.addRow("Serial Number 2:", self.serial2_edit)
+        form_layout.addRow("Serial Number 2 (bottom):", self.serial2_edit)
 
         # Employee (using a refreshable combo box)
         self.employee_combo = RefreshableComboBox(refresh_func=self.load_employees)
@@ -115,34 +230,35 @@ class RunTab(QWidget):
         top_group.setLayout(form_layout)
         main_layout.addWidget(top_group, 0)
 
-        # ---- Bottom Panel: rectangular image on the left, buttons on the right ----
+        # ---- Bottom Panel: preview on the left, the two buttons on the right ----
         bottom_group = QGroupBox("Camera Preview")
         bottom_layout = QHBoxLayout()
 
-        # Left: the rectangular camera image, with the status line beneath it.
-        left_layout = QVBoxLayout()
+        # Left: the camera image. The box fills the available area while the
+        # camera starts up and is then shrunk to the image itself (see
+        # _show_preview), so no empty bars are drawn inside its border.
         self.camera_frame = QFrame()
         self.camera_frame.setObjectName("cameraFrame")
         self.camera_frame.setFrameShape(QFrame.StyledPanel)
         self.camera_frame.setFrameShadow(QFrame.Sunken)
         self.camera_frame.setMinimumHeight(250)
-        self.preview_label = QLabel("Starting camera...")
+        self.preview_label = PreviewLabel("Starting camera...")
         self.preview_label.setAlignment(Qt.AlignCenter)
         self.preview_label.setStyleSheet("font-size: 16pt; color: gray;")
         self.preview_label.setMinimumSize(1, 1)
         self.preview_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
         frame_layout = QVBoxLayout(self.camera_frame)
+        frame_layout.setContentsMargins(0, 0, 0, 0)
         frame_layout.addWidget(self.preview_label)
-        left_layout.addWidget(self.camera_frame, 1)
 
-        self.status_label = QLabel("Status: idle")
-        self.status_label.setStyleSheet("font-size: 12pt;")
-        self.status_label.setMinimumHeight(24)
-        left_layout.addWidget(self.status_label, 0)
+        self.preview_area = QWidget()
+        self.preview_layout = QVBoxLayout(self.preview_area)
+        self.preview_layout.setContentsMargins(0, 0, 0, 0)
+        self.preview_layout.addWidget(self.camera_frame, 1)
+        bottom_layout.addWidget(self.preview_area, 1)
 
-        bottom_layout.addLayout(left_layout, 1)
-
-        # Right: START above STOP, each taking half of the column height.
+        # Right: START above STOP as two short buttons. The run state is shown on
+        # the preview itself, so the column holds nothing else.
         self.start_btn = StartButton("START")
         self.start_btn.setToolTip("Double-click during a run to force the pass")
         self.start_btn.clicked.connect(self.on_start)
@@ -178,30 +294,34 @@ class RunTab(QWidget):
         self.start_btn.setStyleSheet(start_btn_style)
         self.stop_btn.setStyleSheet(stop_btn_style)
         for button in (self.start_btn, self.stop_btn):
-            button.setMinimumHeight(80)
-            button.setFixedWidth(240)
-            # A QPushButton is Fixed vertically by default, which would pin both
-            # buttons at their minimum height instead of splitting the column.
-            button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
+            button.setFixedSize(BUTTON_WIDTH, BUTTON_HEIGHT)
 
         right_layout = QVBoxLayout()
-        right_layout.addWidget(self.start_btn, 1)
-        right_layout.addWidget(self.stop_btn, 1)
+        right_layout.addWidget(self.start_btn)
+        right_layout.addWidget(self.stop_btn)
+        right_layout.addStretch(1)
         right_layout.setSpacing(10)
         bottom_layout.addLayout(right_layout, 0)
 
         bottom_layout.setSpacing(10)
-
         bottom_group.setLayout(bottom_layout)
         main_layout.addWidget(bottom_group, 1)
 
         self.setLayout(main_layout)
-        self._set_border(BORDER_IDLE)
+        self._set_state(STATE_IDLE)
 
-    def _set_border(self, style):
-        """Colour the Camera Preview border; the dark background letterboxes the image."""
+    def _set_state(self, state, reason=""):
+        """
+        Colour the preview border and draw the matching state word on it.
+
+        `reason` is an extra line under the word, used for failures the image
+        itself cannot show.
+        """
+        text, width, colour = state
         self.camera_frame.setStyleSheet(
-            f"#cameraFrame {{ border: {style}; background-color: #202020; }}")
+            f"#cameraFrame {{ border: {width}px solid {colour}; "
+            f"background-color: #202020; }}")
+        self.preview_label.set_state(text, colour, reason)
 
     # -------------------- Camera / detection --------------------
     def start_camera(self):
@@ -237,11 +357,12 @@ class RunTab(QWidget):
         self.log_signal.emit("Application", "Model loaded", str(self.model_path))
 
     def shutdown(self):
-        """Stop the camera thread so the program can exit cleanly."""
+        """Stop the camera thread and wait for a database call still running."""
         if self.camera_worker is not None:
             self.camera_worker.stop()
             self.camera_worker.wait(3000)
             self.camera_worker = None
+        tasks.wait_for_tasks(self)
 
     def on_frame(self, frame):
         height, width = frame.shape[:2]
@@ -250,61 +371,104 @@ class RunTab(QWidget):
             image = QImage(frame.data, width, height, 3 * width, fmt)
         else:
             image = QImage(frame.data, width, height, 3 * width, QImage.Format_RGB888).rgbSwapped()
-        pixmap = QPixmap.fromImage(image)
-        self.preview_label.setPixmap(pixmap.scaled(self.preview_label.size(),
-                                                   Qt.KeepAspectRatio,
-                                                   Qt.SmoothTransformation))
+        self._show_preview(QPixmap.fromImage(image))
 
-    def on_status(self, status, is_ok):
+    def _show_preview(self, pixmap):
+        """
+        Show one frame at its own aspect ratio.
+
+        The preview box is shrunk onto the scaled image so that the image fills
+        the box completely and no empty bars are drawn inside its border. Until
+        the first frame arrives the box simply fills the available area, which
+        is where the start-up and error messages are shown.
+        """
+        inset = 2 * self.camera_frame.frameWidth()
+        available = self.preview_area.size() - QSize(inset, inset)
+        if available.width() < 1 or available.height() < 1:
+            available = pixmap.size()
+        scaled = pixmap.scaled(available, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        size = QSize(scaled.width() + inset, scaled.height() + inset)
+        if self.camera_frame.size() != size:
+            self.preview_layout.setAlignment(self.camera_frame, Qt.AlignCenter)
+            self.camera_frame.setFixedSize(size)
+        self.preview_label.setPixmap(scaled)
+
+    def on_status(self, status, is_ok, pack_count, cell_count, bad_count):
+        # Outside a run the preview keeps whatever the last run ended with.
         if not self.run_active:
-            self.status_label.setText(f"Status: {status}")
             return
+
+        # Every serial number entered gets its own pack image, so a frame that
+        # holds a different number of packs must never complete the hold. One
+        # serial number therefore accepts a single pack (28 cells) and nothing
+        # more: a second pack in view is already too many cells.
+        expected_packs = len(self.run_serials)
+        reason = ""
+        if pack_count != expected_packs:
+            expected_text = "1 pack" if expected_packs == 1 else f"{expected_packs} packs"
+            reason = (f"Expected {expected_text}, detected {pack_count} ")
+            is_ok = False
+        elif not is_ok and bad_count == 0:
+            # Nothing is marked on the image, so the reason has to be written
+            # out. A failure with marked cells (their red boxes) needs no text.
+            reason = status[len("NG: "):] if status.startswith("NG: ") else status
 
         if self.hold_timer.update(is_ok):
-            self._set_border(BORDER_GREEN)
-            self.finish_pass(force=False)
+            if self.finish_pass(force=False):
+                self._set_state(STATE_OK)
             return
 
-        self._set_border(BORDER_YELLOW if is_ok else BORDER_RED)
-        self.status_label.setText(
-            f"Status: {status}    hold {self.hold_timer.elapsed:.1f}/"
-            f"{self.hold_timer.hold_seconds:.1f} s")
+        self._set_state(STATE_HOLD if is_ok else STATE_FAIL, reason)
 
     def on_camera_error(self, message):
+        self._set_state(STATE_IDLE)
         self.log_signal.emit("Error", "Camera error", message)
         self.preview_label.setPixmap(QPixmap())
         self.preview_label.setText(message)
 
     # -------------------- Load Employees --------------------
     def load_employees(self):
-        """Load employees from the database, or from the local cache when offline."""
-        try:
-            rows = self.store.fetch_employees()
-        except Exception as e:
-            error_msg = f"Failed to load employee list: {e}"
-            self.log_signal.emit("Error", "Employee load error", error_msg)
-            QMessageBox.critical(self, "Error", error_msg)
-            return
+        """
+        Load employees from the database, or from the local cache when offline.
 
-        current_selection = self.employee_combo.currentText()
+        This runs in the background, so the drop-down stays usable while the
+        query is in flight.
+        """
+        tasks.run_in_background(self.store.fetch_employees,
+                                self._employees_loaded,
+                                self._employees_failed,
+                                self)
+
+    def _employees_loaded(self, rows):
+        """
+        Fill the drop-down.
+
+        The employee ID travels as the item's data instead of being looked up by
+        name, so two employees with the same name stay distinguishable and the
+        recorded ID is never guessed from a label. Colliding names get the ID
+        added to their label so the operator can still tell them apart.
+        """
+        current_id = self.employee_combo.currentData()
+        names = Counter(name for _, name in rows)
+
         self.employee_combo.clear()
-        self.employee_map.clear()
-        display_list = []
-        for emp_id, name in rows:
-            display = name   # Only display the name, can be changed to name (ID) if needed
-            self.employee_map[display] = emp_id
-            display_list.append(display)
-        self.employee_combo.addItems(display_list)
+        for employee_id, name in rows:
+            label = f"{name} ({employee_id})" if names[name] > 1 else name
+            self.employee_combo.addItem(label, employee_id)
 
-        # Restore the previously selected item (if it still exists)
-        if current_selection and current_selection in display_list:
-            self.employee_combo.setCurrentText(current_selection)
-        elif display_list:
+        index = self.employee_combo.findData(current_id)
+        if index >= 0:
+            self.employee_combo.setCurrentIndex(index)
+        elif self.employee_combo.count():
             self.employee_combo.setCurrentIndex(0)
         else:
-            self.employee_combo.setCurrentText("")
             source = "pc_access=True" if self.store.online else "employee.csv"
             self.log_signal.emit("Warning", "No employees found", source)
+
+    def _employees_failed(self, error):
+        error_msg = f"Failed to load employee list: {error}"
+        self.log_signal.emit("Error", "Employee load error", error_msg)
+        QMessageBox.critical(self, "Error", error_msg)
 
     # -------------------- Update Timestamp --------------------
     def update_timestamp(self):
@@ -317,20 +481,22 @@ class RunTab(QWidget):
         self.serial2_edit.setFocus()
 
     def on_start(self):
-        if self.run_active:
+        # Anything read from the database is checked in the background, so this
+        # only handles what the window itself knows.
+        if self.run_active or self._busy:
             return
 
         serial1 = self.serial1_edit.text().strip()
         serial2 = self.serial2_edit.text().strip()
-        if not serial1 or not serial2:
-            QMessageBox.warning(self, "Warning", "Please enter both Serial Numbers.")
+        if not serial1 and not serial2:
+            QMessageBox.warning(self, "Warning", "Please enter at least one Serial Number.")
             self.log_signal.emit("Start rejected", "Missing serial number", f"{serial1} / {serial2}")
             return
-        if serial1 == serial2:
+        if serial1 and serial1 == serial2:
             QMessageBox.warning(self, "Warning", "The two Serial Numbers must be different.")
             self.log_signal.emit("Start rejected", "Duplicate serial number", serial1)
             return
-        if not self.employee_combo.currentText():
+        if self.employee_combo.currentData() is None:
             QMessageBox.warning(self, "Warning", "Please select an employee.")
             self.log_signal.emit("Start rejected", "No employee selected", "")
             return
@@ -339,106 +505,160 @@ class RunTab(QWidget):
             self.log_signal.emit("Start rejected", "Detection unavailable", "")
             return
 
-        # Validate both serial numbers (skipped while offline)
-        for serial in (serial1, serial2):
-            try:
-                if not self.store.unit_exists(serial):
-                    QMessageBox.warning(self, "Warning", f"Serial number does not exist: {serial}")
-                    self.log_signal.emit("Start rejected", "Unit not found", serial)
-                    return
-                if not self.store.unit_product_ok(serial):
-                    QMessageBox.warning(
-                        self, "Warning",
-                        f"Wrong product code for this Serial Number: {serial} "
-                        f"(expected {config.EXPECTED_PRODUCT_ID})")
-                    self.log_signal.emit("Start rejected", "Wrong product code", serial)
-                    return
-                if not self.store.unit_has_bs_result(serial):
-                    QMessageBox.warning(self, "Warning",
-                                        f"No BS result for this Serial Number: {serial}")
-                    self.log_signal.emit("Start rejected", "No BS result", serial)
-                    return
-                if self.store.unit_passed(serial):
-                    QMessageBox.information(self, "Info",
-                                            f"Serial number has already passed: {serial}")
-                    self.log_signal.emit("Start rejected", "Already passed", serial)
-                    return
-            except Exception as e:
-                error_msg = f"Failed to check Serial Number: {e}"
-                self.log_signal.emit("Error", "Database error", error_msg)
-                QMessageBox.critical(self, "Database Error", error_msg)
-                return
+        # One serial number checks a single pack, two check the pair. The order
+        # carries the position: the first one is the top pack, the second the
+        # bottom one, so a blank field is simply left out.
+        entered = tuple(serial for serial in (serial1, serial2) if serial)
+        self._set_busy(True)
+        tasks.run_in_background(lambda: self._check_start(entered),
+                                self._start_checked,
+                                self._start_check_failed,
+                                self)
 
-        self.run_serials = (serial1, serial2)
-        self.run_employee_id = self.employee_map.get(self.employee_combo.currentText())
+    def _check_start(self, serials):
+        """
+        Runs on a background thread: the database checks for a new run.
+
+        Returns (serials, problem) so the slot on the GUI thread has everything
+        it needs, without reading a widget.
+        """
+        return serials, self.store.check_units(serials)
+
+    def _start_checked(self, outcome):
+        serials, problem = outcome
+        self._set_busy(False)
+        if problem is not None:
+            self._reject_start(problem)
+            return
+        self._begin_run(serials)
+
+    def _start_check_failed(self, error):
+        self._set_busy(False)
+        error_msg = f"Failed to check Serial Number: {error}"
+        self.log_signal.emit("Error", "Database error", error_msg)
+        QMessageBox.critical(self, "Database Error", error_msg)
+
+    def _reject_start(self, problem):
+        """Tell the operator why a serial number cannot run."""
+        reason, unit_id = problem
+        event, message = START_PROBLEMS[reason]
+        text = message.format(unit=unit_id)
+        if reason == "already_passed":
+            QMessageBox.information(self, "Info", text)
+        else:
+            QMessageBox.warning(self, "Warning", text)
+        self.log_signal.emit("Start rejected", event, unit_id)
+
+    def _begin_run(self, serials):
+        self.run_serials = tuple(serials)
+        self.run_employee_id = self.employee_combo.currentData()
         self.hold_timer = HoldTimer(self._hold_seconds())
         self.run_active = True
-        self._set_border(BORDER_IDLE)
+        self._set_state(STATE_IDLE)
         self._update_buttons()
-        self.log_signal.emit("User action", "Start", f"{serial1}, {serial2}")
+        self.log_signal.emit("User action", "Start", ", ".join(self.run_serials))
 
     def on_stop(self):
         """Cancel the current run without recording anything."""
-        if not self.run_active:
+        if not self.run_active or self._busy:
             return
         serials = self.run_serials
         self.run_active = False
         self.run_serials = ()
         self.run_employee_id = None
         self.hold_timer.reset()
-        self._set_border(BORDER_IDLE)
-        self.status_label.setText("Status: run cancelled")
+        self._set_state(STATE_IDLE)
         self.log_signal.emit("User action", "Stop", f"{serials}")
         self._update_buttons()
 
     def on_force_pass(self):
         """Double-clicking START while a run is counting forces the pass."""
-        if not self.run_active:
+        if not self.run_active or self._busy:
             return
-        self._set_border(BORDER_GREEN)
-        self.finish_pass(force=True)
+        if self.finish_pass(force=True):
+            self._set_state(STATE_OK)
 
     def finish_pass(self, force):
-        """Record the run for both serial numbers, then reset for the next one."""
-        serials = self.run_serials
-        employee_id = self.run_employee_id
-        self.run_active = False
-        check_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        """
+        Accept the run for every entered serial number and save it in the
+        background, then reset for the next one.
 
-        image_bytes = None
+        Returns False, leaving the run untouched, when the frame does not hold
+        exactly one pack per serial number: a serial number is never recorded
+        without its own image.
+        """
+        serials = self.run_serials
+
+        # The crops are ordered top to bottom, and the operator scans the top
+        # serial number first, so crop 1 belongs to serial 1 and crop 2 to serial 2.
+        crops = []
         if self.camera_worker is not None:
             try:
-                image_bytes = self.camera_worker.snapshot_jpeg()
+                crops = self.camera_worker.snapshot_pack_crops()
             except Exception as e:
                 self.log_signal.emit("Error", "Snapshot failed", str(e))
 
-        try:
-            for serial in serials:
-                self.store.save_result(employee_id, serial, check_time, force, image_bytes)
-        except Exception as e:
-            error_msg = f"Failed to save the record: {e}"
-            self.log_signal.emit("Error", "Save failed", error_msg)
-            QMessageBox.critical(self, "Database Error", error_msg)
-        else:
-            mode = "online" if self.store.online else "offline"
-            forced = " FORCED" if force else ""
-            self.log_signal.emit(
-                "Pass saved",
-                f"PASS{forced} ({mode}): serials={serials} Employee ID={employee_id} "
-                f"Time={check_time} image={'yes' if image_bytes else 'no'}", "")
-            self.serial1_edit.clear()
-            self.serial2_edit.clear()
-            self.serial1_edit.setFocus()
-        finally:
-            self.run_serials = ()
-            self.run_employee_id = None
-            self.hold_timer.reset()
-            self._update_buttons()
+        if len(crops) != len(serials):
+            message = (f"The camera sees {len(crops)} pack(s) but {len(serials)} "
+                       f"serial number(s) were scanned. Nothing was recorded.")
+            self.log_signal.emit("Pass rejected", "Pack count mismatch", message)
+            QMessageBox.warning(self, "Warning", message)
+            return False
+
+        employee_id = self.run_employee_id
+        check_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        self.run_active = False
+        self.run_serials = ()
+        self.run_employee_id = None
+        self.hold_timer.reset()
+        self._set_busy(True)
+        tasks.run_in_background(
+            lambda: self._save_pass(employee_id, serials, check_time, force, crops),
+            self._pass_saved,
+            self._pass_failed,
+            self)
+        return True
+
+    def _save_pass(self, employee_id, serials, check_time, force, crops):
+        """
+        Runs on a background thread: one pc_result row per serial number.
+
+        Returns the details the Log entry needs, so the slot does not have to
+        read anything back from a widget.
+        """
+        for serial, image_bytes in zip(serials, crops):
+            self.store.save_result(employee_id, serial, check_time, force, image_bytes)
+        return serials, employee_id, check_time, force
+
+    def _pass_saved(self, outcome):
+        serials, employee_id, check_time, force = outcome
+        self._set_busy(False)
+        mode = "online" if self.store.online else "offline"
+        forced = " FORCED" if force else ""
+        self.log_signal.emit(
+            "Pass saved",
+            f"PASS{forced} ({mode}): serials={serials} Employee ID={employee_id} "
+            f"Time={check_time} images={len(serials)}", "")
+        self.serial1_edit.clear()
+        self.serial2_edit.clear()
+        self.serial1_edit.setFocus()
+
+    def _pass_failed(self, error):
+        self._set_busy(False)
+        error_msg = f"Failed to save the record: {error}"
+        self.log_signal.emit("Error", "Save failed", error_msg)
+        QMessageBox.critical(self, "Database Error", error_msg)
+
+    def _set_busy(self, busy):
+        """Block a new run while a database call is in the background."""
+        self._busy = busy
+        self._update_buttons()
 
     def _update_buttons(self):
+        ready = self.detection_ready and self.camera_worker is not None
         # START stays enabled during a run so it can be double-clicked to force.
-        self.start_btn.setEnabled(self.detection_ready and self.camera_worker is not None)
-        self.stop_btn.setEnabled(self.run_active)
+        self.start_btn.setEnabled(ready and not self._busy)
+        self.stop_btn.setEnabled(self.run_active and not self._busy)
 
     # -------------------- Config helpers --------------------
     def _hold_seconds(self):

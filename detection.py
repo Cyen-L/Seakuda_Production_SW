@@ -11,6 +11,7 @@ import numpy as np
 
 CONF_THRESHOLD = 0.75
 PACK_SIZE = 28  # 10 + 11 + 7 cells
+CROP_MARGIN_PX = 5  # border kept around a pack when its image is cropped
 
 SYMBOL_TO_CLASS = {'+': 'Positive', '-': 'Negative'}
 
@@ -131,33 +132,47 @@ def evaluate_detections(detections):
     """
     Run the whole pack-level check for one frame.
 
-    Returns (status, errors, bad_cells). A frame only counts as OK when
+    Returns (status, errors, bad_cells, packs). A frame only counts as OK when
     status == "OK" (bad counts and split failures are reported as not-OK).
+    `packs` holds one entry per detected pack with the keys bbox, errors,
+    bad_cells and is_ok; it is empty whenever the frame cannot be checked.
     """
     total = len(detections)
     if total == 0:
-        return "No cells detected", [], []
+        return "No cells detected", [], [], []
     if total % PACK_SIZE != 0:
-        return f"Detected {total} cells (not a multiple of {PACK_SIZE}); skipping", [], []
+        return f"Detected {total} cells (not a multiple of {PACK_SIZE}); skipping", [], [], []
 
     n_packs = total // PACK_SIZE
     if n_packs > 2:
-        return f"Detected {total} cells (too many)", [], []
+        return f"Detected {total} cells (too many)", [], [], []
 
     packs = split_packs_by_gap(detections, n_packs)
     if any(len(pack) != PACK_SIZE for pack in packs):
-        return f"Pack split failed: {[len(p) for p in packs]}", [], []
+        return f"Pack split failed: {[len(p) for p in packs]}", [], [], []
+
+    # Order the packs by their centre, top to bottom. The Run tab pairs the
+    # first serial number with the first pack, so this order decides which
+    # serial number a pack's image is stored under.
+    packs.sort(key=lambda pack: sum(d['y'] for d in pack) / len(pack))
 
     errors = []
     bad_cells = []
+    pack_results = []
     for pack_idx, pack in enumerate(packs):
         rows = group_into_row_robust(pack, n_cols=3)
         pack_errors, pack_bad = check_layout(rows, EXPECTED_FORWARD, EXPECTED_REVERSED)
         errors.extend(f"[pack {pack_idx + 1}] {e}" for e in pack_errors)
         bad_cells.extend(pack_bad)
+        pack_results.append({
+            'bbox': pack_bbox(pack),
+            'errors': pack_errors,
+            'bad_cells': pack_bad,
+            'is_ok': not pack_errors,
+        })
 
     status = "OK" if not errors else "NG: " + "; ".join(errors[:3])
-    return status, errors, bad_cells
+    return status, errors, bad_cells, pack_results
 
 
 def annotate_frame(frame, bad_cells):
@@ -167,6 +182,25 @@ def annotate_frame(frame, bad_cells):
     for (cx, cy) in bad_cells:
         cv2.rectangle(annotated, (cx - 20, cy - 20), (cx + 20, cy + 20), (0, 0, 255), 3)
     return annotated
+
+
+def pack_bbox(pack):
+    """Pixel bounding box (x1, y1, x2, y2) enclosing every cell of one pack."""
+    return (
+        int(min(d['x1'] for d in pack)),
+        int(min(d['y1'] for d in pack)),
+        int(max(d['x2'] for d in pack)),
+        int(max(d['y2'] for d in pack)),
+    )
+
+
+def crop_pack(frame, bbox, margin=CROP_MARGIN_PX):
+    """Cut one pack out of the frame, expanded by `margin` on every side and
+    clamped to the frame edges."""
+    height, width = frame.shape[:2]
+    x1, y1, x2, y2 = bbox
+    return frame[max(0, y1 - margin):min(height, y2 + margin),
+                 max(0, x1 - margin):min(width, x2 + margin)]
 
 
 def encode_jpeg(frame, quality=90):
@@ -187,7 +221,11 @@ class PolarityDetector:
     def analyze(self, frame):
         """
         Run detection on one frame.
-        Returns (annotated_frame, status, is_ok, bad_cells).
+
+        Returns (annotated_frame, status, is_ok, packs, cell_count, bad_count),
+        where `packs` is the per-pack detail ordered top to bottom, `cell_count`
+        is the number of cells the model found in the frame and `bad_count` is
+        how many of them are marked as wrong on the annotated frame.
         """
         results = self._model.predict(frame, conf=0.25, imgsz=640, verbose=False)
         boxes = results[0].boxes
@@ -201,10 +239,14 @@ class PolarityDetector:
             detections.append({
                 'x': (x1 + x2) / 2,
                 'y': (y1 + y2) / 2,
+                'x1': x1,
+                'y1': y1,
+                'x2': x2,
+                'y2': y2,
                 'cls_name': self._model.names[int(box.cls)],
                 'conf': conf,
             })
 
-        status, errors, bad_cells = evaluate_detections(detections)
+        status, errors, bad_cells, packs = evaluate_detections(detections)
         annotated = annotate_frame(frame, bad_cells)
-        return annotated, status, status == "OK", bad_cells
+        return annotated, status, status == "OK", packs, len(detections), len(bad_cells)

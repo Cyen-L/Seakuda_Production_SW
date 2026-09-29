@@ -5,18 +5,25 @@ from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 import config
 import database
 import offline
+import tasks
 
 
 class DataStore(QObject):
     """
-    Owns the Online/Offline mode. While offline it retries the database every
-    minute and, once it is reachable again, uploads the queued pc_result rows.
+    Owns the Online/Offline mode and every database call.
+
+    A degraded network can make a query take seconds, so none of these methods
+    may run on the GUI thread: the window hands them to
+    `tasks.run_in_background` instead. The only state they share is `_online`, a
+    flag that is safe to set from another thread. The retry timer is driven from
+    the GUI thread, which is why switching mode goes through a signal.
     """
 
     RETRY_INTERVAL_MS = 60_000
 
-    mode_changed = pyqtSignal(bool)      # True = online
+    mode_changed = pyqtSignal(bool)       # True = online
     sync_finished = pyqtSignal(int, str)  # (uploaded count, error message or "")
+    _mode_requested = pyqtSignal(bool)    # internal: hands the switch to the GUI thread
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -24,23 +31,34 @@ class DataStore(QObject):
         self._timer = QTimer(self)
         self._timer.setInterval(self.RETRY_INTERVAL_MS)
         self._timer.timeout.connect(self._retry)
+        self._mode_requested.connect(self._apply_mode)
 
     @property
     def online(self):
         return self._online
 
     def start(self):
-        """Probe the database once and set the initial mode."""
-        self._set_mode(database.ping(), force=True)
+        """Probe the database in the background, so the window opens at once."""
+        tasks.run_in_background(database.ping, self._probed, parent=self)
 
     def shutdown(self):
+        """Stop the retry timer and let a call that is still running finish."""
         self._timer.stop()
+        tasks.wait_for_tasks(self)
+
+    def _probed(self, reachable):
+        self._set_mode(reachable, force=True)
 
     def _set_mode(self, online, force=False):
+        """May be called from any thread; _apply_mode owns everything else."""
         online = bool(online)
         if online == self._online and not force:
             return
         self._online = online
+        self._mode_requested.emit(online)
+
+    def _apply_mode(self, online):
+        """Runs on the GUI thread: start or stop the retry timer, then report."""
         if online:
             self._timer.stop()
         else:
@@ -52,16 +70,22 @@ class DataStore(QObject):
 
     def _retry(self):
         """Runs once a minute while offline, looking for the database."""
-        if not self._online and database.ping():
+        if not self._online:
+            tasks.run_in_background(database.ping, self._found, parent=self)
+
+    def _found(self, reachable):
+        if reachable:
             self._set_mode(True)
 
     def _sync(self):
-        """Upload queued offline rows after regaining the database."""
-        if not offline.has_pending_pc_results():
-            return
-        uploaded, error = offline.sync_pc_results()
+        """Upload the queued offline rows now that the database is back."""
+        tasks.run_in_background(offline.sync_pc_results, self._synced, parent=self)
+
+    def _synced(self, outcome):
+        uploaded, error = outcome
         if error is None:
-            self.sync_finished.emit(uploaded, "")
+            if uploaded:
+                self.sync_finished.emit(uploaded, "")
             return
         self.sync_finished.emit(uploaded, str(error))
         if database.is_connection_error(error):
@@ -133,6 +157,26 @@ class DataStore(QObject):
                 raise
             self._set_mode(False)
             return offline.has_passed(unit_id)
+
+    def check_units(self, unit_ids):
+        """
+        Check every serial number before a run starts.
+
+        Returns None when all of them may run, or (reason, unit_id) for the
+        first one that may not. `reason` is one of "not_found",
+        "wrong_product", "no_bs_result" or "already_passed"; the caller turns it
+        into the wording shown to the operator.
+        """
+        for unit_id in unit_ids:
+            if not self.unit_exists(unit_id):
+                return "not_found", unit_id
+            if not self.unit_product_ok(unit_id):
+                return "wrong_product", unit_id
+            if not self.unit_has_bs_result(unit_id):
+                return "no_bs_result", unit_id
+            if self.unit_passed(unit_id):
+                return "already_passed", unit_id
+        return None
 
     def save_result(self, employee_id, unit_id, check_time, force_pass, image_bytes):
         """Write one pc_result row, queuing it locally when the database is down."""

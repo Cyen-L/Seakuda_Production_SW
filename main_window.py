@@ -1,14 +1,27 @@
 # main_window.py
-from PyQt5.QtWidgets import QMainWindow, QTabWidget
+from PyQt5.QtWidgets import QApplication, QMainWindow, QTabWidget
 
 from tab_run import RunTab
 from tab_log import LogTab
 from store import DataStore
 
+# Preferred window size. Used as the minimum, and clipped to the screen so that
+# the window still fits a small industrial PC panel.
+PREFERRED_SIZE = (1200, 800)
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setFixedSize(1200, 800)
+        # Nothing here assumes a particular monitor: the window is opened
+        # maximized, so the layout follows whatever screen the application runs
+        # on. The minimum only keeps the layout usable when it is restored, and
+        # never exceeds the available screen.
+        screen = QApplication.primaryScreen().availableGeometry()
+        self.setMinimumSize(min(PREFERRED_SIZE[0], screen.width()),
+                            min(PREFERRED_SIZE[1], screen.height()))
+
+        # Shown until the database probe reports the mode.
+        self.setWindowTitle("Seakuda Polarity Checker V1.0")
 
         # Online/offline data access
         self.store = DataStore(self)

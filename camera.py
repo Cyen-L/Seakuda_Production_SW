@@ -5,7 +5,7 @@ from pathlib import Path
 import cv2
 from PyQt5.QtCore import QThread, pyqtSignal
 
-from detection import PolarityDetector, encode_jpeg
+from detection import PolarityDetector, crop_pack, encode_jpeg
 
 
 class CameraWorker(QThread):
@@ -15,26 +15,33 @@ class CameraWorker(QThread):
     starts, so the camera and the model are ready as soon as the app opens.
     """
 
-    frame_ready = pyqtSignal(object)      # annotated BGR frame (numpy array)
-    status_ready = pyqtSignal(str, bool)  # (status text, is_ok)
+    frame_ready = pyqtSignal(object)                    # annotated BGR frame (numpy)
+    status_ready = pyqtSignal(str, bool, int, int, int)  # (text, is_ok, packs, cells, bad)
     error = pyqtSignal(str)
 
     def __init__(self, camera_index, model_path, parent=None):
         super().__init__(parent)
         self._camera_index = camera_index
         self._model_path = model_path
-        self._latest_frame = None
+        # (raw frame, per-pack details) of the last analysed frame, updated
+        # together so a crop always matches the status it was derived from.
+        self._latest_detection = None
         self._running = True
 
     def stop(self):
         self._running = False
 
-    def snapshot_jpeg(self):
-        """JPEG bytes of the most recent raw frame, or None when there is none."""
-        frame = self._latest_frame
-        if frame is None:
-            return None
-        return encode_jpeg(frame)
+    def snapshot_pack_crops(self):
+        """
+        JPEG bytes of the most recent analysed frame, cropped to each detected
+        pack and ordered top to bottom. An entry is None when its crop cannot
+        be encoded; the list is empty when no frame has been analysed yet.
+        """
+        latest = self._latest_detection
+        if latest is None:
+            return []
+        frame, packs = latest
+        return [encode_jpeg(crop_pack(frame, pack['bbox'])) for pack in packs]
 
     def run(self):
         capture = cv2.VideoCapture(self._camera_index, cv2.CAP_DSHOW)
@@ -50,22 +57,23 @@ class CameraWorker(QThread):
                     self.error.emit("Failed to read a frame from the camera")
                     break
 
-                self._latest_frame = frame
-
                 if detector is None:
+                    self._latest_detection = (frame, [])
                     self.frame_ready.emit(frame)
-                    self.status_ready.emit("Model unavailable", False)
+                    self.status_ready.emit("Model unavailable", False, 0, 0, 0)
                     continue
 
-                annotated, status, is_ok, _ = detector.analyze(frame)
+                annotated, status, is_ok, packs, cells, bad = detector.analyze(frame)
+                self._latest_detection = (frame, packs)
                 self.frame_ready.emit(annotated)
-                self.status_ready.emit(status, is_ok)
+                self.status_ready.emit(status, is_ok, len(packs), cells, bad)
         finally:
             capture.release()
 
     def _load_detector(self, model_path):
         try:
-            self.status_ready.emit(f"Loading model {Path(model_path).name} ...", False)
+            self.status_ready.emit(f"Loading model {Path(model_path).name} ...",
+                                   False, 0, 0, 0)
             return PolarityDetector(model_path)
         except Exception as e:
             self.error.emit(f"Model load failed: {e}")

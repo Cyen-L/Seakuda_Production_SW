@@ -12,7 +12,7 @@ def main():
     app.setFont(QFont("Arial", 10))
 
     window = MainWindow()
-    window.show()
+    window.showMaximized()
     sys.exit(app.exec_())
 
 if __name__ == "__main__":
