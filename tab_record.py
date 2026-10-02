@@ -88,7 +88,6 @@ class RecordTab(QWidget):
         self.part_combo = RefreshableComboBox(refresh_func=self.load_work_order_product)
         self.part_combo.setEditable(False)
         self.part_combo.setEnabled(False)
-        self.part_combo.currentIndexChanged.connect(self.on_part_changed)
 
         self.time_display = QLineEdit()
         self.time_display.setReadOnly(True)
@@ -133,10 +132,6 @@ class RecordTab(QWidget):
         self.resistance_display.setStyleSheet("font-size: 14pt; font-weight: bold; color: red;")
         live_layout.addWidget(self.resistance_display)
 
-        self.remaining_label = QLabel("Remaining: 0")
-        self.remaining_label.setStyleSheet("font-size: 14pt; font-weight: bold; color: purple;")
-        live_layout.addWidget(self.remaining_label)
-
         live_group.setLayout(live_layout)
         bottom_layout.addWidget(live_group)
 
@@ -173,12 +168,12 @@ class RecordTab(QWidget):
             self.employee_combo.addItem("No employees available", None)
 
     def load_work_orders(self):
-        """Load work orders that still have remaining quantity."""
+        """Load the work orders that still accept new units."""
         rows = self.store.load_work_orders()
 
         self.work_order_combo.clear()
         if rows:
-            for wo_id, _remaining in rows:
+            for wo_id in rows:
                 self.work_order_combo.addItem(wo_id, wo_id)
         else:
             self.work_order_combo.addItem("No ongoing work orders", None)
@@ -200,7 +195,7 @@ class RecordTab(QWidget):
         self.part_combo.setEnabled(False)  # read-only display
 
     def on_work_order_changed(self):
-        """When WO changes, refresh Part list; the remaining display is updated on part selection."""
+        """When the work order changes, refresh the derived Part list."""
         if self.test_running:
             return
         wo_id = self.work_order_combo.currentData()
@@ -210,18 +205,6 @@ class RecordTab(QWidget):
             self.part_combo.clear()
             self.part_combo.addItem("No work order selected", None)
             self.part_combo.setEnabled(False)
-            self.remaining_label.setText("Remaining: 0")
-
-    def on_part_changed(self):
-        """Update the remaining-quantity label when the selected Part changes."""
-        if self.test_running:
-            return
-        wo_id = self.work_order_combo.currentData()
-        if not wo_id or not self.part_combo.currentData():
-            self.remaining_label.setText("Remaining: 0")
-            return
-        remaining = self.get_product_remaining(wo_id)
-        self.remaining_label.setText(f"Remaining: {remaining}")
 
     # -------------------- Product Parameters from DB --------------------
     def load_product_params(self, part_id):
@@ -230,11 +213,6 @@ class RecordTab(QWidget):
         Returns a dict with keys matching the old `part_data` structure.
         """
         return self.store.load_product(part_id)
-
-    # ---------------- Work Order / Product Order Helpers ----------------
-    def get_product_remaining(self, wo_id):
-        """Get remaining quantity for a specific work order."""
-        return self.store.get_remaining(wo_id)
 
     # ------------------------ UI Updates ------------------------------
     def update_time_display(self):
@@ -306,7 +284,7 @@ class RecordTab(QWidget):
         if status.phase == HOLDING:
             return f"Cell {number} - Holding {status.held_seconds:.1f}s", "orange"
         if status.phase == REMOVE_BATTERY:
-            return f"Cell {number} - Remove battery", "orange"
+            return f"Cell {number} - Remove battery", "green"
         if status.phase == OUT_OF_RANGE:
             return f"Cell {number} - Values out of range", "red"
         if status.phase == RANGE_OVER:
@@ -368,22 +346,12 @@ class RecordTab(QWidget):
             QMessageBox.warning(self, "Warning", "Please select a valid Part ID.")
             return
 
-        # Check remaining quantity for this work order
-        remaining = self.get_product_remaining(self.work_order_id)
-        if remaining <= 0:
-            self.activity_occurred.emit("Test start rejected", f"Product {self.part_id} out of stock.")
-            QMessageBox.warning(self, "Warning", f"No remaining units for Part {self.part_id}.")
-            return
-
         # Load product parameters from `product` table
         self.part_data = self.load_product_params(self.part_id)
         if self.part_data is None:
             self.activity_occurred.emit("Test start rejected", f"Product {self.part_id} not found.")
             QMessageBox.warning(self, "Warning", f"Product {self.part_id} not found in database.")
             return
-
-        # Display remaining
-        self.remaining_label.setText(f"Remaining: {remaining}")
 
         # Initialize test
         self.session = TestSession(self.part_data)
@@ -519,12 +487,8 @@ class RecordTab(QWidget):
             if temp_poinfo in temp_poinfo_list:
                 self.part_combo.setCurrentIndex(temp_poinfo_list.index(temp_poinfo))
 
-        # Update remaining display
-        remaining = self.get_product_remaining(self.work_order_id)
-        self.remaining_label.setText(f"Remaining: {remaining}")
-
         summary = (f"Result: {final_result}; Part: {self.part_id}; Serial: {self.serial_number}; "
-                   f"WO: {self.work_order_id}; Remaining: {remaining}")
+                   f"WO: {self.work_order_id}")
 
         if detail is not None:
             # The row is buffered, but the write failed for a reason a retry cannot fix, so
@@ -545,9 +509,6 @@ class RecordTab(QWidget):
             )
         else:
             self.activity_occurred.emit("Test result saved", summary)
-            if remaining == 0:
-                QMessageBox.information(self, "Product Completed",
-                                        f"Product {self.part_id} in Work Order {self.work_order_id} is completed!")
 
         # After test finishes, set focus back to Serial Number input and select all text
         self.serial_edit.setFocus()

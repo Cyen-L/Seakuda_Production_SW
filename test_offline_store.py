@@ -51,10 +51,9 @@ class _FakeConn:
         self.executed = []
         self.fail_on = None
         self.fail_exc = _TransientError
-        self.remaining = {'WO1': 5}
-        self.units = set()
-        self.work_orders = []
-        self.results = set()        # unit_ids that already have a bs_result row
+        self.product_units = set()  # battery_ids already in product_unit
+        self.work_orders = []       # rows of (id, product_id, status)
+        self.results = set()        # battery_ids that already have a bs_result row
 
     def cursor(self):
         return _FakeCursor(self)
@@ -69,13 +68,13 @@ class _FakeConn:
         pass
 
     def rows_for(self, sql, params):
-        if sql.startswith('SELECT remaining FROM work_order'):
-            return [(self.remaining.get(params[0]),)]
-        if sql.startswith('SELECT 1 FROM battery_unit'):
-            return [(1,)] if params[0] in self.units else []
+        if sql.startswith('SELECT 1 FROM product_unit'):
+            return [(1,)] if params[0] in self.product_units else []
         if sql.startswith('SELECT 1 FROM bs_result'):
             return [(1,)] if params[0] in self.results else []
-        if sql.startswith('SELECT id, product_id, total, remaining, status FROM work_order'):
+        if sql.startswith('SELECT id FROM work_order WHERE status'):
+            return [(wo[0],) for wo in self.work_orders if wo[2] in params[0]]
+        if sql.startswith('SELECT id, product_id, status FROM work_order'):
             return list(self.work_orders)
         return []
 
@@ -134,7 +133,6 @@ def test_offline_cache_and_queue():
         assert store.load_employees() == []
         assert store.load_work_orders() == []
         assert store.load_product('BUB1') is None
-        assert store.get_remaining('WO1') == 0
 
         # A write with no database goes to the local queue.
         assert store.save_test('E1', 'WO1', 'SN1', '2026-01-01 00:00:00',
@@ -145,16 +143,19 @@ def test_offline_cache_and_queue():
 
         # The per-cell series is packed into one field; the scalar mean stays in voltage_mean.
         queued = store_mod._read_csv('bs_result.csv', store_mod.BS_RESULT_HEADER)[0]
+        assert queued['battery_id'] == 'SN1'
         assert queued['voltage'] == '3.3|3.28' and queued['resistance'] == '0.015|0.014'
         assert queued['voltage_mean'] == '1.1'
         assert store_mod._parse_cells(queued['voltage']) == [3.3, 3.28]
+        assert store_mod._read_csv('product_unit.csv', store_mod.PRODUCT_UNIT_HEADER)[0] == {
+            'wo_id': 'WO1', 'battery_id': 'SN1'}
 
         assert store.flush_queue() is False
         assert store.sync_cache() is False
         assert not os.path.exists(os.path.join(tmp, 'employee.csv'))
 
         # The offline write above created the two queue files; the caches are still absent.
-        assert store_mod.missing_files() == ['employee.csv', 'product.csv']
+        assert store_mod.missing_files() == ['employee.csv', 'product.csv', 'work_order.csv']
 
         # Every local CSV is required up front: the application never creates them itself.
         for name, header in store_mod.REQUIRED_FILES:
@@ -164,8 +165,10 @@ def test_offline_cache_and_queue():
 
         # Seed a cache and verify the offline reads.
         store_mod._write_csv_atomic('employee.csv', store_mod.EMPLOYEE_HEADER, [
-            {'id': 'E1', 'name': 'Alice', 'bs_access': True, 'pc_access': False, 'wd_access': False},
-            {'id': 'E2', 'name': 'Bob', 'bs_access': False, 'pc_access': True, 'wd_access': False},
+            {'id': 'E1', 'name': 'Alice', 'bs_access': True, 'pc_access': False,
+             'wd_access': False, 'bc_access': False},
+            {'id': 'E2', 'name': 'Bob', 'bs_access': False, 'pc_access': True,
+             'wd_access': False, 'bc_access': False},
         ])
         store_mod._write_csv_atomic('product.csv', store_mod.PRODUCT_HEADER, [{
             'id': 'BUB1', 'cell_count': 4,
@@ -174,51 +177,49 @@ def test_offline_cache_and_queue():
             'holding_duration': 2.0,
             'voltage_range_threshold': 0.1, 'resistance_range_threshold': 0.1,
         }])
-        store_mod._write_csv_atomic('work_order.csv', store_mod.WORK_ORDER_HEADER, [{
-            'id': 'WO1', 'product_id': 'BUB1', 'total': 10, 'remaining': 5,
-            'status': 'PROCESSING', 'synced': 'TRUE',
-        }])
+        store_mod._write_csv_atomic('work_order.csv', store_mod.WORK_ORDER_HEADER, [
+            {'id': 'WO1', 'product_id': 'BUB1', 'status': 'PROCESSING'},
+            {'id': 'WO2', 'product_id': 'BUB1', 'status': 'COMPLETED'},
+        ])
 
         assert store.has_cache() is True
         assert store.load_employees() == [('E1', 'Alice')]
-        assert store.load_work_orders() == [('WO1', 5)]
+        assert store.load_work_orders() == ['WO1']      # COMPLETED is not offered
         assert store.get_work_order_product_id('WO1') == 'BUB1'
         params = store.load_product('BUB1')
         assert params['cell_count'] == 4 and params['voltage_range_threshold'] == 0.1
-        assert store.get_remaining('WO1') == 5
 
-        # An offline save decrements the cached remaining and flags it unsynced.
+        # An offline save appends one row to each queue.
         store.save_test('E1', 'WO1', 'SN2', '2026-01-01 00:05:00',
                         [3.30, 3.28], 1.2, 1.0, 1.1, 0.2,
                         [0.015, 0.014], 5.1, 4.9, 5.0, 0.2)
-        assert store.get_remaining('WO1') == 4
-        row = store_mod._read_csv('work_order.csv', store_mod.WORK_ORDER_HEADER)[0]
-        assert row['synced'] == 'FALSE' and row['remaining'] == '4'
+        assert store.unit_exists('SN2') is True
+        queued_units = store_mod._read_csv('product_unit.csv', store_mod.PRODUCT_UNIT_HEADER)
+        assert [row['battery_id'] for row in queued_units] == ['SN2']
+        assert [row['battery_id'] for row in
+                store_mod._read_csv('bs_result.csv', store_mod.BS_RESULT_HEADER)] == ['SN2']
 
 
-def test_sync_work_orders_keeps_pending_remaining():
-    """A cache refresh keeps a local decrement that has not been uploaded yet."""
+def test_sync_cache_mirrors_work_orders():
+    """A cache refresh copies the work order rows (id / product / status) verbatim."""
     with _TempCsvDir():
         store = store_mod.OfflineStore({'host': 'x'}, offline_backoff=0)
-        store_mod._write_csv_atomic('work_order.csv', store_mod.WORK_ORDER_HEADER, [
-            {'id': 'WO1', 'product_id': 'BUB1', 'total': 10, 'remaining': 4,
-             'status': 'PROCESSING', 'synced': 'FALSE'},
-            {'id': 'WO2', 'product_id': 'BUB1', 'total': 10, 'remaining': 9,
-             'status': 'PROCESSING', 'synced': 'TRUE'},
-        ])
 
         conn = _FakeConn()
-        conn.work_orders = [('WO1', 'BUB1', 10, 8, 'PROCESSING'),
-                            ('WO2', 'BUB1', 10, 8, 'PROCESSING')]
+        conn.work_orders = [('WO1', 'BUB1', 'PROCESSING'),
+                            ('WO2', 'BUB1', 'COMPLETED')]
         _psycopg2_stub.connect = lambda **kwargs: conn
         try:
             assert store.sync_cache() is True
         finally:
             _psycopg2_stub.connect = _offline
 
-        rows = {r['id']: r for r in store_mod._read_csv('work_order.csv', store_mod.WORK_ORDER_HEADER)}
-        assert rows['WO1']['remaining'] == '4' and rows['WO1']['synced'] == 'FALSE'
-        assert rows['WO2']['remaining'] == '8' and rows['WO2']['synced'] == 'TRUE'
+        rows = {r['id']: r for r in store_mod._read_csv('work_order.csv',
+                                                        store_mod.WORK_ORDER_HEADER)}
+        assert rows == {
+            'WO1': {'id': 'WO1', 'product_id': 'BUB1', 'status': 'PROCESSING'},
+            'WO2': {'id': 'WO2', 'product_id': 'BUB1', 'status': 'COMPLETED'},
+        }
 
 
 def test_online_save_and_flush():
@@ -237,11 +238,10 @@ def test_online_save_and_flush():
             _psycopg2_stub.connect = _offline
 
         sqls = [sql for sql, _ in conn.executed]
-        assert any(s.startswith('INSERT INTO battery_unit') for s in sqls)
+        assert any(s.startswith('INSERT INTO product_unit') for s in sqls)
         assert any(s.startswith('INSERT INTO bs_result') for s in sqls)
-        assert any(s.startswith('UPDATE work_order') for s in sqls)
         assert 'COMMIT' in sqls
-        assert not os.path.exists(os.path.join(tmp, 'battery_unit.csv'))
+        assert not os.path.exists(os.path.join(tmp, 'product_unit.csv'))
 
         # The per-cell series reaches the database as a list, the mean as a plain number.
         insert = next(p for s, p in conn.executed if s.startswith('INSERT INTO bs_result'))
@@ -252,10 +252,6 @@ def test_online_save_and_flush():
         store.save_test('E1', 'WO1', 'SN2', '2026-01-01 00:10:00',
                         [3.30, 3.28], 1.2, 1.0, 1.1, 0.2,
                         [0.015, 0.014], 5.1, 4.9, 5.0, 0.2)
-        store_mod._write_csv_atomic('work_order.csv', store_mod.WORK_ORDER_HEADER, [{
-            'id': 'WO1', 'product_id': 'BUB1', 'total': 10, 'remaining': 4,
-            'status': 'PROCESSING', 'synced': 'FALSE',
-        }])
 
         flush_conn = _FakeConn()
         _psycopg2_stub.connect = lambda **kwargs: flush_conn
@@ -264,9 +260,10 @@ def test_online_save_and_flush():
         finally:
             _psycopg2_stub.connect = _offline
 
-        assert store_mod._read_csv('battery_unit.csv', store_mod.BATTERY_UNIT_HEADER) == []
+        assert store_mod._read_csv('product_unit.csv', store_mod.PRODUCT_UNIT_HEADER) == []
         assert store_mod._read_csv('bs_result.csv', store_mod.BS_RESULT_HEADER) == []
-        assert store_mod._read_csv('work_order.csv', store_mod.WORK_ORDER_HEADER)[0]['synced'] == 'TRUE'
+        # The work order cache is never written back any more.
+        assert not any(s.startswith('UPDATE work_order') for s, _ in flush_conn.executed)
 
         # The series written to the queue is unpacked back into a list for the upload.
         flushed = next(p for s, p in flush_conn.executed if s.startswith('INSERT INTO bs_result'))
@@ -284,9 +281,9 @@ def test_online_save_and_flush():
         finally:
             _psycopg2_stub.connect = _offline
 
-        assert store_mod._read_csv('battery_unit.csv', store_mod.BATTERY_UNIT_HEADER) == []
+        assert store_mod._read_csv('product_unit.csv', store_mod.PRODUCT_UNIT_HEADER) == []
         kept = store_mod._read_csv('bs_result.csv', store_mod.BS_RESULT_HEADER)
-        assert len(kept) == 1 and kept[0]['unit_id'] == 'SN3'
+        assert len(kept) == 1 and kept[0]['battery_id'] == 'SN3'
 
 
 def _queue_one_result(store):
@@ -365,8 +362,27 @@ def test_the_upload_queue_is_idempotent_for_bs_result():
             _psycopg2_stub.connect = _offline
 
         sql = next(s for s, _ in conn.executed if s.startswith('INSERT INTO bs_result'))
-        assert sql.endswith('ON CONFLICT (unit_id) DO NOTHING')
+        assert sql.endswith('ON CONFLICT (battery_id) DO NOTHING')
         assert store_mod._read_csv('bs_result.csv', store_mod.BS_RESULT_HEADER) == []
+
+
+def test_the_upload_queue_is_idempotent_for_product_unit():
+    """A unit the server already holds must drain, not fail on the unique key."""
+    with _TempCsvDir():
+        store = store_mod.OfflineStore({'host': 'x'}, offline_backoff=0)
+        _queue_one_result(store)
+
+        conn = _FakeConn()
+        conn.product_units = {'SN1'}
+        _psycopg2_stub.connect = lambda **kwargs: conn
+        try:
+            assert store.flush_queue() is True
+        finally:
+            _psycopg2_stub.connect = _offline
+
+        sql = next(s for s, _ in conn.executed if s.startswith('INSERT INTO product_unit'))
+        assert sql.endswith('ON CONFLICT (battery_id) DO NOTHING')
+        assert store_mod._read_csv('product_unit.csv', store_mod.PRODUCT_UNIT_HEADER) == []
 
 
 def test_a_permanently_stuck_row_is_reported_only_once():
@@ -412,12 +428,13 @@ def test_a_transient_upload_failure_is_not_reported():
 if __name__ == '__main__':
     test_missing_files()
     test_offline_cache_and_queue()
-    test_sync_work_orders_keeps_pending_remaining()
+    test_sync_cache_mirrors_work_orders()
     test_online_save_and_flush()
     test_a_permanent_save_failure_reaches_the_caller()
     test_a_transient_save_failure_still_looks_like_offline()
     test_re_saving_a_result_the_server_already_has_changes_nothing()
     test_the_upload_queue_is_idempotent_for_bs_result()
+    test_the_upload_queue_is_idempotent_for_product_unit()
     test_a_permanently_stuck_row_is_reported_only_once()
     test_a_transient_upload_failure_is_not_reported()
     print('ALL TESTS PASSED')

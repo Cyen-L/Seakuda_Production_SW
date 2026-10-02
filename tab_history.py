@@ -83,7 +83,7 @@ class HistoryTab(QWidget):
         # Query the battery test results, joining the tables needed to recover part and work order identifiers
         query = """
             SELECT r.produced_time AS produced_time,
-                   r.unit_id AS serial_number,
+                   r.battery_id AS serial_number,
                    r.employee_id AS employee_id,
                    wo.id AS work_order_id,
                    wo.product_id AS part_id,
@@ -94,8 +94,8 @@ class HistoryTab(QWidget):
                    r.voltage_range AS voltage_range,
                    r.resistance_range AS resistance_range
             FROM bs_result r
-            JOIN battery_unit bu ON bu.id = r.unit_id
-            JOIN work_order wo ON wo.id = bu.wo_id
+            JOIN product_unit pu ON pu.battery_id = r.battery_id
+            JOIN work_order wo ON wo.id = pu.wo_id
             LEFT JOIN product p ON p.id = wo.product_id
             ORDER BY r.produced_time DESC
         """
