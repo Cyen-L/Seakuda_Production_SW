@@ -24,7 +24,7 @@ PROJECT STRUCTURE (DETAILED)
 ├── config.ini              # Runtime settings (auto-generated with defaults; edit as needed)
 ├── config.py               # Loads config.ini, resolves the model path
 ├── database.py             # PostgreSQL access (ping, employees, unit checks, pc_result insert)
-├── detection.py            # Pack/row splitting, polarity check, per-pack crop, JPEG encoding
+├── detection.py            # Pack/row splitting, polarity check, image annotation, per-pack crop, JPEG encoding
 ├── hold_timer.py           # Counts how long the detection has stayed continuously OK
 ├── logger.py               # ActivityLogger: writes entries to data/activity_log.csv
 ├── main.py                 # Entry point: starts the GUI
@@ -109,9 +109,16 @@ UI Elements:
                               adds a reason line under the FAIL word. Cells whose
                               polarity is wrong are marked with a red box on the
                               image instead, so FAIL alone is enough there.
+                              Every detected cell also carries its polarity symbol
+                              on the image, whatever the run state: a red "+" for a
+                              cell the model reads as positive and a black "-" for
+                              a negative one. The symbol scales with the cell's box,
+                              and a cell that fails the expected pattern keeps its
+                              symbol and gains the red box.
 6. START                    - begins a run, at the top of the right-hand column.
                               While a run is counting, a double-click on START
-                              forces the pass without waiting for the hold time.
+                              forces the pass without waiting for the hold time,
+                              whatever the detection reported.
 7. STOP                     - cancels the current run. Nothing is recorded.
 
 Complete Workflow (Step-by-Step):
@@ -148,6 +155,8 @@ Step 5 - Wait for the result
      recorded automatically: the border turns green, both fields are cleared and
      the cursor returns to the first field.
    - Double-click START to force the pass when the frame cannot be read as OK.
+     The forced pass ignores the detection result, including a pack count that
+     does not match the serial numbers (see "Pack count rule" below).
    - Click STOP to cancel a run.
 
 Validations performed when a run starts (every entered serial number):
@@ -155,7 +164,7 @@ Validations performed when a run starts (every entered serial number):
       serial numbers must be different.
    b) An employee is selected.
    c) Detection is available (model loaded and camera opened).
-   d) The serial number exists in the "battery_unit" table.
+   d) The serial number exists in the "product_unit" table (battery_id column).
    e) The unit's work order belongs to product "BAT28" (EXPECTED_PRODUCT_ID in config.py).
    f) The unit already has a BS result (a row in "bs_result").
    g) The unit has no "pc_result" row yet (it has not been checked before).
@@ -168,21 +177,28 @@ Validations performed when a run starts (every entered serial number):
    back, and while a pass is being saved the preview already shows OK.
 
 Pack count rule:
-   The camera must see exactly one pack per entered serial number - two packs for
+   A normal pass needs exactly one pack per entered serial number - two packs for
    two serial numbers, and therefore exactly 28 cells for a single serial number.
-   If the number of packs in the frame does not match, the border stays red, the
-   hold never completes, and a forced pass is refused with a warning. Nothing is
-   recorded in that case. The preview then shows FAIL with the reason under it
-   (for example "Expected 1 pack, detected 2 (56 cells)"), and because the hold
-   can never complete, nothing is stored.
+   If the number of packs in the frame does not match, the border stays red and
+   the hold never completes: the preview shows FAIL with the reason under it (for
+   example "Expected 1 pack, detected 2 (56 cells)"), and no automatic pass is
+   recorded.
+
+   A forced pass is accepted in that case too. The packs cannot be matched to the
+   serial numbers, so every serial number is recorded with the whole camera frame
+   instead of its own crop - or with no image at all when no frame has been
+   analysed. The Log tab keeps a "Pass forced / Pack count mismatch" entry and the
+   row is still written with force_pass = TRUE.
 
 What is recorded:
    One "pc_result" row per entered serial number, all with the same check time:
        - employee_id   the selected employee
-       - unit_id       the serial number
+       - battery_id    the serial number
        - check_time    the time the pass was recorded
        - force_pass    TRUE when the pass was forced with a double-click
-       - image_bytes   JPEG image of that serial number's pack (see below)
+       - image_bytes   JPEG image of that serial number's pack (see below), or
+                       the whole frame for a forced pass whose pack count did not
+                       match, or NULL when no image was available
 
 IMAGE CROPPING
 --------------
@@ -197,6 +213,10 @@ serial number shows its own pack and not the whole camera view:
 
 Increase CROP_MARGIN_PX if the stored images cut into the cells at the border of
 a pack.
+
+A forced pass whose pack count does not match has no crop to store: it keeps the
+whole camera frame instead, so the image shows both packs and is not tied to one
+serial number.
 
 OFFLINE MODE
 ------------

@@ -43,64 +43,64 @@ def fetch_all_employees():
     conn.close()
     return rows
 
-def check_unit_exists(unit_id):
+def check_unit_exists(battery_id):
     """
-    检查 battery_unit 表中是否存在指定的 id。
+    Check the product_unit table for this battery id.
     """
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute('SELECT 1 FROM battery_unit WHERE id = %s', (unit_id,))
+    cur.execute('SELECT 1 FROM product_unit WHERE battery_id = %s', (battery_id,))
     exists = cur.fetchone() is not None
     cur.close()
     conn.close()
     return exists
 
-def fetch_unit_product_id(unit_id):
+def fetch_unit_product_id(battery_id):
     """
-    product_id of the work order this unit belongs to, or None when the unit
-    (or its work order) is unknown.
+    product_id of the work order this battery belongs to, or None when the
+    battery (or its work order) is unknown.
     """
     conn = get_connection()
     cur = conn.cursor()
     cur.execute(
-        'SELECT wo.product_id FROM battery_unit bu '
-        'LEFT JOIN work_order wo ON wo.id = bu.wo_id '
-        'WHERE bu.id = %s',
-        (unit_id,)
+        'SELECT wo.product_id FROM product_unit pu '
+        'LEFT JOIN work_order wo ON wo.id = pu.wo_id '
+        'WHERE pu.battery_id = %s',
+        (battery_id,)
     )
     row = cur.fetchone()
     cur.close()
     conn.close()
     return None if row is None else row[0]
 
-def check_unit_has_bs_result(unit_id):
+def check_unit_has_bs_result(battery_id):
     """
-    Check that the unit already went through the BS station.
+    Check that the battery already went through the BS station.
     """
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute('SELECT 1 FROM bs_result WHERE unit_id = %s', (unit_id,))
+    cur.execute('SELECT 1 FROM bs_result WHERE battery_id = %s', (battery_id,))
     found = cur.fetchone() is not None
     cur.close()
     conn.close()
     return found
 
-def check_unit_passed(unit_id):
+def check_unit_passed(battery_id):
     """
-    Check if the unit already has a pc_result record.
+    Check if the battery already has a pc_result record.
     """
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute('SELECT 1 FROM pc_result WHERE unit_id = %s', (unit_id,))
+    cur.execute('SELECT 1 FROM pc_result WHERE battery_id = %s', (battery_id,))
     passed = cur.fetchone() is not None
     cur.close()
     conn.close()
     return passed
 
-def save_result(employee_id, unit_id, check_time, force_pass, image_bytes):
+def save_result(employee_id, battery_id, check_time, force_pass, image_bytes):
     """
     Insert a record into the pc_result table.
-    Fields: employee_id, unit_id, check_time, force_pass (boolean), image_bytes (bytea).
+    Fields: employee_id, battery_id, check_time, force_pass (boolean), image_bytes (bytea).
     force_pass: True when the operator forced the pass.
     image_bytes: JPEG bytes of the captured frame, or None.
     Returns the id of the inserted row.
@@ -109,9 +109,9 @@ def save_result(employee_id, unit_id, check_time, force_pass, image_bytes):
     conn = get_connection()
     cur = conn.cursor()
     cur.execute(
-        'INSERT INTO pc_result (employee_id, unit_id, check_time, force_pass, image_bytes) '
+        'INSERT INTO pc_result (employee_id, battery_id, check_time, force_pass, image_bytes) '
         'VALUES (%s, %s, %s, %s, %s) RETURNING id',
-        (employee_id, unit_id, check_time, force_pass, image)
+        (employee_id, battery_id, check_time, force_pass, image)
     )
     new_id = cur.fetchone()[0]
     conn.commit()

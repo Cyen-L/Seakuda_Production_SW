@@ -43,6 +43,19 @@ class CameraWorker(QThread):
         frame, packs = latest
         return [encode_jpeg(crop_pack(frame, pack['bbox'])) for pack in packs]
 
+    def snapshot_frame(self):
+        """
+        JPEG bytes of the most recent analysed frame, uncropped, or None when no
+        frame has been analysed yet or it cannot be encoded. A forced pass whose
+        packs cannot be matched to the entered serial numbers stores this
+        instead of a per-pack crop.
+        """
+        latest = self._latest_detection
+        if latest is None:
+            return None
+        frame, _ = latest
+        return encode_jpeg(frame)
+
     def run(self):
         capture = cv2.VideoCapture(self._camera_index, cv2.CAP_DSHOW)
         if not capture.isOpened():

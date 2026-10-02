@@ -5,6 +5,7 @@ Cell polarity detection from YOLO detections.
 Each pack holds 28 cells laid out in three rows (10 + 11 + 7). The pack is
 split into its rows with a PCA projection, the orientation is derived from the
 row sizes, and every cell is compared against the expected polarity pattern.
+Every detected cell is also annotated on the preview with its polarity symbol.
 """
 import cv2
 import numpy as np
@@ -14,6 +15,15 @@ PACK_SIZE = 28  # 10 + 11 + 7 cells
 CROP_MARGIN_PX = 5  # border kept around a pack when its image is cropped
 
 SYMBOL_TO_CLASS = {'+': 'Positive', '-': 'Negative'}
+
+# Polarity symbol drawn on every detected cell, and its colour in BGR as OpenCV
+# expects it: a red "+" for a positive cell, a black "-" for a negative one.
+CLASS_TO_SYMBOL = {name: symbol for symbol, name in SYMBOL_TO_CLASS.items()}
+SYMBOL_COLOUR = {'Positive': (0, 0, 255), 'Negative': (0, 0, 0)}
+SYMBOL_FONT = cv2.FONT_HERSHEY_SIMPLEX
+SYMBOL_MIN_SCALE = 0.5
+SYMBOL_MAX_SCALE = 2.0
+SYMBOL_SCALE_DIVISOR = 50.0  # cell box side in pixels that draws at scale 1.0
 
 EXPECTED_FORWARD = [
     [SYMBOL_TO_CLASS[s] for s in "-+-+-+-+-+"],   # 10 颗
@@ -175,13 +185,38 @@ def evaluate_detections(detections):
     return status, errors, bad_cells, pack_results
 
 
-def annotate_frame(frame, bad_cells):
-    """Draw the failing cells on a copy of the frame. The status text is shown
-    by the GUI instead, because cv2 cannot render arbitrary status strings."""
+def annotate_frame(frame, detections, bad_cells):
+    """
+    Draw the detection on a copy of the frame.
+
+    Every detected cell gets its polarity symbol, so the preview always shows
+    what the model sees - during a run and while idle. A cell whose polarity
+    does not match the expected pattern keeps its symbol and gains a red box.
+    The status text is shown by the GUI instead, because cv2 cannot render
+    arbitrary status strings.
+    """
     annotated = frame.copy()
+    for cell in detections:
+        draw_polarity_symbol(annotated, cell)
     for (cx, cy) in bad_cells:
         cv2.rectangle(annotated, (cx - 20, cy - 20), (cx + 20, cy + 20), (0, 0, 255), 3)
     return annotated
+
+
+def draw_polarity_symbol(frame, cell):
+    """Draw one cell's polarity symbol in the middle of its box, scaled to the
+    box so the symbol stays readable whatever the camera resolution is."""
+    symbol = CLASS_TO_SYMBOL.get(cell['cls_name'])
+    colour = SYMBOL_COLOUR.get(cell['cls_name'])
+    if symbol is None:
+        return
+
+    side = min(cell['x2'] - cell['x1'], cell['y2'] - cell['y1'])
+    scale = min(SYMBOL_MAX_SCALE, max(SYMBOL_MIN_SCALE, side / SYMBOL_SCALE_DIVISOR))
+    thickness = max(1, int(round(scale * 2)))
+    (text_width, text_height), _ = cv2.getTextSize(symbol, SYMBOL_FONT, scale, thickness)
+    origin = (int(cell['x'] - text_width / 2), int(cell['y'] + text_height / 2))
+    cv2.putText(frame, symbol, origin, SYMBOL_FONT, scale, colour, thickness, cv2.LINE_AA)
 
 
 def pack_bbox(pack):
@@ -225,7 +260,9 @@ class PolarityDetector:
         Returns (annotated_frame, status, is_ok, packs, cell_count, bad_count),
         where `packs` is the per-pack detail ordered top to bottom, `cell_count`
         is the number of cells the model found in the frame and `bad_count` is
-        how many of them are marked as wrong on the annotated frame.
+        how many of them are marked as wrong on the annotated frame. The
+        annotated frame carries the polarity symbol of every detected cell,
+        whether a run is in progress or not.
         """
         results = self._model.predict(frame, conf=0.25, imgsz=640, verbose=False)
         boxes = results[0].boxes
@@ -248,5 +285,5 @@ class PolarityDetector:
             })
 
         status, errors, bad_cells, packs = evaluate_detections(detections)
-        annotated = annotate_frame(frame, bad_cells)
+        annotated = annotate_frame(frame, detections, bad_cells)
         return annotated, status, status == "OK", packs, len(detections), len(bad_cells)

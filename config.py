@@ -22,7 +22,7 @@ DETECTION_DEFAULTS = {
 }
 
 # Only units whose work order belongs to this product may run the polarity check.
-EXPECTED_PRODUCT_ID = "BAT28"
+EXPECTED_PRODUCT_ID = "BAT360-8"
 
 def _read_config():
     """Read config.ini, creating it with the defaults when it does not exist."""

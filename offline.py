@@ -16,7 +16,7 @@ PC_RESULT_CSV = DATA_DIR / "pc_result.csv"
 EMPLOYEE_CSV = DATA_DIR / "employee.csv"
 OFFLINE_IMAGE_DIR = DATA_DIR / "offline_images"
 
-PC_RESULT_HEADERS = ("employee_id", "unit_id", "check_time", "force_pass", "image_file")
+PC_RESULT_HEADERS = ("employee_id", "battery_id", "check_time", "force_pass", "image_file")
 EMPLOYEE_HEADERS = ("id", "name", "bs_access", "pc_access", "wd_access")
 
 # Always-available local fallback employee. employee.csv mirrors this row on refresh.
@@ -37,7 +37,7 @@ def _to_bool(value):
 
 # -------------------- pc_result queue --------------------
 
-def append_pc_result(employee_id, unit_id, check_time, force_pass, image_bytes=None):
+def append_pc_result(employee_id, battery_id, check_time, force_pass, image_bytes=None):
     """
     Append one offline pc_result row. The image is written to its own file in
     offline_images/ and only the file name is kept in the CSV.
@@ -55,7 +55,7 @@ def append_pc_result(employee_id, unit_id, check_time, force_pass, image_bytes=N
             writer = csv.writer(f)
             if new_file:
                 writer.writerow(PC_RESULT_HEADERS)
-            writer.writerow((employee_id, unit_id, check_time, bool(force_pass), image_file))
+            writer.writerow((employee_id, battery_id, check_time, bool(force_pass), image_file))
 
 
 def load_pc_results():
@@ -83,9 +83,9 @@ def save_pc_results(rows):
             writer.writerows(rows)
 
 
-def has_passed(unit_id):
-    """Check the pending offline rows for a record of this unit."""
-    return any(row.get("unit_id") == unit_id for row in load_pc_results())
+def has_passed(battery_id):
+    """Check the pending offline rows for a record of this battery."""
+    return any(row.get("battery_id") == battery_id for row in load_pc_results())
 
 
 def sync_pc_results():
@@ -110,7 +110,7 @@ def sync_pc_results():
                 except OSError:
                     image_bytes = None
             try:
-                save_result(row.get("employee_id"), row.get("unit_id"),
+                save_result(row.get("employee_id"), row.get("battery_id"),
                             row.get("check_time"),
                             _to_bool(row.get("force_pass")), image_bytes)
             except Exception as e:

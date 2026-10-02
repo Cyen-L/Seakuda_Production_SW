@@ -161,7 +161,8 @@ class RunTab(QWidget):
     The model named in config.ini is loaded and applied to every camera frame
     as soon as the app starts. The operator scans the two serial numbers and
     starts a run; once the detection stays OK for `hold_seconds`, the run is
-    recorded as PASS. A double click on START during a run forces the pass.
+    recorded as PASS. A double click on START during a run forces the pass
+    whatever the detection reported.
     """
 
     # Define log signal, received by the main window
@@ -210,12 +211,12 @@ class RunTab(QWidget):
         self.serial1_edit.setToolTip("Serial number of the top pack.\n"
                                      "Leave blank to check only the bottom pack.")
         self.serial1_edit.returnPressed.connect(self.on_serial1_enter)
-        form_layout.addRow("Serial Number 1 (top):", self.serial1_edit)
+        form_layout.addRow("Serial Number (Top):", self.serial1_edit)
         self.serial2_edit = QLineEdit()
         self.serial2_edit.setToolTip("Serial number of the bottom pack.\n"
                                      "Leave blank to check only the top pack.")
         self.serial2_edit.returnPressed.connect(self.on_start)
-        form_layout.addRow("Serial Number 2 (bottom):", self.serial2_edit)
+        form_layout.addRow("Serial Number (Bottom):", self.serial2_edit)
 
         # Employee (using a refreshable combo box)
         self.employee_combo = RefreshableComboBox(refresh_func=self.load_employees)
@@ -260,7 +261,8 @@ class RunTab(QWidget):
         # Right: START above STOP as two short buttons. The run state is shown on
         # the preview itself, so the column holds nothing else.
         self.start_btn = StartButton("START")
-        self.start_btn.setToolTip("Double-click during a run to force the pass")
+        self.start_btn.setToolTip("Double-click during a run to force the pass,\n"
+                                  "whatever the detection reported")
         self.start_btn.clicked.connect(self.on_start)
         self.start_btn.double_clicked.connect(self.on_force_pass)
         self.stop_btn = QPushButton("STOP")
@@ -540,14 +542,14 @@ class RunTab(QWidget):
 
     def _reject_start(self, problem):
         """Tell the operator why a serial number cannot run."""
-        reason, unit_id = problem
+        reason, battery_id = problem
         event, message = START_PROBLEMS[reason]
-        text = message.format(unit=unit_id)
+        text = message.format(unit=battery_id)
         if reason == "already_passed":
             QMessageBox.information(self, "Info", text)
         else:
             QMessageBox.warning(self, "Warning", text)
-        self.log_signal.emit("Start rejected", event, unit_id)
+        self.log_signal.emit("Start rejected", event, battery_id)
 
     def _begin_run(self, serials):
         self.run_serials = tuple(serials)
@@ -583,9 +585,11 @@ class RunTab(QWidget):
         Accept the run for every entered serial number and save it in the
         background, then reset for the next one.
 
-        Returns False, leaving the run untouched, when the frame does not hold
-        exactly one pack per serial number: a serial number is never recorded
-        without its own image.
+        A forced pass ignores what the detection reported: when the frame does
+        not hold one pack per serial number, the whole frame is stored for every
+        serial number instead of a per-pack crop. Without `force` such a frame
+        returns False and leaves the run untouched, because a serial number is
+        never recorded without its own image.
         """
         serials = self.run_serials
 
@@ -598,7 +602,25 @@ class RunTab(QWidget):
             except Exception as e:
                 self.log_signal.emit("Error", "Snapshot failed", str(e))
 
-        if len(crops) != len(serials):
+        if len(crops) == len(serials):
+            images = crops
+        elif force:
+            # The fallback image is the whole frame, so it carries no per-pack
+            # detail; it is the same for every serial number, and None when no
+            # frame has been analysed. `images` must stay as long as `serials`:
+            # a shorter list would leave the last serial numbers unrecorded.
+            self.log_signal.emit(
+                "Pass forced", "Pack count mismatch",
+                f"The camera sees {len(crops)} pack(s) but {len(serials)} "
+                f"serial number(s) were scanned; storing the full frame instead.")
+            frame = None
+            if self.camera_worker is not None:
+                try:
+                    frame = self.camera_worker.snapshot_frame()
+                except Exception as e:
+                    self.log_signal.emit("Error", "Snapshot failed", str(e))
+            images = [frame] * len(serials)
+        else:
             message = (f"The camera sees {len(crops)} pack(s) but {len(serials)} "
                        f"serial number(s) were scanned. Nothing was recorded.")
             self.log_signal.emit("Pass rejected", "Pack count mismatch", message)
@@ -613,20 +635,20 @@ class RunTab(QWidget):
         self.hold_timer.reset()
         self._set_busy(True)
         tasks.run_in_background(
-            lambda: self._save_pass(employee_id, serials, check_time, force, crops),
+            lambda: self._save_pass(employee_id, serials, check_time, force, images),
             self._pass_saved,
             self._pass_failed,
             self)
         return True
 
-    def _save_pass(self, employee_id, serials, check_time, force, crops):
+    def _save_pass(self, employee_id, serials, check_time, force, images):
         """
         Runs on a background thread: one pc_result row per serial number.
 
         Returns the details the Log entry needs, so the slot does not have to
         read anything back from a widget.
         """
-        for serial, image_bytes in zip(serials, crops):
+        for serial, image_bytes in zip(serials, images):
             self.store.save_result(employee_id, serial, check_time, force, image_bytes)
         return serials, employee_id, check_time, force
 

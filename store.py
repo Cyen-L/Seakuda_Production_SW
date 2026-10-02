@@ -110,83 +110,83 @@ class DataStore(QObject):
                 return [(row[0], row[1]) for row in rows if offline.is_true(row[3])]
         return offline.active_employees()
 
-    def unit_exists(self, unit_id):
+    def unit_exists(self, battery_id):
         """Offline mode cannot verify the serial number, so it is accepted."""
         if not self._online:
             return True
         try:
-            return database.check_unit_exists(unit_id)
+            return database.check_unit_exists(battery_id)
         except Exception as e:
             if not database.is_connection_error(e):
                 raise
             self._set_mode(False)
             return True
 
-    def unit_product_ok(self, unit_id):
+    def unit_product_ok(self, battery_id):
         """True when the unit's work order belongs to the expected product.
         Offline mode cannot verify it, so it is accepted."""
         if not self._online:
             return True
         try:
-            return database.fetch_unit_product_id(unit_id) == config.EXPECTED_PRODUCT_ID
+            return database.fetch_unit_product_id(battery_id) == config.EXPECTED_PRODUCT_ID
         except Exception as e:
             if not database.is_connection_error(e):
                 raise
             self._set_mode(False)
             return True
 
-    def unit_has_bs_result(self, unit_id):
+    def unit_has_bs_result(self, battery_id):
         """Offline mode cannot verify the BS result, so it is accepted."""
         if not self._online:
             return True
         try:
-            return database.check_unit_has_bs_result(unit_id)
+            return database.check_unit_has_bs_result(battery_id)
         except Exception as e:
             if not database.is_connection_error(e):
                 raise
             self._set_mode(False)
             return True
 
-    def unit_passed(self, unit_id):
+    def unit_passed(self, battery_id):
         if not self._online:
-            return offline.has_passed(unit_id)
+            return offline.has_passed(battery_id)
         try:
-            return database.check_unit_passed(unit_id)
+            return database.check_unit_passed(battery_id)
         except Exception as e:
             if not database.is_connection_error(e):
                 raise
             self._set_mode(False)
-            return offline.has_passed(unit_id)
+            return offline.has_passed(battery_id)
 
-    def check_units(self, unit_ids):
+    def check_units(self, battery_ids):
         """
         Check every serial number before a run starts.
 
-        Returns None when all of them may run, or (reason, unit_id) for the
+        Returns None when all of them may run, or (reason, battery_id) for the
         first one that may not. `reason` is one of "not_found",
         "wrong_product", "no_bs_result" or "already_passed"; the caller turns it
         into the wording shown to the operator.
         """
-        for unit_id in unit_ids:
-            if not self.unit_exists(unit_id):
-                return "not_found", unit_id
-            if not self.unit_product_ok(unit_id):
-                return "wrong_product", unit_id
-            if not self.unit_has_bs_result(unit_id):
-                return "no_bs_result", unit_id
-            if self.unit_passed(unit_id):
-                return "already_passed", unit_id
+        for battery_id in battery_ids:
+            if not self.unit_exists(battery_id):
+                return "not_found", battery_id
+            if not self.unit_product_ok(battery_id):
+                return "wrong_product", battery_id
+            if not self.unit_has_bs_result(battery_id):
+                return "no_bs_result", battery_id
+            if self.unit_passed(battery_id):
+                return "already_passed", battery_id
         return None
 
-    def save_result(self, employee_id, unit_id, check_time, force_pass, image_bytes):
+    def save_result(self, employee_id, battery_id, check_time, force_pass, image_bytes):
         """Write one pc_result row, queuing it locally when the database is down."""
         if self._online:
             try:
-                database.save_result(employee_id, unit_id, check_time, force_pass, image_bytes)
+                database.save_result(employee_id, battery_id, check_time, force_pass, image_bytes)
             except Exception as e:
                 if not database.is_connection_error(e):
                     raise
                 self._set_mode(False)
             else:
                 return
-        offline.append_pc_result(employee_id, unit_id, check_time, force_pass, image_bytes)
+        offline.append_pc_result(employee_id, battery_id, check_time, force_pass, image_bytes)
