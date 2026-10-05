@@ -140,7 +140,7 @@ This is the main tab for performing actual battery pack tests. The process is ce
 
 **UI Elements (Top – Test Information):**
 - Serial Number: Enter the unique serial number for the battery unit being tested.
-- Employee ID: Dropdown of employees with BS_Access=True (fetched from the database).
+- Employee ID: Dropdown of employees with BS_Access=True and Active=True (fetched from the database).
 - Work Order ID: Dropdown of work orders that still accept units (status PENDING or PROCESSING, fetched from the database).
 - Part ID: Read‑only display of the product linked to the selected work order.
 - Current Time: Displays the system time (updates every second).
@@ -239,7 +239,7 @@ ADDITIONAL NOTES FOR OPERATORS
 - Offline queue uploads that fail for a permanent reason are logged once each in the Log tab as
   `Upload rejected`, rather than on every retry.
 - Before starting a production run, ensure that the work order exists in the database with status
-  PENDING or PROCESSING, and that the employee has `BS_Access=True`.
+  PENDING or PROCESSING, and that the employee has `BS_Access=True` and `Active=True`.
 - The application does not automatically reload work order or product lists during an active test. Changes to the database after the test starts will not affect the current test.
 - If a cell fails (goes out of range repeatedly, or the spread of the cell averages is over its threshold), the operator may need to adjust the battery placement or connections. The test will not progress until the cell passes.
 - The "NO SIGNAL" condition (1e20 values) is treated as "no battery" and will cause the system to wait for a valid reading.

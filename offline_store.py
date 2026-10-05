@@ -25,8 +25,9 @@ PRODUCT_UNIT_CSV = 'product_unit.csv'
 BS_RESULT_CSV = 'bs_result.csv'
 
 # The full employee row is cached so the CSV mirrors the table; the BS station only
-# ever acts on bs_access.
-EMPLOYEE_HEADER = ['id', 'name', 'bs_access', 'pc_access', 'wd_access', 'bc_access']
+# ever acts on bs_access and active.
+EMPLOYEE_HEADER = ['id', 'name', 'bs_access', 'pc_access', 'wd_access', 'bc_access',
+                   'fc_access', 'active']
 PRODUCT_HEADER = [
     'id', 'cell_count', 'voltage_upper_limit', 'voltage_lower_limit',
     'resistance_upper_limit', 'resistance_lower_limit', 'holding_duration',
@@ -296,20 +297,23 @@ class OfflineStore:
 
     # -------------------------------- reads --------------------------------
     def load_employees(self):
-        """Return [(id, name)] for BS-enabled employees."""
+        """Return [(id, name)] for the BS-enabled employees who are still active."""
         conn = self.connect()
         if conn is not None:
             try:
                 cur = conn.cursor()
-                cur.execute('SELECT id, name FROM employee WHERE bs_access = TRUE ORDER BY name')
+                cur.execute('SELECT id, name FROM employee '
+                            'WHERE bs_access = TRUE AND active = TRUE ORDER BY name')
                 rows = cur.fetchall()
                 cur.close()
                 return rows
             finally:
                 conn.close()
+        # A cache written before the active column existed has no value for it, and must
+        # not hide everyone: an unreadable flag counts as active.
         return [(row.get('id'), row.get('name'))
                 for row in _read_csv(EMPLOYEE_CSV, EMPLOYEE_HEADER)
-                if _to_bool(row.get('bs_access'))]
+                if _to_bool(row.get('bs_access')) and _to_bool(row.get('active'), default=True)]
 
     def load_work_orders(self):
         """Return the ids of the work orders that still accept new units."""

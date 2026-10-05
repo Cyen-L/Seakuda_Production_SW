@@ -166,9 +166,11 @@ def test_offline_cache_and_queue():
         # Seed a cache and verify the offline reads.
         store_mod._write_csv_atomic('employee.csv', store_mod.EMPLOYEE_HEADER, [
             {'id': 'E1', 'name': 'Alice', 'bs_access': True, 'pc_access': False,
-             'wd_access': False, 'bc_access': False},
+             'wd_access': False, 'bc_access': False, 'fc_access': False, 'active': True},
             {'id': 'E2', 'name': 'Bob', 'bs_access': False, 'pc_access': True,
-             'wd_access': False, 'bc_access': False},
+             'wd_access': False, 'bc_access': False, 'fc_access': False, 'active': True},
+            {'id': 'E3', 'name': 'Carol', 'bs_access': True, 'pc_access': False,
+             'wd_access': False, 'bc_access': False, 'fc_access': False, 'active': False},
         ])
         store_mod._write_csv_atomic('product.csv', store_mod.PRODUCT_HEADER, [{
             'id': 'BUB1', 'cell_count': 4,
@@ -183,7 +185,7 @@ def test_offline_cache_and_queue():
         ])
 
         assert store.has_cache() is True
-        assert store.load_employees() == [('E1', 'Alice')]
+        assert store.load_employees() == [('E1', 'Alice')]   # E2 lacks bs_access, E3 is inactive
         assert store.load_work_orders() == ['WO1']      # COMPLETED is not offered
         assert store.get_work_order_product_id('WO1') == 'BUB1'
         params = store.load_product('BUB1')
@@ -198,6 +200,18 @@ def test_offline_cache_and_queue():
         assert [row['battery_id'] for row in queued_units] == ['SN2']
         assert [row['battery_id'] for row in
                 store_mod._read_csv('bs_result.csv', store_mod.BS_RESULT_HEADER)] == ['SN2']
+
+
+def test_employees_without_an_active_column_still_list():
+    """An employee cache written before the active column must not hide everyone."""
+    with _TempCsvDir():
+        store = store_mod.OfflineStore(None)
+        store_mod._write_csv_atomic(
+            'employee.csv', ['id', 'name', 'bs_access', 'pc_access', 'wd_access'],
+            [{'id': 'E1', 'name': 'Alice', 'bs_access': True,
+              'pc_access': False, 'wd_access': False}])
+
+        assert store.load_employees() == [('E1', 'Alice')]
 
 
 def test_sync_cache_mirrors_work_orders():
@@ -428,6 +442,7 @@ def test_a_transient_upload_failure_is_not_reported():
 if __name__ == '__main__':
     test_missing_files()
     test_offline_cache_and_queue()
+    test_employees_without_an_active_column_still_list()
     test_sync_cache_mirrors_work_orders()
     test_online_save_and_flush()
     test_a_permanent_save_failure_reaches_the_caller()
