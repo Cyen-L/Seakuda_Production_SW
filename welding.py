@@ -152,6 +152,42 @@ def check_complete(df, assignment, units):
         raise ValueError('no complete battery pack in this file - ' + ' | '.join(complaints))
 
 
+# The schema accepts exactly these two verdicts per weld (check constraint
+# ck_wd_detail_result), and insists on a position and a time for every row.
+RESULTS = ('OK', 'NG')
+REQUIRED_COLUMNS = ('Welding_Location', 'Welding_Time', 'X_Coordinate', 'Y_Coordinate',
+                    'Z_Coordinate', 'R_Coordinate', 'Result')
+
+
+def _blank(column):
+    """Where the column holds nothing a database would take."""
+    return column.isna() | (column.astype(str).str.strip() == '')
+
+
+def check_row_contents(df):
+    """Refuse a file whose rows carry something the database will not take.
+
+    The result has to be one of the two verdicts the schema allows, and the position
+    and time of a weld are not optional. Left to the database, a violation of either
+    surfaces while writing, as a constraint error that says nothing about which row was
+    wrong; checked here, the file is refused whole, before anything is stored, exactly
+    like every other check.
+    """
+    missing = [column for column in REQUIRED_COLUMNS if _blank(df[column]).any()]
+    if missing:
+        raise ValueError('a weld row is missing something the database insists on: '
+                         + ', '.join(f'{column} in {int(_blank(df[column]).sum())} row(s)'
+                                     for column in missing))
+
+    # Only case and stray spaces are forgiven; a genuinely different word is a change
+    # in what the machine reports and has to be looked at, not guessed at.
+    df['Result'] = df['Result'].astype(str).str.strip().str.upper()
+    unexpected = sorted(set(df['Result']) - set(RESULTS))
+    if unexpected:
+        raise ValueError(f'a welding result is not {" or ".join(RESULTS)}: '
+                         + ', '.join(repr(value) for value in unexpected[:5]))
+
+
 def process_frame(df, units, serials):
     """Match, check, assign and number the rows of one already-read export.
 
@@ -161,6 +197,8 @@ def process_frame(df, units, serials):
     Returns (df, {group_idx: serial}). The parameters of the run itself, such as
     EmployeeID, are attached by process_excel, not here.
     """
+    check_row_contents(df)
+
     grouped = match_groups(df, units)
     check_positions(df, grouped)
     assignment = assign_units(grouped, serials)

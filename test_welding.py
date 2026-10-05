@@ -159,6 +159,50 @@ def test_a_row_outside_every_position_is_refused():
         raise AssertionError('a file with rows outside the layout was accepted')
 
 
+def test_a_result_that_is_not_ok_or_ng_is_refused():
+    """The schema allows exactly two verdicts, so a third one means the machine changed."""
+    units = _load_layouts()['BAT360-8']['units']
+    frame = _sample_rows('BAT.xls', range(1, 29))
+    frame.loc[frame.index[0], 'Result'] = 'PASS'
+
+    try:
+        process_frame(frame, units, ['TST0001'])
+    except ValueError as e:
+        assert "not OK or NG" in str(e), str(e)
+        assert "'PASS'" in str(e), str(e)
+    else:
+        raise AssertionError('a welding result of PASS was accepted')
+
+
+def test_case_and_stray_spaces_in_a_result_are_forgiven():
+    """Tolerated on the way in, stored as one of the two verdicts the schema allows."""
+    units = _load_layouts()['BAT360-8']['units']
+    frame = _sample_rows('BAT.xls', range(1, 29))
+    frame.loc[frame.index[0], 'Result'] = ' ok '
+    frame.loc[frame.index[1], 'Result'] = 'ng'
+
+    df, _ = process_frame(frame, units, ['TST0001'])
+
+    assert sorted(set(df['Result'])) == ['NG', 'OK'], sorted(set(df['Result']))
+
+
+def test_a_row_missing_a_coordinate_is_refused():
+    """The column is NOT NULL now, and a blank must not reach the database."""
+    units = _load_layouts()['BAT360-8']['units']
+    frame = _sample_rows('BAT.xls', range(1, 29))
+    frame.loc[frame.index[0], 'Z_Coordinate'] = float('nan')
+    frame.loc[frame.index[1], 'R_Coordinate'] = None
+
+    try:
+        process_frame(frame, units, ['TST0001'])
+    except ValueError as e:
+        assert 'missing something the database insists on' in str(e), str(e)
+        assert 'Z_Coordinate in 1 row(s)' in str(e), str(e)
+        assert 'R_Coordinate in 1 row(s)' in str(e), str(e)
+    else:
+        raise AssertionError('a row without coordinates was accepted')
+
+
 def test_a_pack_that_is_missing_welding_data_is_refused():
     """Completeness is the point of the upload, so a short pack refuses the file."""
     units = _load_layouts()['BAT360-8']['units']
@@ -249,6 +293,9 @@ if __name__ == '__main__':
         test_a_single_pack_in_the_second_slot()
         test_a_single_pack_of_the_eight_pack_product()
         test_a_row_outside_every_position_is_refused()
+        test_a_result_that_is_not_ok_or_ng_is_refused()
+        test_case_and_stray_spaces_in_a_result_are_forgiven()
+        test_a_row_missing_a_coordinate_is_refused()
         test_a_pack_that_is_missing_welding_data_is_refused()
         test_a_pack_with_a_position_welded_twice_is_refused()
         test_one_complete_and_one_short_pack_is_refused()

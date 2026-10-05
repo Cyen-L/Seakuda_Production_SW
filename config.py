@@ -49,8 +49,9 @@ employee_table = employee
 employee_id_column = id
 employee_name_column = name
 ; Extra WHERE condition for the employee dropdown. This is the welding station, so
-; only employees with welding access are listed. Leave empty to list everybody.
-employee_filter = wd_access = TRUE
+; only employees with welding access are listed, and only the active ones: someone
+; who has been deactivated must not be able to start a batch either.
+employee_filter = wd_access = TRUE AND active = TRUE
 
 [App]
 ; Maximum number of lines kept in the Log tab
