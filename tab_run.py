@@ -80,10 +80,13 @@ def check_parameters(cfg, serials, employee_id, products):
                            f'({get_products_dir(cfg)})')
 
     units = product.get('units') or []
-    if len(units) != len(serials):
-        raise StartBlocked(f'product {pid} needs {len(units)} serial numbers but '
-                           f'{len(serials)} were entered. Press Enter once in '
-                           f'Serial Number 1 to refresh the fields.')
+    # Fewer serial numbers than the layout has packs is a single-pack run: the export
+    # file decides which slot of the fixture that pack sat in (welding.assign_units).
+    if not serials:
+        raise StartBlocked('no serial number was entered')
+    if len(serials) > len(units):
+        raise StartBlocked(f'product {pid} holds {len(units)} battery packs but '
+                           f'{len(serials)} serial numbers were entered')
 
     already = find_already_passed(cfg, serials)
     if already:
@@ -127,6 +130,12 @@ class RunTab(QWidget):
         """Announce the scan folder, then load the layouts and the employee list."""
         folder = resolve_path(self.cfg.get('Scan', 'folder', fallback='./scan'))
         self._log('INFO', f'scan folder: {folder}')
+        # The export carries no timezone, so its readings are taken as this station's
+        # local time. Saying the offset out loud makes a wrongly configured clock
+        # visible here rather than in a traceability report months later.
+        offset = datetime.now().astimezone().strftime('%z')
+        self._log('INFO', f'station time: local time is UTC{offset}, welding times in '
+                          f'the export are read as local time')
         self._load_products()
         self._reload_employees()
         self._refresh_status('Idle')
@@ -350,7 +359,8 @@ class RunTab(QWidget):
                 if self.ed_product.text() != pid:
                     self.ed_product.setText(pid)
                     self._log('INFO', f'serial number 1 = {serial} -> product {pid}, '
-                                      f'{len(product["units"])} serial numbers needed')
+                                      f'up to {len(product["units"])} serial numbers, '
+                                      f'one per battery pack')
                     # Keep only Serial Number 1: the values after it belonged to the
                     # product that was resolved before and must not be carried over
                     self._rebuild_serial_fields(len(product['units']), [serial])
@@ -408,16 +418,31 @@ class RunTab(QWidget):
                                 f'folder:\n\n{get_products_dir(self.cfg)}')
             return
 
-        serials = [ed.text().strip() for ed in self.serial_edits]
+        fields = [ed.text().strip() for ed in self.serial_edits]
         employee_id = self._current_employee()
 
-        # Required fields
-        missing = [f'Serial Number {i + 1}' for i, v in enumerate(serials) if not v]
-        if not employee_id:
-            missing.append('Employee')
-        if missing:
+        # A run may cover a single battery pack, so the trailing serial number fields
+        # may be left empty. Only a gap in front of a filled one is an error: it would
+        # leave the packs behind it unlabelled.
+        used = len(fields)
+        while used and not fields[used - 1]:
+            used -= 1
+        serials = fields[:used]
+        gaps = [f'Serial Number {i + 1}' for i in range(used) if not fields[i]]
+
+        if not serials:
             QMessageBox.warning(self, 'Incomplete parameters',
-                                'Please fill in the following:\n\n  ' + '\n  '.join(missing))
+                                'Please fill in at least Serial Number 1.')
+            return
+        if not employee_id:
+            QMessageBox.warning(self, 'Incomplete parameters',
+                                'Please select an employee.')
+            return
+        if gaps:
+            QMessageBox.warning(
+                self, 'Incomplete parameters',
+                'The serial numbers have to be filled in starting at Serial Number 1, '
+                'without gaps:\n\n  ' + '\n  '.join(gaps))
             return
 
         # The serial numbers must be distinct. Repeating one would make two groups of
@@ -451,17 +476,30 @@ class RunTab(QWidget):
         """The start checks passed: hand the batch to the scanner."""
         pid, units = result
         self.ed_product.setText(pid)
+        # The scanner writes the product id into the note that travels with a refused file.
+        params['product_id'] = pid
         self._log('INFO', f'run started | product={pid} | employee={params["employee_id"]} | '
                           f'serials={", ".join(params["serials"])}')
 
         self.worker = ScannerWorker(self.cfg, params, units)
         self.worker.sig_log.connect(self.log_signal)
+        self.worker.sig_alert.connect(self._on_worker_alert)
         self.worker.sig_done.connect(self._on_run_done)
         self.worker.finished.connect(self._on_worker_finished)
         self.worker.start()
 
         self.btn_stop.setEnabled(True)
         self._refresh_status('Running...')
+
+    def _on_worker_alert(self, title, message):
+        """A run ended in a way only the operator can act on, so say it in their face.
+
+        One dialog per run at most - the scanner only sends an alert for outcomes that
+        need a human, never for one it is handling itself, so this cannot turn into a
+        stream of popups.
+        """
+        self._log('WARN', f'{title}: {message}')
+        QMessageBox.warning(self, title, message)
 
     def _on_check_failed(self, exc):
         """The start checks refused the batch; nothing has been written yet."""

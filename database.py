@@ -81,18 +81,18 @@ def employee_status(cfg, employee_id):
 
 
 def fetch_product_for_serial(cfg, serial):
-    """Serial number -> product_id (battery_unit -> work_order -> product).
+    """Battery id -> product_id (product_unit -> work_order -> product).
 
-    Returns None when the serial number is not a known battery unit.
+    Returns None when the battery id is not a known product unit.
     """
     conn = psycopg2.connect(**build_pg_dsn(cfg))
     try:
         with conn.cursor() as cur:
             cur.execute(
                 'SELECT wo.product_id'
-                ' FROM battery_unit bu'
-                ' JOIN work_order wo ON wo.id = bu.wo_id'
-                ' WHERE bu.id = %s',
+                ' FROM product_unit pu'
+                ' JOIN work_order wo ON wo.id = pu.wo_id'
+                ' WHERE pu.battery_id = %s',
                 (serial,),
             )
             row = cur.fetchone()
@@ -102,9 +102,9 @@ def fetch_product_for_serial(cfg, serial):
 
 
 def fetch_products_for_serials(cfg, serials):
-    """Serial numbers -> {serial: product_id}, in one round trip.
+    """Battery ids -> {battery_id: product_id}, in one round trip.
 
-    Serials that are not a known battery unit are simply absent from the result.
+    Ids that are not a known product unit are simply absent from the result.
     """
     if not serials:
         return {}
@@ -113,10 +113,10 @@ def fetch_products_for_serials(cfg, serials):
     try:
         with conn.cursor() as cur:
             cur.execute(
-                'SELECT bu.id, wo.product_id'
-                ' FROM battery_unit bu'
-                ' JOIN work_order wo ON wo.id = bu.wo_id'
-                ' WHERE bu.id = ANY(%s)',
+                'SELECT pu.battery_id, wo.product_id'
+                ' FROM product_unit pu'
+                ' JOIN work_order wo ON wo.id = pu.wo_id'
+                ' WHERE pu.battery_id = ANY(%s)',
                 (list(serials),),
             )
             return {row[0]: row[1] for row in cur.fetchall()}
@@ -134,7 +134,7 @@ def find_missing_station_results(cfg, serials, tables):
     try:
         with conn.cursor() as cur:
             for label, table in tables.items():
-                cur.execute(f'SELECT DISTINCT unit_id FROM {table} WHERE unit_id = ANY(%s)',
+                cur.execute(f'SELECT DISTINCT battery_id FROM {table} WHERE battery_id = ANY(%s)',
                             (list(serials),))
                 found = {row[0] for row in cur.fetchall()}
                 missing.extend((label, s) for s in serials if s not in found)
@@ -144,7 +144,7 @@ def find_missing_station_results(cfg, serials, tables):
 
 
 def find_already_passed(cfg, serials):
-    """Return the serial numbers that already have wd_result.pass = TRUE.
+    """Return the battery ids that already have wd_result.pass = TRUE.
 
     Such a unit is finished and must not be welded again.
     """
@@ -154,8 +154,8 @@ def find_already_passed(cfg, serials):
     conn = psycopg2.connect(**build_pg_dsn(cfg))
     try:
         with conn.cursor() as cur:
-            cur.execute('SELECT unit_id FROM wd_result'
-                        ' WHERE pass AND unit_id = ANY(%s)',
+            cur.execute('SELECT battery_id FROM wd_result'
+                        ' WHERE pass AND battery_id = ANY(%s)',
                         (list(serials),))
             return sorted(row[0] for row in cur.fetchall())
     finally:
@@ -166,12 +166,24 @@ class UnitAlreadyPassed(Exception):
     """The unit already has pass=TRUE in wd_result, so it is never overwritten."""
 
 
-def _write_unit(conn, unit_id, part, welding_time, employee_id, expected):
+def local_moment(timestamp):
+    """A wall clock reading out of the export, as the moment it really happened.
+
+    The export carries no timezone, and the welding machine keeps the station's
+    clock, so what it reports is local time. Attaching the station's offset here is
+    what makes welding_time and produced_time real instants: without it the naive
+    value is stored as if it were UTC, and every timestamp this tool writes sits one
+    offset away from the ones the other stations write with CURRENT_TIMESTAMP.
+    """
+    return timestamp.to_pydatetime().astimezone()
+
+
+def _write_unit(conn, battery_id, part, welding_time, employee_id, expected):
     """Write one unit: one wd_result row plus all wd_detail rows, in its own transaction.
 
-    unit_id here is the serial number the operator entered; it is the value stored
-    in wd_result.unit_id. expected is the set of welding numbers the unit has to
-    report, or None when the layout is unknown.
+    battery_id is the serial number the operator entered; it is the value stored
+    in wd_result.battery_id. expected is the set of welding numbers the unit has to
+    report, or None when the layout is unknown. Returns whether the unit passed.
     """
     all_ok = bool((part['Result'].astype(str) == 'OK').all())
     # The set, not the row count: a missing position with a duplicated one elsewhere
@@ -179,24 +191,24 @@ def _write_unit(conn, unit_id, part, welding_time, employee_id, expected):
     complete = expected is not None and set(part['Welding_Number']) == expected
     passed = all_ok and complete
     # When the unit started welding, i.e. the earliest welding time it reports
-    produced_time = welding_time.loc[part.index].min().to_pydatetime()
+    produced_time = local_moment(welding_time.loc[part.index].min())
 
     with conn:                                  # one transaction per unit
         with conn.cursor() as cur:
-            cur.execute('SELECT pass FROM wd_result WHERE unit_id = %s', (unit_id,))
+            cur.execute('SELECT pass FROM wd_result WHERE battery_id = %s', (battery_id,))
             row = cur.fetchone()
             if row is not None and row[0]:
                 raise UnitAlreadyPassed('already pass=TRUE')
 
             cur.execute(
-                'INSERT INTO wd_result (unit_id, employee_id, produced_time, pass)'
+                'INSERT INTO wd_result (battery_id, employee_id, produced_time, pass)'
                 ' VALUES (%s, %s, %s, %s)'
-                ' ON CONFLICT (unit_id) DO UPDATE SET'
+                ' ON CONFLICT (battery_id) DO UPDATE SET'
                 '   employee_id = EXCLUDED.employee_id,'
                 '   produced_time = EXCLUDED.produced_time,'
                 '   pass = EXCLUDED.pass'
                 ' RETURNING id',
-                (unit_id, employee_id, produced_time, passed),
+                (battery_id, employee_id, produced_time, passed),
             )
             wd_result_id = cur.fetchone()[0]
             cur.execute('DELETE FROM wd_detail WHERE wd_result_id = %s', (wd_result_id,))
@@ -210,7 +222,7 @@ def _write_unit(conn, unit_id, part, welding_time, employee_id, expected):
                     str(r['Welding_Number']),
                     r['Welding_Location'],
                     r['X_Coordinate'], r['Y_Coordinate'], r['Z_Coordinate'], r['R_Coordinate'],
-                    welding_time.loc[idx].to_pydatetime(),
+                    local_moment(welding_time.loc[idx]),
                     r['Data_Type'], r['Standard_Number'], r['Power_Code'],
                     r['Peak_Current_KA'], r['Average_Current_KA'],
                     r['Peak_Voltage_V'], r['Average_Voltage_V'], r['Power_KW'],
@@ -221,49 +233,53 @@ def _write_unit(conn, unit_id, part, welding_time, employee_id, expected):
             ]
             execute_values(cur, f'INSERT INTO wd_detail ({WD_DETAIL_COLUMNS}) VALUES %s', rows)
 
+    return passed
+
 
 def upload_to_db(df, cfg, expected_numbers):
     """
     Write the processed rows to wd_result / wd_detail, one transaction per unit.
 
-    expected_numbers: {unit_id: set of welding numbers that unit has to report}
+    expected_numbers: {battery_id: set of welding numbers that unit has to report}
                       (see welding.expected_welding_numbers)
-    Returns (list of written units, [(unit_id, reason), ...], number of dropped rows).
-    Rows that did not match a welding position have no wd_num, so they are dropped.
+    Returns ([(battery_id, passed), ...] written, [(battery_id, reason), ...]).
+    Every row carries a welding number by the time it gets here: welding.process_frame
+    refuses a file in which any row or any pack is off, so a row without a number would
+    be a bug and is reported as one instead of being dropped in silence.
     """
-    matched = df[df['Welding_Number'].notna()]
-    dropped = len(df) - len(matched)
-    if matched.empty:
-        return [], [], dropped
+    unnumbered = df['Welding_Number'].isna()
+    if unnumbered.any():
+        raise ValueError(f'{int(unnumbered.sum())} row(s) reached the database without a '
+                         f'welding number, which welding.process_frame should have refused')
 
-    welding_time = pd.to_datetime(matched['Welding_Time'],
+    welding_time = pd.to_datetime(df['Welding_Time'],
                                   format='%Y-%m-%d_%H:%M:%S', errors='coerce')
     if welding_time.isna().any():
-        bad = list(matched.loc[welding_time.isna(), 'Welding_Time'].astype(str).unique()[:3])
+        bad = list(df.loc[welding_time.isna(), 'Welding_Time'].astype(str).unique()[:3])
         raise ValueError(f'Welding_Time could not be parsed, for example: {bad}')
 
-    employee_id = str(matched['EmployeeID'].iloc[0])
+    employee_id = str(df['EmployeeID'].iloc[0])
 
     written, problems = [], []
     conn = psycopg2.connect(**build_pg_dsn(cfg))
     try:
-        # Model_Number holds the serial number of each unit at this point
-        for unit_id, part in matched.groupby('Model_Number', sort=False):
-            unit_id = str(unit_id)
+        # Model_Number holds the battery id of each unit at this point
+        for battery_id, part in df.groupby('Model_Number', sort=False):
+            battery_id = str(battery_id)
             try:
-                _write_unit(conn, unit_id, part, welding_time,
-                            employee_id, expected_numbers.get(unit_id))
+                passed = _write_unit(conn, battery_id, part, welding_time,
+                                     employee_id, expected_numbers.get(battery_id))
             except UnitAlreadyPassed as e:
                 conn.rollback()
-                problems.append((unit_id, str(e)))
+                problems.append((battery_id, str(e)))
             except TRANSIENT_DB_ERRORS:
                 raise                            # connection trouble: let the caller retry
             except Exception as e:
                 conn.rollback()
-                problems.append((unit_id, f'{type(e).__name__}: {e}'))
+                problems.append((battery_id, f'{type(e).__name__}: {e}'))
             else:
-                written.append(unit_id)
+                written.append((battery_id, passed))
     finally:
         conn.close()
 
-    return written, problems, dropped
+    return written, problems

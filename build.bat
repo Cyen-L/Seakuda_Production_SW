@@ -83,12 +83,14 @@ if errorlevel 1 (
     exit /b 1
 )
 
-rem Start with an empty scan folder, processed\ included, so the operator can drop
-rem exports in straight away. The build machine's own scan\ content is deliberately
-rem left behind: those are test exports, not part of the release.
+rem Start with an empty scan folder so the operator can drop exports in straight
+rem away. The welding machine creates its YYYY_MM_DD day folders in there, and the
+rem archive and failed folders are created by the application when it needs them.
+rem The build machine's own scan\ content is deliberately left behind: those are
+rem test exports, not part of the release.
 echo Creating an empty scan folder in "%RELEASE_DIR%"...
-mkdir "%RELEASE_DIR%\scan\processed" 2>nul
-if not exist "%RELEASE_DIR%\scan\processed" (
+mkdir "%RELEASE_DIR%\scan" 2>nul
+if not exist "%RELEASE_DIR%\scan" (
     echo Could not create the scan folder in "%RELEASE_DIR%". Exiting.
     pause
     exit /b 1
