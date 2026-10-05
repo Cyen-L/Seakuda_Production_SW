@@ -3,9 +3,9 @@ SEAKUDA POLARITY CHECKER V1.0 - README
 
 WHAT THIS PROGRAM DOES
 ----------------------
-The polarity checker verifies the cell polarity of BAT28 battery packs with a
+The polarity checker verifies the cell polarity of BAT360-8 battery packs with a
 camera and a YOLO detection model, and records every accepted pack in the
-pc_result table.
+"pc_result" table, with the pack image in "pc_image".
 
 Two packs are usually checked in one run. The operator scans the serial number of
 the top pack first and the serial number of the bottom pack second; the camera
@@ -23,13 +23,13 @@ PROJECT STRUCTURE (DETAILED)
 ├── camera.py               # CameraWorker thread: reads frames, runs the model, snapshots pack crops
 ├── config.ini              # Runtime settings (auto-generated with defaults; edit as needed)
 ├── config.py               # Loads config.ini, resolves the model path
-├── database.py             # PostgreSQL access (ping, employees, unit checks, pc_result insert)
+├── database.py             # PostgreSQL access (ping, employees, unit/work order checks, pc_result + pc_image insert)
 ├── detection.py            # Pack/row splitting, polarity check, image annotation, per-pack crop, JPEG encoding
 ├── hold_timer.py           # Counts how long the detection has stayed continuously OK
 ├── logger.py               # ActivityLogger: writes entries to data/activity_log.csv
 ├── main.py                 # Entry point: starts the GUI
 ├── main_window.py          # Main window with the Run and Log tabs, online/offline handling
-├── offline.py              # Local CSV queue + image folder used while the database is down
+├── offline.py              # Local CSV queue, employee cache and image folder used while the database is down
 ├── paths.py                # Resolves the app folder and the data folder
 ├── store.py                # DataStore: routes reads/writes to the database or to the offline queue
 ├── tab_log.py              # "Log" tab: activity table with a Clear button
@@ -135,8 +135,8 @@ Step 1 - Launch the application
 
 Step 2 - Select an employee
    - Click the "Employee" dropdown to load the list of authorized employees.
-   - The list comes from the database (PC_Access = TRUE), sorted alphabetically
-     by name.
+   - The list comes from the database (pc_access = TRUE and active = TRUE),
+     sorted alphabetically by name.
 
 Step 3 - Scan the serial number of the top pack
    - Type or scan it into "Serial Number 1 (top)" and press Enter.
@@ -165,13 +165,18 @@ Validations performed when a run starts (every entered serial number):
    b) An employee is selected.
    c) Detection is available (model loaded and camera opened).
    d) The serial number exists in the "product_unit" table (battery_id column).
-   e) The unit's work order belongs to product "BAT28" (EXPECTED_PRODUCT_ID in config.py).
-   f) The unit already has a BS result (a row in "bs_result").
-   g) The unit has no "pc_result" row yet (it has not been checked before).
+   e) The unit's work order belongs to product "BAT360-8" (EXPECTED_PRODUCT_ID in
+      config.py).
+   f) That work order is in state "PROCESSING" (EXPECTED_WORK_ORDER_STATUS).
+   g) The product of that work order has 28 cells (EXPECTED_CELL_COUNT), the
+      number the detector's pattern is built for.
+   h) The unit already has a BS result (a row in "bs_result").
+   i) The unit has no "pc_result" row yet (it has not been checked before).
    A rejected run is logged in the Log tab with the reason (for example
-   "Unit not found", "Wrong product code", "No BS result", "Already passed").
-   In Offline mode checks d), e) and f) are skipped, because the database cannot
-   be reached; check g) then uses the local offline queue.
+   "Unit not found", "Wrong product code", "Work order not open",
+   "Cell count mismatch", "No BS result", "Already passed").
+   In Offline mode checks d) to g) are skipped, because the database cannot
+   be reached; check i) then uses the local offline queue.
    These checks and the saving of a pass run in the background, so a slow network
    cannot freeze the window: START and STOP stay disabled until the call has come
    back, and while a pass is being saved the preview already shows OK.
@@ -191,14 +196,16 @@ Pack count rule:
    row is still written with force_pass = TRUE.
 
 What is recorded:
-   One "pc_result" row per entered serial number, all with the same check time:
+   One "pc_result" row per entered serial number, all with the same check time,
+   and one "pc_image" row carrying its image:
        - employee_id   the selected employee
        - battery_id    the serial number
-       - check_time    the time the pass was recorded
+       - produced_time the time the pass was recorded
        - force_pass    TRUE when the pass was forced with a double-click
-       - image_bytes   JPEG image of that serial number's pack (see below), or
-                       the whole frame for a forced pass whose pack count did not
-                       match, or NULL when no image was available
+   The image itself goes into "pc_image" (pc_result_id, image_bytes), one row per
+   "pc_result" row, both inserted in one transaction: a JPEG image of that serial
+   number's pack (see below), or the whole frame for a forced pass whose pack
+   count did not match, or NULL when no image was available.
 
 IMAGE CROPPING
 --------------
@@ -230,7 +237,9 @@ The application keeps working while the database is unreachable:
      queue only after their insert is confirmed. The retry and the upload also run
      in the background, so the window never freezes while the database is down.
    - The employee dropdown falls back to "data\employee.csv", which is refreshed
-     from the database whenever the list is read online.
+     from the database whenever the list is read online. Only employees with
+     pc_access and active set are offered, and the local fallback employee uses
+     the id "LOCAL" so its records still refer to a real employee row.
 
 LOG TAB
 -------
@@ -246,7 +255,7 @@ Everything below lives in the "data" folder next to the executable, so the
 program folder itself stays read-only:
 
    data\activity_log.csv    Activity log shown in the Log tab
-   data\employee.csv        Cached employee list for Offline mode
+   data\employee.csv        Cached employee list (id, name, access flags, active) for Offline mode
    data\pc_result.csv       Queue of records waiting to be uploaded
    data\offline_images\     Images belonging to the queued records
 

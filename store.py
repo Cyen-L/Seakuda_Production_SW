@@ -96,7 +96,8 @@ class DataStore(QObject):
     def fetch_employees(self):
         """
         (id, name) list for the dropdown. Online the full employee table is read
-        and cached to employee.csv; offline the cache is used.
+        and cached to employee.csv; offline the cache is used. Only employees
+        with pc_access and active set may run the polarity check.
         """
         if self._online:
             try:
@@ -107,8 +108,13 @@ class DataStore(QObject):
                 self._set_mode(False)
             else:
                 offline.save_employees(rows)
-                return [(row[0], row[1]) for row in rows if offline.is_true(row[3])]
+                return [(row[0], row[1]) for row in rows if self._allowed(row)]
         return offline.active_employees()
+
+    @staticmethod
+    def _allowed(row):
+        """True when an employee row from the database may run the check."""
+        return offline.is_true(row[3]) and offline.is_active(row[5])
 
     def unit_exists(self, battery_id):
         """Offline mode cannot verify the serial number, so it is accepted."""
@@ -122,18 +128,34 @@ class DataStore(QObject):
             self._set_mode(False)
             return True
 
-    def unit_product_ok(self, battery_id):
-        """True when the unit's work order belongs to the expected product.
-        Offline mode cannot verify it, so it is accepted."""
+    def unit_work_order_problem(self, battery_id):
+        """
+        None when the unit's work order may run the polarity check, else the
+        reason why it may not: "wrong_product", "wrong_status" or
+        "wrong_cell_count".
+
+        The product has to be the expected one, its work order has to be in the
+        expected state, and its cell count has to match the pattern the detector
+        checks against. Offline mode cannot verify any of it, so it accepts.
+        """
         if not self._online:
-            return True
+            return None
         try:
-            return database.fetch_unit_product_id(battery_id) == config.EXPECTED_PRODUCT_ID
+            row = database.fetch_unit_work_order(battery_id)
         except Exception as e:
             if not database.is_connection_error(e):
                 raise
             self._set_mode(False)
-            return True
+            return None
+
+        product_id, status, cell_count = row if row is not None else (None, None, None)
+        if product_id != config.EXPECTED_PRODUCT_ID:
+            return "wrong_product"
+        if status != config.EXPECTED_WORK_ORDER_STATUS:
+            return "wrong_status"
+        if cell_count != config.EXPECTED_CELL_COUNT:
+            return "wrong_cell_count"
+        return None
 
     def unit_has_bs_result(self, battery_id):
         """Offline mode cannot verify the BS result, so it is accepted."""
@@ -164,14 +186,16 @@ class DataStore(QObject):
 
         Returns None when all of them may run, or (reason, battery_id) for the
         first one that may not. `reason` is one of "not_found",
-        "wrong_product", "no_bs_result" or "already_passed"; the caller turns it
-        into the wording shown to the operator.
+        "wrong_product", "wrong_status", "wrong_cell_count", "no_bs_result" or
+        "already_passed"; the caller turns it into the wording shown to the
+        operator.
         """
         for battery_id in battery_ids:
             if not self.unit_exists(battery_id):
                 return "not_found", battery_id
-            if not self.unit_product_ok(battery_id):
-                return "wrong_product", battery_id
+            problem = self.unit_work_order_problem(battery_id)
+            if problem is not None:
+                return problem, battery_id
             if not self.unit_has_bs_result(battery_id):
                 return "no_bs_result", battery_id
             if self.unit_passed(battery_id):

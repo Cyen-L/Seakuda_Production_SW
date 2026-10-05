@@ -17,11 +17,13 @@ EMPLOYEE_CSV = DATA_DIR / "employee.csv"
 OFFLINE_IMAGE_DIR = DATA_DIR / "offline_images"
 
 PC_RESULT_HEADERS = ("employee_id", "battery_id", "check_time", "force_pass", "image_file")
-EMPLOYEE_HEADERS = ("id", "name", "bs_access", "pc_access", "wd_access")
+EMPLOYEE_HEADERS = ("id", "name", "bs_access", "pc_access", "wd_access", "active")
 
-# Always-available local fallback employee. employee.csv mirrors this row on refresh.
-LOCAL_EMPLOYEE_ID = "E0001"
-LOCAL_EMPLOYEE = ("E0001", "Local", "TRUE", "TRUE", "TRUE")
+# Always-available local fallback employee. employee.csv mirrors this row on
+# refresh, and the id has to exist in the employee table: pc_result.employee_id
+# refers to it, so an upload with an unknown id would be rejected.
+LOCAL_EMPLOYEE_ID = "LOCAL"
+LOCAL_EMPLOYEE = ("LOCAL", "Local", "TRUE", "TRUE", "TRUE", "TRUE")
 
 _TRUE_VALUES = ("TRUE", "T", "1", "YES")
 
@@ -33,6 +35,19 @@ def is_true(value):
 
 def _to_bool(value):
     return str(value or "").strip().upper() in _TRUE_VALUES
+
+
+def is_active(value):
+    """
+    The active flag of an employee, coming from the database or a CSV cell.
+
+    A cache written before the column existed has no value at all for it, and
+    those employees stay available: the flag only ever disables someone who was
+    explicitly marked inactive.
+    """
+    if value is None or str(value).strip() == "":
+        return True
+    return _to_bool(value)
 
 
 # -------------------- pc_result queue --------------------
@@ -167,7 +182,8 @@ def save_employees(rows):
     """
     with _LOCK:
         rows = [
-            (row[0], row[1], _format_flag(row[2]), _format_flag(row[3]), _format_flag(row[4]))
+            (row[0], row[1], _format_flag(row[2]), _format_flag(row[3]),
+             _format_flag(row[4]), _format_flag(row[5]))
             for row in rows
         ]
         local_row = _local_employee_row(_read_employee_rows())
@@ -191,5 +207,9 @@ def load_employees():
 
 
 def active_employees():
-    """(id, name) of the employees allowed to run the polarity check (pc_access = TRUE)."""
-    return [(row[0], row[1]) for row in load_employees() if is_true(row[3])]
+    """
+    (id, name) of the employees allowed to run the polarity check: pc_access set
+    and not marked inactive.
+    """
+    return [(row[0], row[1]) for row in load_employees()
+            if is_true(row[3]) and is_active(row[5])]

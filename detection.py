@@ -9,9 +9,10 @@ Every detected cell is also annotated on the preview with its polarity symbol.
 """
 import cv2
 import numpy as np
+from config import EXPECTED_CELL_COUNT
 
 CONF_THRESHOLD = 0.75
-PACK_SIZE = 28  # 10 + 11 + 7 cells
+PACK_SIZE = EXPECTED_CELL_COUNT  # 10 + 11 + 7 cells, the row pattern below
 CROP_MARGIN_PX = 5  # border kept around a pack when its image is cropped
 
 SYMBOL_TO_CLASS = {'+': 'Positive', '-': 'Negative'}

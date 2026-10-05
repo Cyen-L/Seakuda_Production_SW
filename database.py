@@ -32,12 +32,13 @@ def is_connection_error(exc):
 
 def fetch_all_employees():
     """
-    查询全部员工，返回 (id, name, bs_access, pc_access, wd_access) 列表。
+    查询全部员工，返回 (id, name, bs_access, pc_access, wd_access, active) 列表。
     按姓名排序。
     """
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute('SELECT id, name, bs_access, pc_access, wd_access FROM employee ORDER BY name;')
+    cur.execute('SELECT id, name, bs_access, pc_access, wd_access, active '
+                'FROM employee ORDER BY name;')
     rows = cur.fetchall()
     cur.close()
     conn.close()
@@ -55,23 +56,25 @@ def check_unit_exists(battery_id):
     conn.close()
     return exists
 
-def fetch_unit_product_id(battery_id):
+def fetch_unit_work_order(battery_id):
     """
-    product_id of the work order this battery belongs to, or None when the
-    battery (or its work order) is unknown.
+    (product_id, status, cell_count) of the work order this battery belongs to,
+    or None when the battery (or its work order) is unknown. cell_count comes
+    from the product row of the work order.
     """
     conn = get_connection()
     cur = conn.cursor()
     cur.execute(
-        'SELECT wo.product_id FROM product_unit pu '
+        'SELECT wo.product_id, wo.status, p.cell_count FROM product_unit pu '
         'LEFT JOIN work_order wo ON wo.id = pu.wo_id '
+        'LEFT JOIN product p ON p.id = wo.product_id '
         'WHERE pu.battery_id = %s',
         (battery_id,)
     )
     row = cur.fetchone()
     cur.close()
     conn.close()
-    return None if row is None else row[0]
+    return row
 
 def check_unit_has_bs_result(battery_id):
     """
@@ -99,22 +102,32 @@ def check_unit_passed(battery_id):
 
 def save_result(employee_id, battery_id, check_time, force_pass, image_bytes):
     """
-    Insert a record into the pc_result table.
-    Fields: employee_id, battery_id, check_time, force_pass (boolean), image_bytes (bytea).
+    Insert a record into the pc_result table and its image into pc_image.
+
+    Fields: employee_id, battery_id, produced_time, force_pass (boolean).
     force_pass: True when the operator forced the pass.
-    image_bytes: JPEG bytes of the captured frame, or None.
-    Returns the id of the inserted row.
+    image_bytes: JPEG bytes of the captured frame, or None when no image is
+    available.
+    Both inserts share one transaction, so a row is never left without the image
+    that belongs to it. Returns the id of the inserted pc_result row.
     """
     image = psycopg2.Binary(image_bytes) if image_bytes is not None else None
     conn = get_connection()
-    cur = conn.cursor()
-    cur.execute(
-        'INSERT INTO pc_result (employee_id, battery_id, check_time, force_pass, image_bytes) '
-        'VALUES (%s, %s, %s, %s, %s) RETURNING id',
-        (employee_id, battery_id, check_time, force_pass, image)
-    )
-    new_id = cur.fetchone()[0]
-    conn.commit()
-    cur.close()
-    conn.close()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            'INSERT INTO pc_result (employee_id, battery_id, produced_time, force_pass) '
+            'VALUES (%s, %s, %s, %s) RETURNING id',
+            (employee_id, battery_id, check_time, force_pass)
+        )
+        new_id = cur.fetchone()[0]
+        cur.execute(
+            'INSERT INTO pc_image (pc_result_id, image_bytes) VALUES (%s, %s)',
+            (new_id, image)
+        )
+        conn.commit()
+        cur.close()
+    finally:
+        # Closing without a commit rolls the whole transaction back.
+        conn.close()
     return new_id

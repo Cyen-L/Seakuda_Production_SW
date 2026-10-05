@@ -21,8 +21,16 @@ DETECTION_DEFAULTS = {
     'weight': 'best.pt',
 }
 
-# Only units whose work order belongs to this product may run the polarity check.
+# Only units whose work order belongs to this product may run the polarity check,
+# and the work order has to be in this state. Both are read from the database:
+# work_order.product_id and work_order.status.
 EXPECTED_PRODUCT_ID = "BAT360-8"
+EXPECTED_WORK_ORDER_STATUS = "PROCESSING"
+
+# Cells the detector's pattern is built for (10 + 11 + 7). The product row of the
+# work order has to agree with it, otherwise the check would compare the pack
+# against the wrong pattern. detection.py derives its PACK_SIZE from this.
+EXPECTED_CELL_COUNT = 28
 
 def _read_config():
     """Read config.ini, creating it with the defaults when it does not exist."""

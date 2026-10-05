@@ -43,6 +43,13 @@ START_PROBLEMS = {
     "wrong_product": ("Wrong product code",
                       "Wrong product code for this Serial Number: {unit} "
                       f"(expected {config.EXPECTED_PRODUCT_ID})"),
+    "wrong_status": ("Work order not open",
+                     "Serial Number {unit} is not on a "
+                     f"{config.EXPECTED_WORK_ORDER_STATUS} work order"),
+    "wrong_cell_count": ("Cell count mismatch",
+                         "Serial Number {unit} belongs to a product whose cell "
+                         f"count does not match the checker's "
+                         f"{config.EXPECTED_CELL_COUNT} cells"),
     "no_bs_result": ("No BS result", "No BS result for this Serial Number: {unit}"),
     "already_passed": ("Already passed", "Serial number has already passed: {unit}"),
 }
@@ -464,7 +471,7 @@ class RunTab(QWidget):
         elif self.employee_combo.count():
             self.employee_combo.setCurrentIndex(0)
         else:
-            source = "pc_access=True" if self.store.online else "employee.csv"
+            source = "pc_access=True active=True" if self.store.online else "employee.csv"
             self.log_signal.emit("Warning", "No employees found", source)
 
     def _employees_failed(self, error):
