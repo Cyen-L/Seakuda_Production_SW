@@ -93,10 +93,11 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
                  voltage_upper>lower、resistance_upper>lower）
                  —— 电池"型号/规格"：170000=BUB40-30(4)、170004=BAT360-8(28)
   product        id(PK), name(可空), battery_model_id(FK→battery_model, 可空)
-                 —— 成品/半成品"定义"；与 battery_model 有意同号
-                    (170000/170004 是中间产品，也可作最终商品出售)
-                 —— battery_model_id = **由 BOM 派生的冗余便捷字段**（真相源是 BOM）；
-                    待 BOM 语义定妥后评估移除，届时 BS/PC 改为经 BOM 派生
+                 —— 成品/半成品"定义"；示例：905051 BUB、905021 48V Battery、
+                    901050 UPS、901155 2 Bay Charger、902011 Smart Cradle、
+                    902012 Standard Cradle、902051 LCD
+                 —— battery_model_id = 该产品**所用电池型号的唯一链接**（电池不进 BOM）；
+                    battery_model(170000/170004) 只作型号/规格，不再作 product
   part           id(PK), name                              —— 零件**型号**目录
   product_part   product_id(FK→product, ON DELETE CASCADE) + part_id(FK→part) 复合 PK，
                  quantity(integer NOT NULL default 1, CHECK>0)  —— **BOM**：哪个成品含哪些型号、各几个

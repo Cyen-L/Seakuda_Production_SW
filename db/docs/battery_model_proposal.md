@@ -3,6 +3,10 @@
 ================================================================================
 日期：2026-10-05
 状态：**已实施（2026-10-05，脚本 battery_model_migration.sql）**；本文件保留为设计依据
+      ⚠️ 后续设计已变更（2026-10-06）：product 170000/170004 已移除，battery_model 仅作型号；
+      work_order 改指 905051/905021；并新增 product_part / product_subassembly（多级 BOM）与
+      unit_subassembly。本文中"product 与 battery_model 同号""product 3 行"等表述**已过时**，
+      仅作历史参考。当前结构见 README.md §4。
 背景事实（用户确认）：
   - product 表现有的两行 BUB40-30(4) / BAT360-8(28) **其实是电芯型号**，不是成品。
   - 一个产品不会用不同型号；一个 unit/battery 必定对应一种或没有型号。

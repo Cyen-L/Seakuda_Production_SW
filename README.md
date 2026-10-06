@@ -120,14 +120,15 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                   voltage/resistance_range_threshold   —— 电池"型号/规格"
                   170000=BUB40-30(4 芯)、170004=BAT360-8(28 芯)
   product         id, name(可空), battery_model_id(可空)  —— 成品/半成品"定义"
-                  905021→170004、170000→170000、170004→170004
-                  （170000/170004 是中间产品，也可作最终商品出售 → 与型号同号）
-                  battery_model_id = **由 BOM 派生的冗余便捷字段**（真相源是 BOM；见 §6）
+                  示例：905051 BUB(bm 170000)、905021 48V Battery(bm 170004)、
+                        901050 UPS、901155 2 Bay Charger、902011 Smart Cradle、
+                        902012 Standard Cradle、902051 LCD
+                  battery_model_id = 该产品**所用电池型号**（唯一链接；电池不进 BOM）
   part            id, name                              —— 零件**型号**目录（型号id + 名称）
   product_part    product_id, part_id, quantity(复合PK) —— **BOM**：哪个成品含哪些零件型号、各几个
   product_subassembly parent_product_id, child_product_id, quantity —— BOM：某产品含某**子产品**、几个
   work_order      id, product_id, status
-                  260004→905021、WO_BAT04→170000、WO_BAT28→170004
+                  260004→905021、WO_BAT04→905051、WO_BAT28→905021
 
 单元/装配/零件
   product_unit    id, wo_id, battery_id(UNIQUE,可空)  —— **成品实例**（含 0/1 电池）
@@ -191,8 +192,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   - 一测定终身：结果表 battery_id UNIQUE，不返修复测
   - product_unit = 成品实例（含 0/1 电池 + n 零件）；bc_assembly 1:1
   - 一个工单→一种成品型号，产出 n 个同型号成品
-  - 产品的电池型号：`product.battery_model_id` 是**由 BOM 派生的冗余便捷字段**（真相源 = BOM）；待 BOM 语义定妥后评估移除，届时 BS/PC 改为经 BOM 派生。不需要电池实例表；不做 battery_unit(*_id)
-  - battery_model 与 product 有意同号（中间产品既是型号又是成品）
+  - 产品的电池型号：`product.battery_model_id` = 该产品**所用电池型号的唯一链接**（电池不进 BOM）。不需要电池实例表；不做 battery_unit(*_id)
+  - battery_model（170000=BUB40-30、170004=BAT360-8）只作**型号/规格**，**不再作 product**；成品是装配出来的东西（905051 BUB、905021 48V Battery、901050 UPS…）
   - FC 挂 bc_assembly（按 product_serial）；FC 总在 BC 之后
   - part = 零件型号目录(id+name)；product_part = BOM(成品↔型号,含 qty)；part_unit = 零件实例(条码)，锚 product_unit.id
   - 不做的：审计列、employee 停用标记之外的可选项、阈值版本化
