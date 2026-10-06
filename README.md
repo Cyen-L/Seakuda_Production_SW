@@ -26,6 +26,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 │   ├─ SkSB_BS/         电池分选（Applent AT526B；旧的远端仓库名为 AT526B）
 │   ├─ SkSB_PC/         极性检查（YOLO 视觉）
 │   └─ SkSB_WD/         焊接数据（解析焊机 Excel 并上传）
+├─ release/             打包产物（由根 build.bat 生成；已 gitignore）
 ├─ db/                  数据库工程资料
 │   ├─ docs/            文档（背景/手册/方案）
 │   ├─ sql/             建表与迁移脚本（对库执行的）

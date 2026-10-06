@@ -40,7 +40,7 @@ INSTALLATION AND STARTING THE PROGRAM
 -------------------------------------
 Packaged build (normal use for operators):
    - Run "build.bat pc" from the repository root to produce
-     "apps\SkSB_PC\release\Seakuda Polarity Checker - YYMMDD\".
+     "release\Seakuda Polarity Checker - YYMMDD\" in the repository root.
    - Copy that whole folder to the workstation and double-click the .exe inside it.
    - No Python installation is required on the workstation.
 

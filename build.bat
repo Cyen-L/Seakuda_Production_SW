@@ -9,7 +9,7 @@ rem    build.bat main|bs|pc|wd   build a single app
 rem
 rem  Each app is packaged from its own folder with its own env\ interpreter.
 rem  The monorepo root is passed to PyInstaller via --paths so the shared\
-rem  package is bundled. Releases land in apps\<App>\release\<Name - YYMMDD>\.
+rem  package is bundled. Releases land in release\<Name - YYMMDD>\ at the repo root.
 rem ===========================================================================
 
 rem Always run from the repository root so every relative path resolves.
@@ -59,7 +59,7 @@ setlocal
 set "APP_DIR=%~1"
 set "PRETTY=%~2"
 set "APPNAME=%PRETTY% - %DATESTAMP%"
-set "RELEASE_DIR=release\%APPNAME%"
+set "RELEASE_DIR=%ROOT%\release\%APPNAME%"
 
 pushd "apps\%APP_DIR%"
 if errorlevel 1 (
@@ -98,7 +98,7 @@ rem Move the packaged app out of dist into release\. A same-named release from a
 rem earlier build has to be gone first, and it cannot be deleted while the app still
 rem runs from it or a shell / Explorer window sits inside it - so retry, then stop
 rem with a clear message instead of letting the move fail with a bare "Access is denied".
-if not exist "release" mkdir "release"
+if not exist "%ROOT%\release" mkdir "%ROOT%\release"
 if exist "%RELEASE_DIR%" (
     echo Removing the previous "%RELEASE_DIR%"...
     for /l %%n in (1,1,5) do if exist "%RELEASE_DIR%" (
@@ -161,7 +161,7 @@ for %%d in ("dist" "build") do for /l %%n in (1,1,5) do if exist %%d (
 for %%d in ("dist" "build") do if exist %%d echo WARNING: could not delete %%d - please remove it manually.
 if exist "%APPNAME%.spec" del /q "%APPNAME%.spec"
 
-echo Release ready: apps\%APP_DIR%\release\%APPNAME%
+echo Release ready: release\%APPNAME%
 popd
 exit /b 0
 
