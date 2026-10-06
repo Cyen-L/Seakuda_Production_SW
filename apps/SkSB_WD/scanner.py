@@ -405,7 +405,7 @@ class ScannerWorker(QThread):
                                       'so no note could be written beside it')
             return
         fields.setdefault('employee_id', self._params.get('employee_id', ''))
-        fields.setdefault('product', self._params.get('product_id', ''))
+        fields.setdefault('product', self._params.get('product', ''))
         try:
             failure_note.write_note(moved_path, summary, **fields)
         except (OSError, ValueError) as e:

@@ -8,8 +8,8 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLa
                              QLineEdit, QComboBox, QPushButton, QGroupBox, QMessageBox)
 
 from config import load_config
-from database import (employee_status, fetch_employees, fetch_product_for_serial,
-                      fetch_products_for_serials, find_already_passed,
+from database import (employee_status, fetch_employees, fetch_battery_model_for_serial,
+                      fetch_battery_models_for_serials, find_already_passed,
                       find_missing_station_results)
 from paths import resolve_path
 from products import enabled_station_checks, get_products_dir, load_products
@@ -46,7 +46,7 @@ class DbTask(QThread):
 def check_parameters(cfg, serials, employee_id, products):
     """The database half of a start press, done off the GUI thread.
 
-    Returns (product_id, units) when the batch may start. Raises StartBlocked with
+    Returns (battery_model, units) when the batch may start. Raises StartBlocked with
     an operator-readable reason when it may not, and lets database trouble
     propagate unchanged.
     """
@@ -62,21 +62,21 @@ def check_parameters(cfg, serials, employee_id, products):
         raise StartBlocked(f'employee {employee_id!r} is not allowed at this station '
                            f'(employee_filter in config.ini)')
 
-    found = fetch_products_for_serials(cfg, serials)
+    found = fetch_battery_models_for_serials(cfg, serials)
     unknown = [serial for serial in serials if not found.get(serial)]
     if unknown:
         raise StartBlocked('these battery units were not found in the database: '
                            + ', '.join(unknown))
 
-    pid = found[serials[0]]
-    offender = next((s for s in serials if found[s] != pid), None)
+    model = found[serials[0]]
+    offender = next((s for s in serials if found[s] != model), None)
     if offender:
-        raise StartBlocked(f'{offender} belongs to product {found[offender]}, which '
-                           f'does not match {pid} of {serials[0]}.')
+        raise StartBlocked(f'{offender} uses battery model {found[offender]}, which '
+                           f'does not match {model} of {serials[0]}.')
 
-    product = products.get(pid)
+    product = products.get(model)
     if not product:
-        raise StartBlocked(f'product {pid} has no layout file '
+        raise StartBlocked(f'battery model {model} has no layout file '
                            f'({get_products_dir(cfg)})')
 
     units = product.get('units') or []
@@ -85,7 +85,7 @@ def check_parameters(cfg, serials, employee_id, products):
     if not serials:
         raise StartBlocked('no serial number was entered')
     if len(serials) > len(units):
-        raise StartBlocked(f'product {pid} holds {len(units)} battery packs but '
+        raise StartBlocked(f'battery model {model} holds {len(units)} battery packs but '
                            f'{len(serials)} serial numbers were entered')
 
     already = find_already_passed(cfg, serials)
@@ -99,7 +99,7 @@ def check_parameters(cfg, serials, employee_id, products):
                            'passed that test: '
                            + ', '.join(f'{label}={serial}' for label, serial in missing))
 
-    return pid, units
+    return model, units
 
 
 class RunTab(QWidget):
@@ -114,7 +114,7 @@ class RunTab(QWidget):
         self.worker = None
         self._preflight = None              # DbTask while the start checks run
         self._employee_task = None          # DbTask while the dropdown loads
-        self.products = {}                  # product_id -> layout
+        self.products = {}                  # battery model -> layout
         self._run_succeeded = False         # did the last run write anything?
 
         self.init_ui()
@@ -285,15 +285,15 @@ class RunTab(QWidget):
             self._log('WARN', f'no usable product layout, folder: {get_products_dir(self.cfg)}')
 
     def _lookup_product(self, serial):
-        """Serial number -> (product_id, layout). Raises when it cannot be resolved."""
-        pid = fetch_product_for_serial(self.cfg, serial)
-        if not pid:
+        """Serial number -> (battery model, layout). Raises when it cannot be resolved."""
+        model = fetch_battery_model_for_serial(self.cfg, serial)
+        if not model:
             raise LookupError(f'battery unit {serial} was not found in the database')
-        product = self.products.get(pid)
+        product = self.products.get(model)
         if not product:
-            raise LookupError(f'product {pid} has no layout file '
+            raise LookupError(f'battery model {model} has no layout file '
                               f'({get_products_dir(self.cfg)})')
-        return pid, product
+        return model, product
 
     def _make_form(self):
         f = QFormLayout()
@@ -474,11 +474,11 @@ class RunTab(QWidget):
 
     def _on_checked(self, result, params):
         """The start checks passed: hand the batch to the scanner."""
-        pid, units = result
-        self.ed_product.setText(pid)
-        # The scanner writes the product id into the note that travels with a refused file.
-        params['product_id'] = pid
-        self._log('INFO', f'run started | product={pid} | employee={params["employee_id"]} | '
+        model, units = result
+        self.ed_product.setText(model)
+        # The scanner writes the battery model into the note that travels with a refused file.
+        params['product'] = model
+        self._log('INFO', f'run started | product={model} | employee={params["employee_id"]} | '
                           f'serials={", ".join(params["serials"])}')
 
         self.worker = ScannerWorker(self.cfg, params, units)

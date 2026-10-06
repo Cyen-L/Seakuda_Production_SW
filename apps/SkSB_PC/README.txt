@@ -165,10 +165,10 @@ Validations performed when a run starts (every entered serial number):
    b) An employee is selected.
    c) Detection is available (model loaded and camera opened).
    d) The serial number exists in the "product_unit" table (battery_id column).
-   e) The unit's work order belongs to product "BAT360-8" (EXPECTED_PRODUCT_ID in
+   e) The unit's product uses battery model "BAT360-8" (EXPECTED_BATTERY_MODEL in
       config.py).
    f) That work order is in state "PROCESSING" (EXPECTED_WORK_ORDER_STATUS).
-   g) The product of that work order has 28 cells (EXPECTED_CELL_COUNT), the
+   g) That battery model has 28 cells (EXPECTED_CELL_COUNT), the
       number the detector's pattern is built for.
    h) The unit already has a BS result (a row in "bs_result").
    i) The unit has no "pc_result" row yet (it has not been checked before).

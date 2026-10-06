@@ -6,15 +6,16 @@ import os
 
 from paths import resolve_path
 
-# Product layouts are not hard-coded any more: one JSON file per product, in the
-# folder given by [Products] dir in config.ini.
+# Product layouts are not hard-coded any more: one JSON file per battery model, in
+# the folder given by [Products] dir in config.ini.
 #   {
 #     "id": "BAT28", "name": "BAT28", "cell_count": 28,
 #     "units": [ [ [[y_min, y_max], [z_min, z_max]], ... 28 entries ], [ ... ] ]
 #   }
+# "id" is the battery model name (product.battery_model_id -> battery_model.name).
 # Each entry of "units" is one battery unit, so its length is also the number of
 # serial numbers the operator has to enter. At run time the first serial number is
-# looked up in the database to get the product id, which selects the layout.
+# looked up in the database to get its battery model, which selects the layout.
 
 
 def get_products_dir(cfg):
@@ -86,7 +87,7 @@ def _validate_layout(name, data):
 
 
 def load_products(cfg):
-    """Scan the products folder and return ({product_id: layout}, [errors])."""
+    """Scan the products folder and return ({battery_model: layout}, [errors])."""
     folder = get_products_dir(cfg)
     products, errors = {}, []
     if not os.path.isdir(folder):
@@ -106,8 +107,8 @@ def load_products(cfg):
             errors.extend(problems)
             continue
 
-        pid = data.get('id') or os.path.splitext(name)[0]
-        products[pid] = data
+        model = data.get('id') or os.path.splitext(name)[0]
+        products[model] = data
 
     return products, errors
 

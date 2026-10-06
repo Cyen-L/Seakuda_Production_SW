@@ -34,8 +34,8 @@ failed_folder = ./scan/failed
 orphan_folder = ./scan/orphan
 
 [Products]
-; Folder holding one JSON layout file per product. The "id" inside each file must
-; match product.id in the database.
+; Folder holding one JSON layout file per battery model. The "id" inside each file
+; must match the battery model name (product.battery_model_id -> battery_model.name).
 dir = ./products
 
 [PostgreSQL]

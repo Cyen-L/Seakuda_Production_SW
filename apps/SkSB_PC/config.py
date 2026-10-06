@@ -21,10 +21,10 @@ DETECTION_DEFAULTS = {
     'weight': 'best.pt',
 }
 
-# Only units whose work order belongs to this product may run the polarity check,
-# and the work order has to be in this state. Both are read from the database:
-# work_order.product_id and work_order.status.
-EXPECTED_PRODUCT_ID = "BAT360-8"
+# Only units whose product uses this battery model may run the polarity check, and
+# the work order has to be in this state. Both are read from the database:
+# product.battery_model_id -> battery_model.name, and work_order.status.
+EXPECTED_BATTERY_MODEL = "BAT360-8"
 EXPECTED_WORK_ORDER_STATUS = "PROCESSING"
 
 # Cells the detector's pattern is built for (10 + 11 + 7). The product row of the

@@ -80,18 +80,21 @@ def employee_status(cfg, employee_id):
         conn.close()
 
 
-def fetch_product_for_serial(cfg, serial):
-    """Battery id -> product_id (product_unit -> work_order -> product).
+def fetch_battery_model_for_serial(cfg, serial):
+    """Battery id -> battery model name (product_unit -> work_order -> product -> battery_model).
 
-    Returns None when the battery id is not a known product unit.
+    Returns None when the battery id is not a known product unit, or its product
+    has no battery model. This name is the key that selects the product layout.
     """
     conn = psycopg2.connect(**build_pg_dsn(cfg))
     try:
         with conn.cursor() as cur:
             cur.execute(
-                'SELECT wo.product_id'
+                'SELECT bm.name'
                 ' FROM product_unit pu'
                 ' JOIN work_order wo ON wo.id = pu.wo_id'
+                ' JOIN product p ON p.id = wo.product_id'
+                ' JOIN battery_model bm ON bm.id = p.battery_model_id'
                 ' WHERE pu.battery_id = %s',
                 (serial,),
             )
@@ -101,10 +104,11 @@ def fetch_product_for_serial(cfg, serial):
         conn.close()
 
 
-def fetch_products_for_serials(cfg, serials):
-    """Battery ids -> {battery_id: product_id}, in one round trip.
+def fetch_battery_models_for_serials(cfg, serials):
+    """Battery ids -> {battery_id: battery model name}, in one round trip.
 
-    Ids that are not a known product unit are simply absent from the result.
+    Ids that are not a known product unit (or whose product has no battery model)
+    are simply absent from the result.
     """
     if not serials:
         return {}
@@ -113,9 +117,11 @@ def fetch_products_for_serials(cfg, serials):
     try:
         with conn.cursor() as cur:
             cur.execute(
-                'SELECT pu.battery_id, wo.product_id'
+                'SELECT pu.battery_id, bm.name'
                 ' FROM product_unit pu'
                 ' JOIN work_order wo ON wo.id = pu.wo_id'
+                ' JOIN product p ON p.id = wo.product_id'
+                ' JOIN battery_model bm ON bm.id = p.battery_model_id'
                 ' WHERE pu.battery_id = ANY(%s)',
                 (list(serials),),
             )

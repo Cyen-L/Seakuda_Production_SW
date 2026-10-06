@@ -58,14 +58,14 @@ def check_unit_exists(battery_id):
 
 def fetch_unit_work_order(battery_id):
     """
-    (product_id, status, cell_count) of the work order this battery belongs to,
-    or None when the battery (or its work order) is unknown. cell_count comes
-    from the product row of the work order.
+    (battery_model_name, status, cell_count) of the battery's product, or None
+    when the battery (or its work order) is unknown. The battery model comes from
+    product.battery_model_id; cell_count is that model's cell count.
     """
     conn = get_connection()
     cur = conn.cursor()
     cur.execute(
-        'SELECT wo.product_id, wo.status, bm.cell_count FROM product_unit pu '
+        'SELECT bm.name, wo.status, bm.cell_count FROM product_unit pu '
         'LEFT JOIN work_order wo ON wo.id = pu.wo_id '
         'LEFT JOIN product p ON p.id = wo.product_id '
         'LEFT JOIN battery_model bm ON bm.id = p.battery_model_id '

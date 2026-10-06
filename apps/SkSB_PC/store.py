@@ -134,9 +134,9 @@ class DataStore(QObject):
         reason why it may not: "wrong_product", "wrong_status" or
         "wrong_cell_count".
 
-        The product has to be the expected one, its work order has to be in the
-        expected state, and its cell count has to match the pattern the detector
-        checks against. Offline mode cannot verify any of it, so it accepts.
+        The product's battery model has to be the expected one, its work order has
+        to be in the expected state, and its cell count has to match the pattern the
+        detector checks against. Offline mode cannot verify any of it, so it accepts.
         """
         if not self._online:
             return None
@@ -148,8 +148,8 @@ class DataStore(QObject):
             self._set_mode(False)
             return None
 
-        product_id, status, cell_count = row if row is not None else (None, None, None)
-        if product_id != config.EXPECTED_PRODUCT_ID:
+        battery_model, status, cell_count = row if row is not None else (None, None, None)
+        if battery_model != config.EXPECTED_BATTERY_MODEL:
             return "wrong_product"
         if status != config.EXPECTED_WORK_ORDER_STATUS:
             return "wrong_status"

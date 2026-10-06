@@ -42,7 +42,7 @@ START_PROBLEMS = {
     "not_found": ("Unit not found", "Serial number does not exist: {unit}"),
     "wrong_product": ("Wrong product code",
                       "Wrong product code for this Serial Number: {unit} "
-                      f"(expected {config.EXPECTED_PRODUCT_ID})"),
+                      f"(expected {config.EXPECTED_BATTERY_MODEL})"),
     "wrong_status": ("Work order not open",
                      "Serial Number {unit} is not on a "
                      f"{config.EXPECTED_WORK_ORDER_STATUS} work order"),
