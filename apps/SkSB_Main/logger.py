@@ -1,0 +1,34 @@
+# logger.py
+import csv
+from PyQt5.QtCore import QDateTime
+from paths import APP_DIR
+
+LOG_FILE = APP_DIR / "activity_log.csv"
+HEADERS = ("Time", "Category", "Event", "Details")
+
+class ActivityLogger:
+    """Manage writing logs to a CSV file and provide an interface for adding entries."""
+
+    def __init__(self):
+        if not LOG_FILE.exists():
+            self._write_header()
+
+    def _write_header(self):
+        try:
+            with LOG_FILE.open("w", newline="", encoding="utf-8") as f:
+                writer = csv.writer(f)
+                writer.writerow(HEADERS)
+        except OSError:
+            pass
+
+    def add_entry(self, category, event, details=""):
+        """Add a log entry, automatically adding the current timestamp."""
+        timestamp = QDateTime.currentDateTime().toString("yyyy-MM-dd HH:mm:ss")
+        entry = (timestamp, str(category), str(event), str(details))
+        try:
+            with LOG_FILE.open("a", newline="", encoding="utf-8") as f:
+                writer = csv.writer(f)
+                writer.writerow(entry)
+        except OSError:
+            pass
+        return entry

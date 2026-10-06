@@ -1,0 +1,19 @@
+# paths.py
+"""Resolve where the application keeps its configuration and runtime files."""
+import sys
+from pathlib import Path
+
+def app_dir():
+    """
+    Folder holding config.ini and activity_log.csv.
+
+    When frozen by PyInstaller this is the folder of the executable; when running
+    from source it is the folder of this file. Resolving it this way keeps the
+    runtime files next to the executable instead of inside the packaged _internal
+    folder, which is where this module's __file__ points once frozen.
+    """
+    if getattr(sys, 'frozen', False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
+
+APP_DIR = app_dir()
