@@ -42,9 +42,24 @@ CREATE TABLE IF NOT EXISTS "product" (
 
 CREATE TABLE IF NOT EXISTS "part" (
     "id" VARCHAR(255) NOT NULL,
-    "model_id" VARCHAR(255),
+    "name" VARCHAR(255) NOT NULL,
     PRIMARY KEY ("id")
 );
+CREATE TABLE IF NOT EXISTS "product_part" (
+    "product_id" VARCHAR(255) NOT NULL,
+    "part_id" VARCHAR(255) NOT NULL,
+    "qty" INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY ("product_id", "part_id"),
+    CONSTRAINT "ck_product_part_qty" CHECK ("qty" > 0),
+    CONSTRAINT "fk_product_part_product"
+        FOREIGN KEY ("product_id") REFERENCES "product"("id")
+        ON UPDATE NO ACTION ON DELETE CASCADE,
+    CONSTRAINT "fk_product_part_part"
+        FOREIGN KEY ("part_id") REFERENCES "part"("id")
+        ON UPDATE NO ACTION ON DELETE NO ACTION
+);
+CREATE INDEX IF NOT EXISTS "idx_product_part_part"
+    ON "product_part" ("part_id");
 CREATE TABLE IF NOT EXISTS "work_order" (
     "id" VARCHAR(255) NOT NULL,
     "product_id" VARCHAR(255),
@@ -184,19 +199,18 @@ CREATE INDEX IF NOT EXISTS "idx_bc_assembly_employee"
     ON "bc_assembly" ("employee_id");
 CREATE TABLE IF NOT EXISTS "part_unit" (
     "id" VARCHAR(255) NOT NULL,
-    "product_unit_id" BIGINT NOT NULL,
+    "product_serial" VARCHAR(255) NOT NULL,
     "part_id" VARCHAR(255) NOT NULL,
     PRIMARY KEY ("id"),
-    CONSTRAINT "uq_part_unit_part" UNIQUE ("part_id"),
-    CONSTRAINT "fk_part_unit_product_unit"
-        FOREIGN KEY ("product_unit_id") REFERENCES "product_unit"("id")
+    CONSTRAINT "fk_part_unit_bc_assembly"
+        FOREIGN KEY ("product_serial") REFERENCES "bc_assembly"("product_serial")
         ON UPDATE NO ACTION ON DELETE CASCADE,
     CONSTRAINT "fk_part_unit_part"
         FOREIGN KEY ("part_id") REFERENCES "part"("id")
         ON UPDATE NO ACTION ON DELETE NO ACTION
 );
-CREATE INDEX IF NOT EXISTS "idx_part_unit_product_unit"
-    ON "part_unit" ("product_unit_id");
+CREATE INDEX IF NOT EXISTS "idx_part_unit_product_serial"
+    ON "part_unit" ("product_serial");
 CREATE INDEX IF NOT EXISTS "idx_part_unit_part"
     ON "part_unit" ("part_id");
 

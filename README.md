@@ -112,7 +112,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
     sudo -u postgres psql -d production_db < xxx.sql
 
 ================================================================================
-4. 当前库结构（15 张表）
+4. 当前库结构（16 张表）
 ================================================================================
 主数据
   employee        id, name, bs_access, pc_access, wd_access, bc_access, fc_access, active
@@ -122,7 +122,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   product         id, battery_model_id(可空)          —— 成品/半成品"定义"
                   905021→170004、170000→170000、170004→170004
                   （170000/170004 是中间产品，也可作最终商品出售 → 与型号同号）
-  part            id, model_id（无 model 表，仅文档约定）
+  part            id, name                              —— 零件**型号**目录（型号id + 名称）
+  product_part    product_id, part_id, qty(复合PK)      —— **BOM**：哪个成品含哪些零件型号、各几个
   work_order      id, product_id, status
                   260004→905021、WO_BAT04→170000、WO_BAT28→170004
 
@@ -130,7 +131,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   product_unit    id, wo_id, battery_id(UNIQUE,可空)  —— **成品实例**（含 0/1 电池）
   bc_assembly     product_serial(PK), product_unit_id(UNIQUE), employee_id, created_at
                   —— 成品→序列号，与 product_unit **1:1**
-  part_unit       id, product_unit_id, part_id(UNIQUE) —— 零部件挂成品
+  part_unit       id, product_serial(FK→bc_assembly), part_id
+                  —— 零件**实例**（扫到的条码），在 BC 装配站登记
 
 结果（按 battery_id；一测定终身 = battery_id UNIQUE）
   bs_result       id, employee_id, battery_id(UNIQUE), produced_time,
@@ -150,7 +152,9 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 关键约束/索引（摘要）
   fk_bs/pc/wd_result_product_unit  battery_id → product_unit.battery_id
   fk_product_battery_model         product.battery_model_id → battery_model.id
-  uq_fc_result_serial_time, ck_wd_detail_result, ck_battery_model_*
+  fk_product_part_product/part     product_part → product / part
+  fk_part_unit_bc_assembly/part    part_unit → bc_assembly(product_serial) / part
+  uq_fc_result_serial_time, ck_wd_detail_result, ck_battery_model_*, ck_product_part_qty
   idx_*_produced_time（bs/pc/wd）、idx_*_employee、idx_wd_detail_welding_time
 
 ================================================================================
@@ -167,6 +171,9 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                                  product 变成品定义；3 个工单改指成品）
     ※ 期间曾加 bs_result.pass + 视图 v_bs_verdict，后确认 BS 无判定，**已撤销**
 (9) deploy_ops.sh                运维：archive_mode=on / pg_stat_statements / 备份 cron
+(10) product_part_migration.sql  新增 product_part(BOM)；part 改为型号目录(model_id→name)；
+                                 part_unit 改为零件实例并挂 bc_assembly(product_serial)
+                                 （去掉 UNIQUE(part_id) 与 product_unit_id）
 
 ================================================================================
 6. 关键设计决策
@@ -180,7 +187,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   - 型号归产品（product.battery_model_id）；不需要电池实例表；不做 battery_unit(*_id)
   - battery_model 与 product 有意同号（中间产品既是型号又是成品）
   - FC 挂 bc_assembly（按 product_serial）；FC 总在 BC 之后
-  - 不做的：审计列、employee 停用标记之外的可选项、阈值版本化、model 表
+  - part = 零件型号目录(id+name)；product_part = BOM(成品↔型号,含 qty)；part_unit = 零件实例(条码)，挂 bc_assembly
+  - 不做的：审计列、employee 停用标记之外的可选项、阈值版本化
 
 ================================================================================
 7. 运维基建现状

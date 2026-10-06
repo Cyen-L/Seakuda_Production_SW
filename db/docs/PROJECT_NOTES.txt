@@ -83,7 +83,7 @@
 pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
 
 --------------------------------------------------------------------------------
-4. 当前库结构（15 张表）
+4. 当前库结构（16 张表）
 --------------------------------------------------------------------------------
 基础/主数据
   employee       id(PK), name, bs_access, pc_access, wd_access, bc_access,
@@ -95,7 +95,9 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
   product        id(PK), battery_model_id(FK→battery_model, 可空)
                  —— 成品/半成品"定义"；与 battery_model 有意同号
                     (170000/170004 是中间产品，也可作最终商品出售)
-  part           id(PK), model_id（型号/物料编码；**无 model 表，仅文档约定**）
+  part           id(PK), name                              —— 零件**型号**目录
+  product_part   product_id(FK→product, ON DELETE CASCADE) + part_id(FK→part) 复合 PK，
+                 qty(integer NOT NULL default 1, CHECK>0)  —— **BOM**：哪个成品含哪些型号、各几个
   work_order     id(PK), product_id(FK→product), status(CHECK PENDING/PROCESSING/
                  COMPLETED/CANCELLED)  【无生命周期时间戳、无计划数量——按用户决定不加】
 
@@ -104,8 +106,9 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
                  —— 产品不一定含电池，故 battery_id 允许空
   bc_assembly    product_serial(PK), product_unit_id(FK→product_unit, UNIQUE),
                  employee_id(FK), created_at   —— 1:1（一个成品对应一个 unit）
-  part_unit      id(PK), product_unit_id(FK→product_unit), part_id(FK→part)
-                 —— 加 UNIQUE(part_id)：一个物理零件实例只能装一次
+  part_unit      id(PK), product_serial(FK→bc_assembly, ON DELETE CASCADE), part_id(FK→part)
+                 —— 零件**实例**（扫到的条码），在 BC 装配站登记；
+                    不再挂 product_unit、不再有 UNIQUE(part_id)（part 现在是型号）
 
 结果表（一测定终身：battery_id UNIQUE = 每颗每站只有一行）
   bs_result      id(PK, BIGINT), employee_id(FK), battery_id(NOT NULL, UNIQUE),
@@ -196,6 +199,11 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
     （battery_model_id + FK）；三个工单改指新成品。详见 battery_model_proposal.md。
     （注：曾加过 bs_result.pass + 视图 v_bs_verdict，后确认 BS=Battery Sorting 不需要判定，已撤销。）
 
+(10) product_part 重构 product_part_migration.sql（以 postgres 执行，已生效）：
+    新增 product_part(BOM：product ↔ part + qty)；part 由"实例"改为**型号**目录
+    (model_id → name)；part_unit 由"零件挂成品"改为**零件实例**并挂 bc_assembly(product_serial)，
+    去掉 UNIQUE(part_id) 与 product_unit_id。迁移前 part/part_unit/bc_assembly 均 0 行。
+
 --------------------------------------------------------------------------------
 6. 关键设计决策与理由
 --------------------------------------------------------------------------------
@@ -205,7 +213,7 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
   force_pass 仅表示"人工强制通过（覆盖误判）"。PC 明细不记录，只留图像。
 - 结果表与 product_unit 之间**加外键**（`fk_*_result_product_unit`）：`product_unit` 总是先建，再写 BS/PC/WD 结果。早前误以为"结果先于登记"而放弃外键，实为误解（晚登记的是 `product_serial`/bc_assembly）。
 - 条码两层：battery_id=电池包实例 ID；product_serial=BC 装配后的最终成品序列号。
-- part = 物理零件实例（不是型号）；model_id 指向型号/物料编码，但库里不建 model 表。
+- part = 零件**型号**目录(id+name)；product_part = BOM(成品↔型号, 含 qty)；part_unit = 零件**实例**(条码)，在 BC 装配站登记、挂 bc_assembly。
 - BC 记录装配关系，无 pass/fail。
 - bc_assembly 保持 1:1（一个成品对应一个 unit）。
 - product 的 voltage/resistance_range_threshold + holding_duration 全部用于 BS。
