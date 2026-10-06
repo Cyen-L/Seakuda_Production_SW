@@ -35,7 +35,8 @@ set "APPNAME=Seakuda Production DB Manager - %DATESTAMP%"
 set "RELEASE_DIR=release\%APPNAME%"
 
 echo Packaging "%APPNAME%" with PyInstaller...
-"%PYTHON%" -m PyInstaller --name "%APPNAME%" --onedir --windowed --noconfirm main.py
+rem --paths points at the monorepo root so the shared\ package is bundled too.
+"%PYTHON%" -m PyInstaller --name "%APPNAME%" --onedir --windowed --noconfirm --paths "%~dp0..\.." main.py
 if errorlevel 1 (
     echo PyInstaller failed. Exiting.
     pause

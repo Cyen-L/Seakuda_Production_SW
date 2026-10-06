@@ -1,34 +1,21 @@
 # logger.py
-import csv
-from PyQt5.QtCore import QDateTime
-from paths import APP_DIR
+"""Activity log for the DB manager, backed by the shared CSV writer."""
+import os
+import sys
+
+# The shared package lives at the monorepo root. Add it to sys.path so the import
+# works when running from source; build.bat passes the same folder via --paths so
+# PyInstaller bundles it as well.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
+from paths import APP_DIR  # noqa: E402
+from shared.activity_log import HEADERS, ActivityLogger as _ActivityLogger  # noqa: E402
 
 LOG_FILE = APP_DIR / "activity_log.csv"
-HEADERS = ("Time", "Category", "Event", "Details")
 
-class ActivityLogger:
-    """Manage writing logs to a CSV file and provide an interface for adding entries."""
+
+class ActivityLogger(_ActivityLogger):
+    """Activity log written next to the application (with config.ini)."""
 
     def __init__(self):
-        if not LOG_FILE.exists():
-            self._write_header()
-
-    def _write_header(self):
-        try:
-            with LOG_FILE.open("w", newline="", encoding="utf-8") as f:
-                writer = csv.writer(f)
-                writer.writerow(HEADERS)
-        except OSError:
-            pass
-
-    def add_entry(self, category, event, details=""):
-        """Add a log entry, automatically adding the current timestamp."""
-        timestamp = QDateTime.currentDateTime().toString("yyyy-MM-dd HH:mm:ss")
-        entry = (timestamp, str(category), str(event), str(details))
-        try:
-            with LOG_FILE.open("a", newline="", encoding="utf-8") as f:
-                writer = csv.writer(f)
-                writer.writerow(entry)
-        except OSError:
-            pass
-        return entry
+        super().__init__(LOG_FILE)

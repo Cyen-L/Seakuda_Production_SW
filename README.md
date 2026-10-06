@@ -19,6 +19,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 ├─ README.md            本文件（总纲 + 索引 + 关键信息）
 ├─ requirements.txt     应用运行依赖（从源码运行时用；打包 .exe 会内嵌）
 ├─ .gitattributes       换行规范（文本 LF / Windows 脚本 CRLF）
+├─ shared/              跨应用共享代码（目前：activity_log CSV 日志写入器）
 ├─ apps/                四个工站应用（各含自己的 env/ 与 build.bat，独立打包）
 │   ├─ SkSB_Main/       全库通用 CRUD 管理界面
 │   ├─ SkSB_BS/         电池分选（Applent AT526B；旧的远端仓库名为 AT526B）
