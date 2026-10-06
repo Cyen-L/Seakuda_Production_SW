@@ -16,7 +16,7 @@ release/
 repomix-output.xml
 
 # Runtime data & logs (not source)
-**/data/
+apps/*/data/
 app.log
 activity_log.csv
 run_log.csv
