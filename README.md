@@ -119,11 +119,11 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   battery_model   id, name, cell_count, 电压/电阻上下限, holding_duration,
                   voltage/resistance_range_threshold   —— 电池"型号/规格"
                   170000=BUB40-30(4 芯)、170004=BAT360-8(28 芯)
-  product         id, battery_model_id(可空)          —— 成品/半成品"定义"
+  product         id, name(可空), battery_model_id(可空)  —— 成品/半成品"定义"
                   905021→170004、170000→170000、170004→170004
                   （170000/170004 是中间产品，也可作最终商品出售 → 与型号同号）
   part            id, name                              —— 零件**型号**目录（型号id + 名称）
-  product_part    product_id, part_id, qty(复合PK)      —— **BOM**：哪个成品含哪些零件型号、各几个
+  product_part    product_id, part_id, quantity(复合PK) —— **BOM**：哪个成品含哪些零件型号、各几个
   work_order      id, product_id, status
                   260004→905021、WO_BAT04→170000、WO_BAT28→170004
 
@@ -174,6 +174,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 (10) product_part_migration.sql  新增 product_part(BOM)；part 改为型号目录(model_id→name)；
                                  part_unit 改为零件实例并挂 bc_assembly(product_serial)
                                  （去掉 UNIQUE(part_id) 与 product_unit_id）
+(11) product_quantity_name_migration.sql  product_part.qty→quantity；product 增加 name(可空)
 
 ================================================================================
 6. 关键设计决策

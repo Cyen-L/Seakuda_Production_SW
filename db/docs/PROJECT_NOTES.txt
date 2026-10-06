@@ -92,12 +92,12 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
                  + voltage/resistance_range_threshold（均 NOT NULL；CHECK: cell_count>0、
                  voltage_upper>lower、resistance_upper>lower）
                  —— 电池"型号/规格"：170000=BUB40-30(4)、170004=BAT360-8(28)
-  product        id(PK), battery_model_id(FK→battery_model, 可空)
+  product        id(PK), name(可空), battery_model_id(FK→battery_model, 可空)
                  —— 成品/半成品"定义"；与 battery_model 有意同号
                     (170000/170004 是中间产品，也可作最终商品出售)
   part           id(PK), name                              —— 零件**型号**目录
   product_part   product_id(FK→product, ON DELETE CASCADE) + part_id(FK→part) 复合 PK，
-                 qty(integer NOT NULL default 1, CHECK>0)  —— **BOM**：哪个成品含哪些型号、各几个
+                 quantity(integer NOT NULL default 1, CHECK>0)  —— **BOM**：哪个成品含哪些型号、各几个
   work_order     id(PK), product_id(FK→product), status(CHECK PENDING/PROCESSING/
                  COMPLETED/CANCELLED)  【无生命周期时间戳、无计划数量——按用户决定不加】
 
@@ -203,6 +203,9 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
     新增 product_part(BOM：product ↔ part + qty)；part 由"实例"改为**型号**目录
     (model_id → name)；part_unit 由"零件挂成品"改为**零件实例**并挂 bc_assembly(product_serial)，
     去掉 UNIQUE(part_id) 与 product_unit_id。迁移前 part/part_unit/bc_assembly 均 0 行。
+
+(11) product_quantity_name_migration.sql（以 postgres 执行，已生效）：
+    product_part.qty → quantity；product 增加 name(可空)。
 
 --------------------------------------------------------------------------------
 6. 关键设计决策与理由

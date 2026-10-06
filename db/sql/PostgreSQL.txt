@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS "battery_model" (
 );
 CREATE TABLE IF NOT EXISTS "product" (
     "id" VARCHAR(255) NOT NULL,
+    "name" VARCHAR(255),
     "battery_model_id" VARCHAR(255),
     PRIMARY KEY ("id"),
     CONSTRAINT "fk_product_battery_model"
@@ -48,9 +49,9 @@ CREATE TABLE IF NOT EXISTS "part" (
 CREATE TABLE IF NOT EXISTS "product_part" (
     "product_id" VARCHAR(255) NOT NULL,
     "part_id" VARCHAR(255) NOT NULL,
-    "qty" INTEGER NOT NULL DEFAULT 1,
+    "quantity" INTEGER NOT NULL DEFAULT 1,
     PRIMARY KEY ("product_id", "part_id"),
-    CONSTRAINT "ck_product_part_qty" CHECK ("qty" > 0),
+    CONSTRAINT "ck_product_part_quantity" CHECK ("quantity" > 0),
     CONSTRAINT "fk_product_part_product"
         FOREIGN KEY ("product_id") REFERENCES "product"("id")
         ON UPDATE NO ACTION ON DELETE CASCADE,
