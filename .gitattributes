@@ -1,0 +1,28 @@
+# Normalize line endings for a cross-platform repo (Windows dev, Linux server for db/ops).
+# Text defaults to LF; Windows scripts and binary assets are pinned explicitly below.
+* text=auto eol=lf
+
+# Text files: force LF in the repo
+*.py    text eol=lf
+*.sh    text eol=lf
+*.ini   text eol=lf
+*.md    text eol=lf
+*.txt   text eol=lf
+*.json  text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.sql   text eol=lf
+
+# Windows scripts keep CRLF
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+*.ps1   text eol=crlf
+
+# Binary assets: never touch
+*.pt    binary
+*.xls   binary
+*.xlsx  binary
+*.dump  binary
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
