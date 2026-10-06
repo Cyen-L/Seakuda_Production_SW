@@ -108,9 +108,8 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
                  —— 产品不一定含电池，故 battery_id 允许空
   bc_assembly    product_serial(PK), product_unit_id(FK→product_unit, UNIQUE),
                  employee_id(FK), created_at   —— 1:1（一个成品对应一个 unit）
-  part_unit      id(PK), product_serial(FK→bc_assembly, ON DELETE CASCADE), part_id(FK→part)
-                 —— 零件**实例**（扫到的条码），在 BC 装配站登记；
-                    不再挂 product_unit、不再有 UNIQUE(part_id)（part 现在是型号）
+  part_unit      id(PK), product_unit_id(FK→product_unit, ON DELETE CASCADE), part_id(FK→part)
+                 —— 零件**实例**（扫到的条码）；锚 product_unit.id（与 unit_subassembly 一致）
   unit_subassembly  parent_unit_id + child_unit_id 复合 PK（均 FK→product_unit, ON DELETE CASCADE）；
                     child 唯一  —— 某装配实际装入的**子 unit**（多级装配层级链）
 
@@ -214,6 +213,11 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
 (12) product_subassembly_migration.sql（以 postgres 执行，已生效）：
     新增 product_subassembly(BOM 含子产品) 与 unit_subassembly(装配含子 unit) 两张表，
     支持"多级装配 / 嵌套 BOM"（每级一个新实例 + 新序列号，上一级是下一级的子装配）。
+
+(13) part_unit_product_unit_migration.sql（以 postgres 执行，已生效）：
+    part_unit 由"锚 bc_assembly.product_serial"改为"锚 product_unit.id"——因为多级链的
+    底层（电池包）可能没有 bc_assembly；用 unit id 对每级都成立且直连 battery_id。
+    part_unit 当时 0 行，干净改动。
 
 --------------------------------------------------------------------------------
 6. 关键设计决策与理由

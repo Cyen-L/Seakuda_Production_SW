@@ -132,8 +132,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   product_unit    id, wo_id, battery_id(UNIQUE,可空)  —— **成品实例**（含 0/1 电池）
   bc_assembly     product_serial(PK), product_unit_id(UNIQUE), employee_id, created_at
                   —— 成品→序列号，与 product_unit **1:1**
-  part_unit       id, product_serial(FK→bc_assembly), part_id
-                  —— 零件**实例**（扫到的条码），在 BC 装配站登记
+  part_unit       id, product_unit_id(FK→product_unit), part_id
+                  —— 零件**实例**（扫到的条码），锚 product_unit.id
   unit_subassembly parent_unit_id, child_unit_id(UNIQUE) —— 某装配实际装入的**子 unit**（多级装配层级链）
 
 结果（按 battery_id；一测定终身 = battery_id UNIQUE）
@@ -179,6 +179,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 (11) product_quantity_name_migration.sql  product_part.qty→quantity；product 增加 name(可空)
 (12) product_subassembly_migration.sql  新增 product_subassembly(BOM 含子产品) 与
                                         unit_subassembly(装配含子 unit)，支持多级装配
+(13) part_unit_product_unit_migration.sql  part_unit 改锚 product_unit.id（不再锚 bc_assembly.product_serial）
 
 ================================================================================
 6. 关键设计决策

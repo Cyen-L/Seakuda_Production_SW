@@ -218,18 +218,18 @@ CREATE INDEX IF NOT EXISTS "idx_bc_assembly_employee"
     ON "bc_assembly" ("employee_id");
 CREATE TABLE IF NOT EXISTS "part_unit" (
     "id" VARCHAR(255) NOT NULL,
-    "product_serial" VARCHAR(255) NOT NULL,
+    "product_unit_id" BIGINT NOT NULL,
     "part_id" VARCHAR(255) NOT NULL,
     PRIMARY KEY ("id"),
-    CONSTRAINT "fk_part_unit_bc_assembly"
-        FOREIGN KEY ("product_serial") REFERENCES "bc_assembly"("product_serial")
+    CONSTRAINT "fk_part_unit_product_unit"
+        FOREIGN KEY ("product_unit_id") REFERENCES "product_unit"("id")
         ON UPDATE NO ACTION ON DELETE CASCADE,
     CONSTRAINT "fk_part_unit_part"
         FOREIGN KEY ("part_id") REFERENCES "part"("id")
         ON UPDATE NO ACTION ON DELETE NO ACTION
 );
-CREATE INDEX IF NOT EXISTS "idx_part_unit_product_serial"
-    ON "part_unit" ("product_serial");
+CREATE INDEX IF NOT EXISTS "idx_part_unit_product_unit"
+    ON "part_unit" ("product_unit_id");
 CREATE INDEX IF NOT EXISTS "idx_part_unit_part"
     ON "part_unit" ("part_id");
 CREATE TABLE IF NOT EXISTS "unit_subassembly" (
