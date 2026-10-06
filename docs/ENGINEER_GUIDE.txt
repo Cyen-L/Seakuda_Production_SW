@@ -1,0 +1,423 @@
+================================================================================
+ Seakuda 产线数据库 —— 工程师部署与运维手册 (ENGINEER_GUIDE)
+================================================================================
+版本：1.0   日期：2026-10-05
+读者：负责部署 / 运维这套测试数据中台的工程师
+配套文件（见仓库根 README.md 的目录结构）：
+  sql/PostgreSQL.txt      建表 DDL（唯一权威的库结构）
+  sql/schema.sql          纯 DDL，从零部署直接导入
+  ops/deploy_ops.sh       一键部署 备份/WAL归档/监控
+  docs/ops_setup.md       运维要点（备份/NTP/参数）
+  docs/PROJECT_NOTES.txt  项目背景与决策（给接手的人）
+  sql/*.sql               各次结构变更脚本（仅对存量库用）
+================================================================================
+
+
+0. 这份文档能帮你做什么
+--------------------------------------------------------------------------------
+第一部分  从零部署一套新库
+第二部分  结构变更（迁移）怎么做
+第三部分  备份（自动 + 手动）
+第四部分  恢复（如何用备份：整库/单表/时间点）
+第五部分  监控（慢查询、健康检查）
+第六部分  日常运维清单
+第七部分  故障处理 FAQ
+第八部分  安全注意
+第九部分  命令速查
+
+
+================================================================================
+第一部分  从零部署
+================================================================================
+目标环境：Ubuntu Server 26.04 LTS + PostgreSQL 18，单机；库名 production_db。
+
+1.1 操作系统
+  安装 Ubuntu Server 时：
+    - 网络：静态 IP 192.168.100.2/24，**默认网关留空**，DNS 留空（纯二层隔离网）。
+    - 勾选安装 OpenSSH server。
+  装好后：
+    sudo apt update && sudo apt upgrade -y
+    sudo apt install -y curl wget git net-tools htop ufw
+
+1.2 安装 PostgreSQL 18
+    sudo apt install -y postgresql-18 postgresql-contrib-18
+    # postgresql-contrib-18 提供 pg_stat_statements（监控用），务必装
+
+  编辑 /etc/postgresql/18/main/postgresql.conf（8GB 内存参考值）：
+    listen_addresses = '*'
+    shared_buffers = 1GB
+    effective_cache_size = 4GB
+    maintenance_work_mem = 128MB
+    work_mem = 8MB
+    max_connections = 30
+
+  编辑 /etc/postgresql/18/main/pg_hba.conf，末尾加：
+    host    all    all    127.0.0.1/32          md5
+    host    all    all    192.168.100.0/24      md5
+
+    sudo systemctl restart postgresql
+    sudo systemctl enable postgresql
+
+1.3 创建角色与数据库
+    sudo -u postgres psql -c "CREATE USER seakuda WITH PASSWORD '<设一个强口令>';"
+    sudo -u postgres createdb -O seakuda production_db
+
+  【重要 · 所有者】请让**表的所有者**与你之后执行 DDL 的角色一致，避免本项目中
+  出现过的"库 owner=seakuda 但表 owner=postgres、应用无权限"的坑。两种做法二选一：
+    做法 A（推荐）：以 seakuda 导入表结构 → 表归 seakuda，应用天然有权限。
+    做法 B：以 postgres 导入 → 表归 postgres，随后必须给 seakuda 授权（见 1.5）。
+
+1.4 导入表结构
+  sql/schema.sql 已提供 —— 纯表结构（15 张表）。按 1.3 选的做法导入：
+
+    做法 A：
+      psql -h 127.0.0.1 -U seakuda -d production_db -f sql/schema.sql     # 输入口令
+    做法 B：
+      sudo -u postgres psql -d production_db -f sql/schema.sql
+
+  schema.sql 由 sql/PostgreSQL.txt 顶部的 DDL 段抽取而来；若改了结构，请两处同步。
+
+  导入后应得到 15 张表：employee, battery_model, product, part, work_order,
+  product_unit, bs_result, pc_result, pc_image, wd_result, wd_detail, bc_assembly,
+  part_unit, fc_result, fc_detail。
+
+1.5 授权（仅做法 B 需要）
+    sudo -u postgres psql -d production_db <<'SQL'
+    GRANT USAGE ON SCHEMA public TO seakuda;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO seakuda;
+    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO seakuda;
+    ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO seakuda;
+    ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+        GRANT USAGE, SELECT ON SEQUENCES TO seakuda;
+    SQL
+
+1.6 安装 Redis（方案需要，仅监听本机）
+    sudo apt install -y lsb-release curl gpg
+    curl -fsSL https://packages.redis.io/gpg | sudo gpg --dearmor -o /usr/share/keyrings/redis-archive-keyring.gpg
+    sudo chmod 644 /usr/share/keyrings/redis-archive-keyring.gpg
+    echo "deb [signed-by=/usr/share/keyrings/redis-archive-keyring.gpg] https://packages.redis.io/deb $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/redis.list
+    sudo apt update && sudo apt install -y redis
+    # /etc/redis/redis.conf: maxmemory 256mb / maxmemory-policy allkeys-lru / bind 127.0.0.1 ::1
+    sudo systemctl restart redis && sudo systemctl enable redis
+
+1.7 防火墙
+    sudo ufw allow 22/tcp
+    sudo ufw allow 5432/tcp          # 如需从内网连库；仅 API 本机访问可不开
+    sudo ufw enable
+
+1.8 部署应用（见 V3.0 方案，本手册不展开）
+    - 后端 API 监听 8080；终端跑 Edge Agent（本地 SQLite 队列 + 异步上传）。
+    - 应用连接串用 seakuda；连接池建议设上限，别打满 max_connections。
+
+1.9 部署后验证清单
+    sudo -u postgres psql -d production_db -c "\dt"                 # 14 张表
+    sudo -u postgres psql -d production_db -c "SELECT version();"   # PostgreSQL 18.x
+    psql -h 127.0.0.1 -U seakuda -d production_db -c "SELECT count(*) FROM employee;"
+    # 再从内网另一台机器用 seakuda 连一次，确认 pg_hba 生效
+
+
+================================================================================
+第二部分  结构变更（迁移）
+================================================================================
+原则：
+  - 任何 DDL 都要**以表 owner** 执行（做法 A 用 seakuda，做法 B 用 postgres）。
+  - 加约束前先预检存量数据，避免 ALTER 因数据不合规而失败。
+  - 用事务包起来（BEGIN; ... COMMIT;），失败即整体回滚。
+  - 改结构后，记得同步更新 PostgreSQL.txt，保持文档=库。
+
+示例：给 product 加约束前先预检
+  SELECT * FROM product WHERE cell_count <= 0;
+  SELECT * FROM product
+   WHERE voltage_upper_limit <= voltage_lower_limit
+      OR resistance_upper_limit <= resistance_lower_limit;
+
+本仓库中的迁移脚本（**只对已有库用，新库不需要**）：
+  production_db_migration.sql  列改名 + CHECK + UNIQUE
+  optimize_schema.sql          索引 + NOT NULL + BIGINT + wd_detail 约束
+  pc_image_migration.sql       PC 图像拆表
+  grant_app_privileges.sql     授权
+  create_fc_tables.sql         fc_result / fc_detail
+
+执行：sudo -u postgres psql -d production_db -f 脚本.sql
+
+
+================================================================================
+第三部分  备份
+================================================================================
+三层备份（强烈建议全做）：
+
+  ① 每日逻辑备份（pg_dump）
+     作用：能把整个库导出成文件，可恢复到"备份那一刻"，也可单表恢复。
+     位置：/var/backups/postgresql/production_db/production_db_YYYY-MM-DD_HHMM.dump
+     保留：14 天（脚本自动清理更老的）。
+
+  ② 每周物理基础备份（pg_basebackup）
+     作用：PITR 的起点。
+     位置：/var/backups/postgresql/base/<日期>/
+
+  ③ WAL 归档
+     作用：把每笔写操作的日志持续保存，实现"恢复到任意时间点"。
+     位置：/var/backups/postgresql/wal/
+
+3.1 一键部署（推荐）
+    # 把 deploy_ops.sh 传到服务器，然后：
+    sudo bash deploy_ops.sh
+    # 它会：建目录 / 装备份脚本 / 加 cron / 开 WAL 归档 / 装 pg_stat_statements /
+    #       重启一次 / 做首次备份 / 打印验证结果
+
+3.2 手动备份（随时可跑）
+    sudo /usr/local/bin/backup_production_db.sh
+    # 输出示例： [2026-10-05T23:59:01+08:00] backup ok: .../production_db_2026-10-05_2359.dump (1.2M)
+
+3.3 定时任务（cron，root 用户）
+    59 23 * * *     /usr/local/bin/backup_production_db.sh >> /var/log/pg_backup.log 2>&1
+    59 23 * * 0     sudo -u postgres pg_basebackup -D /var/backups/postgresql/base/$(date +\%F) -Ft -z -P >> /var/log/pg_basebackup.log 2>&1
+    # 注意：crontab 里 % 必须写成 \% ；（0 = 周日）
+
+3.4 验证备份可用（很重要，别只顾备份不验证）
+    pg_restore -l /var/backups/postgresql/production_db/xxx.dump | head      # 能列出内容即文件正常
+    ls -lh /var/backups/postgresql/production_db/                          # 文件在、大小合理
+    sudo -u postgres psql -c "SELECT archived_count, failed_count, last_archived_time FROM pg_stat_archiver;"
+    # failed_count 应为 0；archived_count 应随时间增长
+
+3.5 把备份放到别处（防止与数据库同盘一起损坏）
+    在 backup_production_db.sh 末尾加：
+      rsync -a /var/backups/postgresql/ user@<另一台机器或NAS>:/backups/seakuda/
+
+
+================================================================================
+第四部分  恢复（如何使用备份）
+================================================================================
+❗ 恢复是危险操作。**先在一个临时库/临时实例上演练**，确认无误再对生产动手。
+❗ 恢复会覆盖目标数据；动手前先确认、必要时先另存当前数据。
+
+4.1 场景 A：整库恢复到一个新库（最常用、最安全）
+    用途：误删数据后，把备份导出来对照/取回。
+      sudo -u postgres createdb production_db_restore
+      sudo -u postgres pg_restore -d production_db_restore \
+           /var/backups/postgresql/production_db/production_db_YYYY-MM-DD_HHMM.dump
+      # 若导出到已存在的库且要清空重建，用 --clean --if-exists
+    然后连上去查数据，需要的话把行导出/复制回生产库。
+
+4.2 场景 B：只恢复一张表
+      sudo -u postgres pg_restore -d production_db_restore -t employee <dump>
+      # 想恢复进生产库：先 -t 导出成 SQL，再人工导入，避免整体覆盖。
+
+4.3 场景 C：时间点恢复 PITR（恢复到"出事前一刻"）
+    前提：有 ② 基础备份 + ③ WAL 归档。
+    以"恢复到某时刻"为例：
+
+      # 1) 停库
+      sudo systemctl stop postgresql
+      # 2) 另存当前数据目录（万一手滑，可退）
+      sudo mv /var/lib/postgresql/18/main /var/lib/postgresql/18/main.old
+      # 3) 解基础备份到数据目录（base 用 -Ft -z 打的 tar.gz）
+      sudo mkdir -p /var/lib/postgresql/18/main
+      sudo tar -xzf /var/backups/postgresql/base/<日期>/base.tar.gz \
+           -C /var/lib/postgresql/18/main
+      # 4) 配置恢复目标：编辑数据目录下的 postgresql.auto.conf，追加
+      #    restore_command = 'cp /var/backups/postgresql/wal/%f %p'
+      #    recovery_target_time = '2026-10-05 14:23:05+08'   # 要恢复到的时刻（带时区）
+      #    recovery_target_action = 'promote'
+      sudo tee -a /var/lib/postgresql/18/main/postgresql.auto.conf <<'EOF'
+      restore_command = 'cp /var/backups/postgresql/wal/%f %p'
+      recovery_target_time = '2026-10-05 14:23:05+08'
+      recovery_target_action = 'promote'
+      EOF
+      # 5) 放恢复信号文件
+      sudo touch /var/lib/postgresql/18/main/recovery.signal
+      # 6) 修权限
+      sudo chown -R postgres:postgres /var/lib/postgresql/18/main
+      sudo chmod 700 /var/lib/postgresql/18/main
+      # 7) 启动，观察恢复日志
+      sudo systemctl start postgresql
+      sudo tail -f /var/log/postgresql/postgresql-18-main.log
+      #    看到 "recovery stopping before ... " / "database system is ready" 即完成
+      # 8) 成功后，删除增补的 postgresql.auto.conf 行并确认已可写
+
+    说明：
+      - 不写 recovery_target_time 则恢复到"归档里最后的 WAL"。
+      - 时间格式带时区（例：+08）。
+      - 恢复期间库是只读的；recovery_target_action='promote' 到达目标后自动转为可写。
+
+4.4 演练建议
+    每季度做一次：把最新备份 + WAL 恢复到**另一台机器或另一个端口**的实例，
+    确认能起来、数据对得上。备份没验证过 = 不能算有备份。
+
+
+================================================================================
+第五部分  监控
+================================================================================
+5.1 慢查询（需 pg_stat_statements，deploy_ops.sh 已装）
+    -- 按总耗时排序
+    SELECT query, calls, mean_exec_time, total_exec_time
+    FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20;
+    -- 单条最慢
+    SELECT query, calls, mean_exec_time FROM pg_stat_statements
+    ORDER BY mean_exec_time DESC LIMIT 10;
+    重置统计： SELECT pg_stat_statements_reset();
+
+5.2 慢查询日志（log_min_duration_statement = 500ms）
+    日志文件：/var/log/postgresql/postgresql-18-main.log
+    查看：    sudo grep 'duration:' /var/log/postgresql/postgresql-18-main.log | tail -50
+
+5.3 健康检查 SQL（可直接抄）
+    -- 缓存命中率（应 >99%）
+    SELECT datname, round(100.0*blks_hit/(blks_hit+blks_read),2) AS hit_pct
+    FROM pg_stat_database WHERE datname='production_db';
+
+    -- 当前连接数 vs 上限
+    SELECT count(*) AS conns, (SELECT setting::int FROM pg_settings
+      WHERE name='max_connections') AS max_conn FROM pg_stat_activity;
+
+    -- 正在跑的长查询 / 卡住的事务
+    SELECT pid, usename, state, now()-query_start AS dur, left(query,80) AS q
+    FROM pg_stat_activity WHERE state <> 'idle'
+    ORDER BY dur DESC NULLS LAST LIMIT 20;
+
+    -- 各表大小
+    SELECT relname, pg_size_pretty(pg_total_relation_size(oid)) AS size
+    FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r'
+    ORDER BY pg_total_relation_size(oid) DESC;
+
+    -- 归档是否正常（failed_count 必须为 0）
+    SELECT archived_count, failed_count, last_archived_time FROM pg_stat_archiver;
+
+    -- 死元组 / 自动清理（死元组多说明要 vacuum）
+    SELECT relname, n_live_tup, n_dead_tup, last_autovacuum
+    FROM pg_stat_user_tables ORDER BY n_dead_tup DESC LIMIT 10;
+
+5.4 可选的图形化监控
+    装 postgres_exporter + Prometheus + Grafana，看板关注：
+    连接数、慢查询、缓存命中、归档状态、表增长。
+
+5.5 本方案应用侧的降级链（供排查参考）
+    /api/status/{barcode}: L1 Redis → L2 API 内存缓存 → L3 限流查 PG → 未命中返回
+    "UNKNOWN" 并触发声光报警。若大量 UNKNOWN，先查 PG/Redis 是否异常。
+
+
+================================================================================
+第六部分  日常运维清单
+================================================================================
+每日：
+  [ ] /var/log/pg_backup.log 无报错；备份目录有当日 .dump
+  [ ] pg_stat_archiver 的 failed_count 为 0
+  [ ] 磁盘余量充足（备份 + WAL 会占空间）
+每周：
+  [ ] 检查 pg_basebackup 是否成功（/var/log/pg_basebackup.log）
+  [ ] 看 pg_stat_statements 有无新出现的慢查询
+每月：
+  [ ] 检查表体积增长（wd_detail / bs_result 增长最快）
+  [ ] 检查死元组/自动清理
+每季度：
+  [ ] 恢复演练（4.4）
+  [ ] 核对文档（PostgreSQL.txt）与库结构是否一致
+
+
+================================================================================
+第七部分  故障处理 FAQ
+================================================================================
+Q: 应用报 "permission denied for table xxx"
+A: 该角色没有表权限。以表 owner 执行：
+   GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO seakuda;
+
+Q: 执行 DDL 报 "must be owner of table xxx"
+A: 你不是表 owner。查 owner：SELECT relname, pg_get_userbyid(relowner) FROM pg_class
+   WHERE relnamespace='public'::regnamespace AND relkind='r';
+   改用 owner 角色执行（本项目多数表 owner 是 postgres → sudo -u postgres psql）。
+
+Q: 应用报 "column xxx does not exist"
+A: 库结构与代码不一致。对照 PostgreSQL.txt；常见的是改名后代码没跟上
+   （如 check_time → produced_time、image_bytes → pc_image）。
+
+Q: 报 "duplicate key value violates unique constraint"
+A: 撞唯一约束。例如 battery_id 一测定终身（重复上传同一条码）、
+   fc_result 的 (product_serial, produced_time) 幂等键。检查上传是否重复。
+
+Q: 报 "database is not accepting connections" / 连接被打满
+A: 连接数超过 max_connections(30)。查长连接/泄漏：
+   SELECT usename, application_name, state, count(*) FROM pg_stat_activity GROUP BY 1,2,3;
+   必要时终止空闲连接： SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+   WHERE state='idle' AND state_change < now()-interval '1 hour';
+
+Q: WAL 归档失败（failed_count 上涨）
+A: 检查 archive_command 里的目录是否存在、属主是否 postgres、磁盘是否满。
+   SHOW archive_command;  以及 /var/backups/postgresql/wal 的权限。
+   注意：归档持续失败会导致 WAL 堆积、磁盘被撑满。
+
+Q: cron 备份没跑
+A: 确认在对的用户下：sudo crontab -l（root）。
+   看日志 /var/log/pg_backup.log；确认脚本可执行 chmod +x。
+
+Q: 时间戳看起来不对 / 跨设备对不上
+A: 配置 NTP（chrony）。sudo apt install chrony，指定上游时间源；
+   客户端指向 192.168.100.2。见 ops_setup.md。
+
+Q: 我把文档当脚本跑了，一堆 command not found
+A: 别把 .md 当 .sh。脚本文件开头应是 #!/usr/bin/env bash。
+
+Q: sudo -u postgres psql -f ~/xxx.sql 报 "Permission denied"
+A: psql 以 postgres 用户读文件，进不了你的家目录。改用标准输入：
+     sudo -u postgres psql -d production_db < xxx.sql
+   或把脚本放到 postgres 能读的地方：
+     cp xxx.sql /tmp/ && sudo -u postgres psql -d production_db -f /tmp/xxx.sql
+
+
+================================================================================
+第八部分  安全注意
+================================================================================
+- 不要把口令明文写进文档/代码仓库；用环境变量/密钥管理。若必须记录，用完即改。
+- pg_hba.conf 只放行必要来源；listen_addresses 按需收紧（当前是 '*'）。
+- 应用用最小权限角色（seakuda 只给 DML，不给 DDL/TRUNCATE）。
+- 备份文件含全部业务数据，注意存放位置权限与加密；异地备份也要保护。
+- 超级用户 postgres 仅用于运维，不用于应用连接。
+- 定期轮换口令（应用账号、Redis、网关）。
+
+
+================================================================================
+第九部分  命令速查
+================================================================================
+连接（服务器本机，超管）
+  sudo -u postgres psql -d production_db
+
+连接（内网，应用角色）
+  psql -h 192.168.100.2 -U seakuda -d production_db
+
+看表/结构/约束/索引
+  \dt
+  SELECT conrelid::regclass, conname, pg_get_constraintdef(oid) FROM pg_constraint
+   WHERE connamespace='public'::regnamespace ORDER BY 1,2;
+  SELECT tablename, indexname FROM pg_indexes WHERE schemaname='public' ORDER BY 1,2;
+
+手动备份
+  sudo /usr/local/bin/backup_production_db.sh
+
+列出备份内容
+  pg_restore -l <dump>
+
+整库恢复到新库
+  sudo -u postgres createdb production_db_restore
+  sudo -u postgres pg_restore -d production_db_restore <dump>
+
+单表恢复
+  sudo -u postgres pg_restore -d production_db_restore -t <表名> <dump>
+
+归档状态
+  SELECT archived_count, failed_count, last_archived_time FROM pg_stat_archiver;
+
+重启数据库
+  sudo systemctl restart postgresql
+  sudo systemctl status postgresql
+  sudo journalctl -u postgresql -n 50
+
+日志位置
+  /var/log/postgresql/postgresql-18-main.log
+  /var/log/pg_backup.log
+  /var/log/pg_basebackup.log
+
+配置文件
+  /etc/postgresql/18/main/postgresql.conf
+  /etc/postgresql/18/main/pg_hba.conf
+  /var/lib/postgresql/18/main/postgresql.auto.conf   （ALTER SYSTEM 写这里）
+================================================================================

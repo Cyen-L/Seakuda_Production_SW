@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Virtual environments
+env/
+.venv/
+venv/
+
+# Packaging / build outputs
+build/
+dist/
+*.spec
+release/
+
+# Runtime data & logs (not source)
+**/data/
+app.log
+activity_log.csv
+run_log.csv
+
+# Database dumps
+backups/
+
+# Local secrets
+config.ini
+
+# Editor / notebook scratch
+.ipynb_checkpoints/

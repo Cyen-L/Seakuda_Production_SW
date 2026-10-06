@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# deploy_ops.sh - one-shot ops setup for production_db (Ubuntu + PostgreSQL 18)
+#   1) nightly pg_dump backup + 14-day retention
+#   2) WAL archiving (PITR) + weekly base backup
+#   3) monitoring: pg_stat_statements + slow-query log
+#
+# Self-contained: it writes the backup script itself, no second file needed.
+#
+# On the server:
+#   sudo bash deploy_ops.sh
+#
+# Idempotent: ALTER SYSTEM overwrites keys; cron entries are de-duplicated.
+# Performs ONE PostgreSQL restart. Safe to re-run.
+
+set -euo pipefail
+
+DB="production_db"
+ROOT_DIR="/var/backups/postgresql"
+DUMP_DIR="$ROOT_DIR/$DB"
+WAL_DIR="$ROOT_DIR/wal"
+BASE_DIR="$ROOT_DIR/base"
+
+[[ $EUID -eq 0 ]] || { echo "Run as root:  sudo bash deploy_ops.sh"; exit 1; }
+
+pgq() { sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d "$DB" -q -c "$1"; }
+
+echo "== 1/7 directories =="
+mkdir -p "$DUMP_DIR" "$WAL_DIR" "$BASE_DIR"
+chown -R postgres:postgres "$ROOT_DIR"
+
+echo "== 2/7 write backup script =="
+cat > /usr/local/bin/backup_production_db.sh <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+BACKUP_DIR="/var/backups/postgresql/production_db"
+KEEP_DAYS=14
+DB="production_db"
+mkdir -p "$BACKUP_DIR"
+STAMP="$(date +%F_%H%M)"
+OUT="$BACKUP_DIR/${DB}_${STAMP}.dump"
+# works whether invoked as root (sudo -> postgres) or already as postgres
+if [ "$(id -un)" = "postgres" ]; then
+  pg_dump -Fc -d "$DB" -f "$OUT"
+else
+  sudo -u postgres pg_dump -Fc -d "$DB" -f "$OUT"
+fi
+find "$BACKUP_DIR" -name "${DB}_*.dump" -type f -mtime +"$KEEP_DAYS" -delete
+echo "[$(date -Is)] backup ok: $OUT ($(du -h "$OUT" | cut -f1))"
+EOF
+chmod 0755 /usr/local/bin/backup_production_db.sh
+
+echo "== 3/7 cron entries =="
+add_cron() {  # $1 = full cron line, $2 = unique marker used to replace any old entry
+  local line="$1" marker="$2"
+  { crontab -l 2>/dev/null | grep -Fv "$marker" || true; echo "$line"; } | crontab -
+}
+add_cron "59 23 * * * /usr/local/bin/backup_production_db.sh >> /var/log/pg_backup.log 2>&1" "backup_production_db.sh"
+add_cron "59 23 * * 0 sudo -u postgres pg_basebackup -D $BASE_DIR/\$(date +\%F) -Ft -z -P >> /var/log/pg_basebackup.log 2>&1" "pg_basebackup"
+
+echo "== 4/7 detect pg_stat_statements library =="
+MON=0
+if ls /usr/lib/postgresql/*/lib/pg_stat_statements.so >/dev/null 2>&1; then
+  MON=1; echo "found"
+else
+  echo "NOT found -> will skip monitoring preload."
+  echo "            install then re-run:  sudo apt install postgresql-contrib-18"
+fi
+
+echo "== 5/7 apply settings (ALTER SYSTEM) =="
+pgq "ALTER SYSTEM SET archive_mode = 'on';"
+pgq "ALTER SYSTEM SET archive_command = 'test ! -f $WAL_DIR/%f && cp %p $WAL_DIR/%f';"
+pgq "ALTER SYSTEM SET archive_timeout = '300s';"
+pgq "ALTER SYSTEM SET log_min_duration_statement = '500ms';"
+if [[ $MON -eq 1 ]]; then
+  pgq "ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements';"
+  pgq "ALTER SYSTEM SET pg_stat_statements.track = 'all';"
+fi
+
+echo "== 6/7 restart postgresql =="
+systemctl restart postgresql
+sleep 3
+
+echo "== 7/7 extension + first backup + verify =="
+if [[ $MON -eq 1 ]]; then
+  pgq "CREATE EXTENSION IF NOT EXISTS pg_stat_statements;"
+fi
+# run as root: it sudo's to postgres internally
+/usr/local/bin/backup_production_db.sh
+
+echo "-- settings --"
+sudo -u postgres psql -X -d "$DB" -c "SELECT name, setting FROM pg_settings WHERE name IN ('archive_mode','archive_command','archive_timeout','log_min_duration_statement') ORDER BY name;"
+echo "-- extensions --"
+sudo -u postgres psql -X -d "$DB" -c "SELECT extname FROM pg_extension ORDER BY 1;"
+echo "-- archiver --"
+sudo -u postgres psql -X -d "$DB" -c "SELECT archived_count, failed_count FROM pg_stat_archiver;"
+echo "-- backups --"
+ls -lh "$DUMP_DIR"
+echo "== done =="

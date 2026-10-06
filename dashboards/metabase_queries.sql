@@ -1,0 +1,133 @@
+-- metabase_queries.sql
+-- Native-query examples for the Metabase (business) dashboard.
+-- In Metabase: New > Question > Native query, paste the SQL; the {{...}} becomes a
+-- Text variable the user fills in. Save each as a "Saved Question", then arrange
+-- them on a dashboard.
+--
+-- Notes:
+--   * BS has no pass/fail column: the verdict is DERIVED by comparing the measured
+--     max/min against product limits (see queries below). Keep this rule in sync
+--     with the application's logic.
+--   * Results link to units by battery_id (no FK, by design).
+--   * image_bytes is BYTEA: Metabase can't render it inline; use a separate
+--     viewer/API for the image itself.
+
+-- ---------------------------------------------------------------------------
+-- 1) 单颗电池 —— 上下文（属于哪个工单/产品，是否已有成品序列号）
+--    变量：{{battery_id}}
+-- ---------------------------------------------------------------------------
+SELECT pu.id            AS product_unit_id,
+       pu.battery_id,
+       pu.wo_id,
+       wo.product_id,
+       bc.product_serial,
+       bc.created_at    AS bc_time
+FROM product_unit pu
+LEFT JOIN work_order  wo ON wo.id = pu.wo_id
+LEFT JOIN bc_assembly bc ON bc.product_unit_id = pu.id
+WHERE pu.battery_id = {{battery_id}};
+
+-- ---------------------------------------------------------------------------
+-- 2) 单颗电池 —— 各工站结果一览
+--    BS = Battery Sorting 无判定（进表即通过）；PC 用 force_pass（true=人工强制通过）；WD 用 pass
+--    变量：{{battery_id}}
+-- ---------------------------------------------------------------------------
+SELECT 'BS' AS station, b.produced_time AS ts, b.employee_id,
+       b.voltage_max, b.voltage_min, b.voltage_mean,
+       b.resistance_max, b.resistance_min, b.resistance_mean,
+       NULL::boolean AS pass            -- BS 无 pass/fail
+FROM bs_result b
+WHERE b.battery_id = {{battery_id}}
+
+UNION ALL
+SELECT 'PC', pc.produced_time, pc.employee_id,
+       NULL, NULL, NULL, NULL, NULL, NULL,
+       pc.force_pass                    -- PC 无 Fail：true 表示人工强制通过
+FROM pc_result pc WHERE pc.battery_id = {{battery_id}}
+
+UNION ALL
+SELECT 'WD', wd.produced_time, wd.employee_id,
+       NULL, NULL, NULL, NULL, NULL, NULL,
+       wd.pass
+FROM wd_result wd WHERE wd.battery_id = {{battery_id}}
+
+ORDER BY ts;
+
+-- ---------------------------------------------------------------------------
+-- 3) 单颗电池 —— WD 焊点明细
+--    变量：{{battery_id}}
+-- ---------------------------------------------------------------------------
+SELECT d.wd_num, d.welding_location, d.welding_time, d.result,
+       d.peak_current_ka, d.average_current_ka, d.resistance_mo, d.pressure_1_n
+FROM wd_detail d
+JOIN wd_result w ON w.id = d.wd_result_id
+WHERE w.battery_id = {{battery_id}}
+ORDER BY d.wd_num;
+
+-- ---------------------------------------------------------------------------
+-- 4) 单颗电池 —— PC 图像（只取元数据；图像本身 Metabase 不显示）
+--    变量：{{battery_id}}
+-- ---------------------------------------------------------------------------
+SELECT i.pc_result_id, octet_length(i.image_bytes) AS image_bytes
+FROM pc_image i
+JOIN pc_result pc ON pc.id = i.pc_result_id
+WHERE pc.battery_id = {{battery_id}};
+
+-- ---------------------------------------------------------------------------
+-- 5) 单个产品 —— 整链一览（unit → BS/PC/WD → 成品序列号 → FC 次数）
+--    变量：{{product_serial}}
+-- ---------------------------------------------------------------------------
+SELECT pu.id AS product_unit_id, pu.battery_id, wo.id AS work_order_id, wo.product_id,
+       bc.product_serial, bc.created_at AS bc_time,
+       bs.produced_time AS bs_time,
+       pc.produced_time AS pc_time, pc.force_pass,
+       wd.produced_time AS wd_time, wd.pass AS wd_pass,
+       (SELECT count(*) FROM fc_result f WHERE f.product_serial = bc.product_serial) AS fc_tests
+FROM bc_assembly bc
+JOIN product_unit pu ON pu.id = bc.product_unit_id
+LEFT JOIN work_order wo ON wo.id = pu.wo_id
+LEFT JOIN bs_result   bs ON bs.battery_id = pu.battery_id
+LEFT JOIN pc_result   pc ON pc.battery_id = pu.battery_id
+LEFT JOIN wd_result   wd ON wd.battery_id = pu.battery_id
+WHERE bc.product_serial = {{product_serial}};
+
+-- ---------------------------------------------------------------------------
+-- 6) 单个产品 —— FC 每次测试 + 步骤明细
+--    变量：{{product_serial}}
+-- ---------------------------------------------------------------------------
+SELECT r.produced_time AS fc_time, r.pass AS fc_pass, r.employee_id,
+       d.step, d.device, d.action, d.result AS step_result
+FROM fc_result r
+LEFT JOIN fc_detail d ON d.fc_result_id = r.id
+WHERE r.product_serial = {{product_serial}}
+ORDER BY r.produced_time DESC, d.step;
+
+-- ---------------------------------------------------------------------------
+-- 7) 工站每日产量与通过率（WD 为例；BS 的判定同 query 2 的规则）
+--    用途：管理看板的"产量/良率"趋势
+-- ---------------------------------------------------------------------------
+SELECT date_trunc('day', produced_time)::date AS day,
+       count(*)                               AS total,
+       count(*) FILTER (WHERE pass)           AS passed,
+       round(100.0 * count(*) FILTER (WHERE pass) / count(*), 2) AS pass_pct
+FROM wd_result
+GROUP BY 1 ORDER BY 1;
+
+-- ---------------------------------------------------------------------------
+-- 8) 工单进度（按工单统计已产出 unit 数）
+-- ---------------------------------------------------------------------------
+SELECT wo.id AS work_order_id, wo.product_id, wo.status,
+       count(pu.id) AS units
+FROM work_order wo
+LEFT JOIN product_unit pu ON pu.wo_id = wo.id
+GROUP BY wo.id, wo.product_id, wo.status
+ORDER BY wo.id;
+
+-- ---------------------------------------------------------------------------
+-- 9) 各工站当日产量（并排看 5 个工站）
+-- ---------------------------------------------------------------------------
+SELECT 'BS' AS station, count(*) AS today FROM bs_result WHERE produced_time::date = current_date
+UNION ALL SELECT 'PC', count(*) FROM pc_result WHERE produced_time::date = current_date
+UNION ALL SELECT 'WD', count(*) FROM wd_result WHERE produced_time::date = current_date
+UNION ALL SELECT 'FC', count(*) FROM fc_result WHERE produced_time::date = current_date
+UNION ALL SELECT 'BC', count(*) FROM bc_assembly WHERE created_at::date = current_date;

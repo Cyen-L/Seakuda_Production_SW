@@ -1,0 +1,219 @@
+================================================================================
+ Seakuda 产线数据库 —— 总纲 / 索引 (README)
+================================================================================
+最后更新：2026-10-05
+本目录是「电池组装产线自动化测试数据中台」的数据库工程资料。
+层级导航 + 全部关键信息都在本文件；细节见 docs/ 下各文档。
+
+一句话现状：
+  生产库 production_db（PostgreSQL 18）结构已完成评审与优化，
+  并已拆出 battery_model；剩下的主要是「应用代码改造」与「运维/看板落地」。
+
+================================================================================
+1. 目录结构
+================================================================================
+Seakuda DataBase Management/
+├─ README.md            本文件（总纲 + 索引 + 关键信息）
+├─ docs/                文档（背景/手册/方案）
+├─ sql/                 建表与迁移脚本（对库执行的）
+├─ ops/                 运维脚本（备份/WAL/监控/采集）
+├─ dashboards/          Grafana / Metabase 配置
+└─ backups/             备份文件（含迁移前整库 dump）
+
+================================================================================
+2. 文件清单与状态
+================================================================================
+【docs/】
+  PROJECT_NOTES.txt        项目交接笔记：背景、决策、变更史、踩过的坑、命令速查
+  ENGINEER_GUIDE.txt       工程师手册：从零部署、备份、恢复(PITR)、监控、FAQ
+  ops_setup.md             运维基建：备份三层 / WAL 归档 / chrony 对时 / 参数
+  dashboards_setup.md      看板部署：Windows 装 Grafana + Metabase、连库、导入
+  battery_model_proposal.md 电池型号拆分的设计依据（**已实施**）
+
+【sql/】  （✅=已在 production_db 执行；⬜=未执行）
+  PostgreSQL.txt           权威建表 DDL（15 表）+ Installation + V3.0 方案
+  schema.sql               纯 DDL，从零部署直接 psql 导入（由 PostgreSQL.txt 抽取）
+  production_db_migration.sql  存量迁移：check_time→produced_time、product CHECK、
+                               part_unit UNIQUE                                ✅
+  optimize_schema.sql      优化：produced_time 索引、NOT NULL、INTEGER→BIGINT、
+                               wd_detail 约束                                  ✅
+  pc_image_migration.sql   PC 图像拆到 pc_image（含 Phase2 删列，均已执行）      ✅
+  fk_result_product_unit.sql   结果表 battery_id → product_unit 外键            ✅
+  battery_model_migration.sql  拆出 battery_model（型号/阈值）                  ✅
+  create_fc_tables.sql     建 fc_result / fc_detail                             ✅
+  grant_app_privileges.sql 给应用角色 seakuda 授权                              ✅
+  dashboard_readonly_role.sql  建看板只读角色 dash_ro                            ⬜
+  preflight_checks.sql     迁移前数据预检（只读）                                ✅
+  ops_metrics.sql          趋势指标表（供 Grafana 画曲线）                        ⬜
+
+【ops/】
+  deploy_ops.sh            一键部署 备份/WAL归档/监控（自包含）      ✅已运行（见 §7 待补）
+  backup_production_db.sh  每日 pg_dump 备份脚本（deploy 会内嵌一份）
+  collect_ops_metrics.sh   趋势采集脚本（cron 每 5 分钟）             ⬜未执行
+
+【dashboards/】
+  grafana_datasource.yaml  Grafana 数据源 provisioning（uid=prod-db）  ⬜待部署
+  grafana_ops_dashboard.json  Grafana 运维看板（可导入）               ⬜待导入
+  metabase_queries.sql     Metabase 业务查询（单电池/单产品追踪等）      ⬜待导入
+
+【backups/】
+  backup_pre_battery_model.dump  电池型号拆分**前**的整库备份（本机，≈880KB）
+
+================================================================================
+3. 环境与访问
+================================================================================
+服务器：seakuda-production-server
+    OS  Ubuntu 26.04 LTS
+    DB  PostgreSQL 18.6
+    内存 8GB（采购单写 64GB，实际 8GB）
+    IP  192.168.100.2:5432（内网 192.168.100.0/24，无网关）
+    还跑着 Redis（127.0.0.1）与 API（8080，方案规划）
+
+本机（agent 所在 Windows）
+    有网卡 192.168.100.125（在测试内网内，可直连）
+    psql/pg_dump：C:\Program Files\pgAdmin 4\runtime\psql.exe（pg_dump.exe 同目录）
+
+【权限模型 —— 重要】
+    库 owner = seakuda；**表/序列 owner = postgres**。
+    seakuda：原始无权限，2026-10-05 已 GRANT（CRUD + 序列）；**只能 DML**。
+    DDL/迁移/建表/授权 → 必须 **postgres**（表 owner）。
+    postgres 平时用服务器本机 `sudo -u postgres psql`（peer 免密）。
+    （2026-10-05 用户临时给 postgres 设了口令供远程执行迁移；**建议事后轮换**。）
+
+连接示例
+    # 应用角色（远程）
+    psql -h 192.168.100.2 -U seakuda -d production_db
+    # 超管（服务器本机）
+    sudo -u postgres psql -d production_db
+    # 执行脚本（postgres 读不了家目录 → 用 < 重定向或放 /tmp）
+    sudo -u postgres psql -d production_db < xxx.sql
+
+================================================================================
+4. 当前库结构（15 张表）
+================================================================================
+主数据
+  employee        id, name, bs_access, pc_access, wd_access, bc_access, fc_access, active
+  battery_model   id, name, cell_count, 电压/电阻上下限, holding_duration,
+                  voltage/resistance_range_threshold   —— 电池"型号/规格"
+                  170000=BUB40-30(4 芯)、170004=BAT360-8(28 芯)
+  product         id, battery_model_id(可空)          —— 成品/半成品"定义"
+                  905021→170004、170000→170000、170004→170004
+                  （170000/170004 是中间产品，也可作最终商品出售 → 与型号同号）
+  part            id, model_id（无 model 表，仅文档约定）
+  work_order      id, product_id, status
+                  260004→905021、WO_BAT04→170000、WO_BAT28→170004
+
+单元/装配/零件
+  product_unit    id, wo_id, battery_id(UNIQUE,可空)  —— **成品实例**（含 0/1 电池）
+  bc_assembly     product_serial(PK), product_unit_id(UNIQUE), employee_id, created_at
+                  —— 成品→序列号，与 product_unit **1:1**
+  part_unit       id, product_unit_id, part_id(UNIQUE) —— 零部件挂成品
+
+结果（按 battery_id；一测定终身 = battery_id UNIQUE）
+  bs_result       id, employee_id, battery_id(UNIQUE), produced_time,
+                  voltage[], voltage_max/min/mean/range, resistance[], resistance_max/min/mean/range
+                  —— **BS = Battery Sorting，无 pass/fail；能进表即通过**
+  pc_result       id, employee_id, battery_id(UNIQUE), produced_time, force_pass
+                  —— PC 无 Fail；force_pass = 人工强制通过（覆盖视觉误判）
+  pc_image        pc_result_id(PK), image_bytes   —— 每张 PC 检测一张图（1:1）
+  wd_result       id, employee_id, battery_id(UNIQUE), produced_time, pass
+  wd_detail       wd_result_id + wd_num(PK), 焊点坐标/电流/电压/功率/电阻/压力, result∈(OK,NG)
+
+功能测试（按成品序列号）
+  fc_result       id, employee_id, product_serial(FK→bc_assembly), produced_time, pass
+                  —— 允许同一序列号多次；幂等键 UNIQUE(product_serial, produced_time)
+  fc_detail       fc_result_id + step(PK), device, action, result
+
+关键约束/索引（摘要）
+  fk_bs/pc/wd_result_product_unit  battery_id → product_unit.battery_id
+  fk_product_battery_model         product.battery_model_id → battery_model.id
+  uq_fc_result_serial_time, ck_wd_detail_result, ck_battery_model_*
+  idx_*_produced_time（bs/pc/wd）、idx_*_employee、idx_wd_detail_welding_time
+
+================================================================================
+5. 变更历史（时间线，均已执行）
+================================================================================
+(1) 设计评审（只评审、未改库）→ 固定工站语义、一测定终身、PC 无判定等决策
+(2) production_db_migration.sql  列改名 + CHECK + UNIQUE
+(3) grant_app_privileges.sql     应用角色 seakuda 授权
+(4) create_fc_tables.sql         新增 fc_result / fc_detail
+(5) optimize_schema.sql          索引 / NOT NULL / BIGINT / wd_detail 约束
+(6) pc_image_migration.sql       PC 图像拆表（Phase1 建+拷；Phase2 删 image_bytes）
+(7) fk_result_product_unit.sql   结果表 → product_unit 外键（更正早前误解）
+(8) battery_model_migration.sql  拆出 battery_model（阈值/cell_count 从 product 移入；
+                                 product 变成品定义；3 个工单改指成品）
+    ※ 期间曾加 bs_result.pass + 视图 v_bs_verdict，后确认 BS 无判定，**已撤销**
+(9) deploy_ops.sh                运维：archive_mode=on / pg_stat_statements / 备份 cron
+
+================================================================================
+6. 关键设计决策
+================================================================================
+  - 命名 snake_case；库 production_db；PG18；不迁移 TimescaleDB
+  - BS = Battery Sorting，无 pass/fail（进表即通过）
+  - PC = Polarity Check，无 Fail；force_pass=人工强制通过
+  - 一测定终身：结果表 battery_id UNIQUE，不返修复测
+  - product_unit = 成品实例（含 0/1 电池 + n 零件）；bc_assembly 1:1
+  - 一个工单→一种成品型号，产出 n 个同型号成品
+  - 型号归产品（product.battery_model_id）；不需要电池实例表；不做 battery_unit(*_id)
+  - battery_model 与 product 有意同号（中间产品既是型号又是成品）
+  - FC 挂 bc_assembly（按 product_serial）；FC 总在 BC 之后
+  - 不做的：审计列、employee 停用标记之外的可选项、阈值版本化、model 表
+
+================================================================================
+7. 运维基建现状
+================================================================================
+已做（deploy_ops.sh 已运行）：
+  - PostgreSQL：archive_mode=on、archive_timeout=300s、
+    shared_preload_libraries=pg_stat_statements、log_min_duration_statement=500ms
+  - 备份脚本 + cron（每日 23:59 pg_dump；每周日 23:59 pg_basebackup）
+  - WAL 归档目录 /var/backups/postgresql/wal
+待补：
+  - ⚠️ 补跑首次备份：sudo /usr/local/bin/backup_production_db.sh
+     （deploy_ops.sh 第 7 步当时因"以 postgres 调备份脚本"失败）
+  - NTP(chrony) 未配
+  - 备份建议再异地（rsync/scp 到别的机器）
+参数：8GB 内存下沿用现值，暂不调（升级硬件再按 ops_setup.md 调）
+
+================================================================================
+8. 待办 / 下一步
+================================================================================
+[高] 应用代码改造（否则报错）：
+     1) PC 图像改读写 pc_image（pc_result.image_bytes 已删）
+     2) check_time → produced_time
+     3) FC 上传带测试自身的 produced_time（幂等依赖它）
+[高] 🔐 轮换 postgres 口令（迁移时临时设过，且与 seakuda 相同）
+[中] 运维：补跑首次备份；配 NTP；确认归档计数增长
+[中] 看板：跑 dashboard_readonly_role.sql + ops_metrics.sql；装 Grafana/Metabase
+[低] fc_detail 补测量字段；约束/序列名 "1" 后缀清理
+
+================================================================================
+9. 常见坑 / 经验（都踩过）
+================================================================================
+  - 贴 SQL 到 psql 时，别把 shell 命令（sudo ...）一起贴进去
+  - crontab 里 % 要写 \%（如 $(date +\%F)）
+  - ALTER/DROP 需要表 owner（postgres）；seakuda 不是 owner
+  - CREATE TABLE IF NOT EXISTS 不更新已存在的表 → 改结构用 ALTER
+  - sudo -u postgres psql -f ~/x.sql 会 Permission denied（postgres 进不了家目录）
+    → 用 `< x.sql` 重定向，或把脚本放 /tmp
+  - sudo -u postgres /path/script.sh 会让脚本以 postgres 运行；
+    脚本内若又写 sudo -u postgres 会失败（postgres 不在 sudoers）
+  - 别把 .md 当 .sh 脚本跑
+  - 无表权限时 information_schema.columns 返回空 → 用 pg_attribute/pg_constraint
+
+================================================================================
+10. 快速命令
+================================================================================
+看表/约束/索引
+  \dt
+  SELECT conrelid::regclass, conname, pg_get_constraintdef(oid) FROM pg_constraint
+   WHERE connamespace='public'::regnamespace ORDER BY 1,2;
+  SELECT tablename, indexname FROM pg_indexes WHERE schemaname='public' ORDER BY 1,2;
+手动备份
+  sudo /usr/local/bin/backup_production_db.sh
+归档状态
+  SELECT archived_count, failed_count, last_archived_time FROM pg_stat_archiver;
+慢查询
+  SELECT query, calls, mean_exec_time FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20;
+从零部署
+  psql -d production_db -f sql/schema.sql      # 用 sql/ 下的 schema.sql
+================================================================================
