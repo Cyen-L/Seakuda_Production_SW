@@ -1,11 +1,11 @@
 import configparser
-from pathlib import Path
+from paths import APP_DIR
 
-CONFIG_FILE = 'config.ini'
+CONFIG_FILE = APP_DIR / 'config.ini'
 
 def load_config():
     config = configparser.ConfigParser()
-    if not Path(CONFIG_FILE).exists():
+    if not CONFIG_FILE.exists():
         config['database'] = {
             'host': '192.168.100.2',
             'port': '5432',

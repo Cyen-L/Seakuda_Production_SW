@@ -1,9 +1,9 @@
 # logger.py
 import csv
-from pathlib import Path
 from PyQt5.QtCore import QDateTime
+from paths import APP_DIR
 
-LOG_FILE = Path(__file__).with_name("activity_log.csv")
+LOG_FILE = APP_DIR / "activity_log.csv"
 HEADERS = ("Time", "Category", "Event", "Details")
 
 class ActivityLogger:

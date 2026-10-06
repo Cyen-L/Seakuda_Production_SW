@@ -3,4 +3,5 @@
 /build.bat
 /dist
 /env
+/release
 /__pycache__
