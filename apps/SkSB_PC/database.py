@@ -65,9 +65,10 @@ def fetch_unit_work_order(battery_id):
     conn = get_connection()
     cur = conn.cursor()
     cur.execute(
-        'SELECT wo.product_id, wo.status, p.cell_count FROM product_unit pu '
+        'SELECT wo.product_id, wo.status, bm.cell_count FROM product_unit pu '
         'LEFT JOIN work_order wo ON wo.id = pu.wo_id '
         'LEFT JOIN product p ON p.id = wo.product_id '
+        'LEFT JOIN battery_model bm ON bm.id = p.battery_model_id '
         'WHERE pu.battery_id = %s',
         (battery_id,)
     )

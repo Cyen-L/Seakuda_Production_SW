@@ -33,6 +33,14 @@ PRODUCT_HEADER = [
     'resistance_upper_limit', 'resistance_lower_limit', 'holding_duration',
     'voltage_range_threshold', 'resistance_range_threshold',
 ]
+# The BS parameters live on the battery model; product only links to it through
+# battery_model_id. The projection order matches PRODUCT_HEADER.
+PRODUCT_SELECT = (
+    'SELECT p.id, bm.cell_count, bm.voltage_upper_limit, bm.voltage_lower_limit,'
+    ' bm.resistance_upper_limit, bm.resistance_lower_limit, bm.holding_duration,'
+    ' bm.voltage_range_threshold, bm.resistance_range_threshold'
+    ' FROM product p LEFT JOIN battery_model bm ON bm.id = p.battery_model_id'
+)
 WORK_ORDER_HEADER = ['id', 'product_id', 'status']
 # Only these statuses still accept new units, so only they are offered to the operator.
 ACTIVE_WORK_ORDER_STATUSES = ('PENDING', 'PROCESSING')
@@ -286,7 +294,7 @@ class OfflineStore:
         _write_csv_atomic(EMPLOYEE_CSV, EMPLOYEE_HEADER, rows)
 
     def _sync_products(self, cur):
-        cur.execute('SELECT ' + ', '.join(PRODUCT_HEADER) + ' FROM product')
+        cur.execute(PRODUCT_SELECT)
         rows = [dict(zip(PRODUCT_HEADER, row)) for row in cur.fetchall()]
         _write_csv_atomic(PRODUCT_CSV, PRODUCT_HEADER, rows)
 
@@ -355,8 +363,7 @@ class OfflineStore:
         if conn is not None:
             try:
                 cur = conn.cursor()
-                cur.execute('SELECT ' + ', '.join(PRODUCT_HEADER) + ' FROM product WHERE id = %s',
-                            (product_id,))
+                cur.execute(PRODUCT_SELECT + ' WHERE p.id = %s', (product_id,))
                 row = cur.fetchone()
                 cur.close()
                 if row is None:
