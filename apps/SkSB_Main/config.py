@@ -11,7 +11,7 @@ def load_config():
             'port': '5432',
             'dbname': 'production_db',
             'user': 'postgres',
-            'password': 'SkSB1660'
+            'password': ''
         }
         with open(CONFIG_FILE, 'w', encoding='utf-8') as f:
             config.write(f)

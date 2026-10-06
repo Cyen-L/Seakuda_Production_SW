@@ -11,7 +11,7 @@ DATABASE_DEFAULTS = {
     'port': '5432',
     'dbname': 'production_db',
     'user': 'postgres',
-    'password': 'SkSB1660',
+    'password': '',
 }
 
 DETECTION_DEFAULTS = {

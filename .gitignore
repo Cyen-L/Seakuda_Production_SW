@@ -13,6 +13,7 @@ build/
 dist/
 *.spec
 release/
+repomix-output.xml
 
 # Runtime data & logs (not source)
 **/data/
