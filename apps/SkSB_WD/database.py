@@ -21,7 +21,7 @@ def build_pg_dsn(cfg):
     return dict(
         host=cfg.get('PostgreSQL', 'host', fallback='127.0.0.1'),
         port=cfg.getint('PostgreSQL', 'port', fallback=5432),
-        user=cfg.get('PostgreSQL', 'user', fallback='postgres'),
+        user=cfg.get('PostgreSQL', 'user', fallback='seakuda'),
         password=cfg.get('PostgreSQL', 'password', fallback=''),
         dbname=cfg.get('PostgreSQL', 'database', fallback='production_db'),
         connect_timeout=5,

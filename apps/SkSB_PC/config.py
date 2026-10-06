@@ -10,7 +10,7 @@ DATABASE_DEFAULTS = {
     'host': '192.168.100.2',
     'port': '5432',
     'dbname': 'production_db',
-    'user': 'postgres',
+    'user': 'seakuda',
     'password': '',
 }
 

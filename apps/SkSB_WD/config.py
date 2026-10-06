@@ -42,7 +42,7 @@ dir = ./products
 ; Source of the employee dropdown, and target of the weld upload
 host = 127.0.0.1
 port = 5432
-user = postgres
+user = seakuda
 password =
 database = production_db
 employee_table = employee
