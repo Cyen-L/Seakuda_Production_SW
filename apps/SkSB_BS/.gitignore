@@ -1,0 +1,8 @@
+/env
+/__pycache__
+/dist
+/build
+/release
+
+# Local data folder (offline caches, upload queues, activity log — runtime data, not source)
+/data/
