@@ -19,7 +19,6 @@ find exactly 28 cells; anything else is rejected as a count mismatch.
 PROJECT STRUCTURE (DETAILED)
 ----------------------------
 .
-├── build.bat               # Packages the app with PyInstaller and stages a release folder
 ├── camera.py               # CameraWorker thread: reads frames, runs the model, snapshots pack crops
 ├── config.ini              # Runtime settings (auto-generated with defaults; edit as needed)
 ├── config.py               # Loads config.ini, resolves the model path
@@ -40,7 +39,8 @@ PROJECT STRUCTURE (DETAILED)
 INSTALLATION AND STARTING THE PROGRAM
 -------------------------------------
 Packaged build (normal use for operators):
-   - Run "build.bat" once to produce "release\Seakuda Polarity Checker - YYMMDD\".
+   - Run "build.bat pc" from the repository root to produce
+     "apps\SkSB_PC\release\Seakuda Polarity Checker - YYMMDD\".
    - Copy that whole folder to the workstation and double-click the .exe inside it.
    - No Python installation is required on the workstation.
 

@@ -60,8 +60,6 @@ PROJECT STRUCTURE (DETAILED)
 │                            #   the hold timer and the cross-cell range gate.
 ├── test_offline_store.py    # Offline cache / queue / upload tests (run: python test_offline_store.py)
 ├── test_test_session.py     # State machine tests (run: python test_test_session.py)
-├── build.bat                # PyInstaller packaging command
-├── run_repomix.bat          # Regenerates repomix-output.xml (repository snapshot for review)
 ├── README.txt               # This file
 ├── data/                    # Every local CSV file. The first five must exist before startup,
 │                            #   because nothing recreates a missing one:
