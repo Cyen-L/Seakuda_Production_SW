@@ -4,12 +4,12 @@
 版本：1.0   日期：2026-10-05
 读者：负责部署 / 运维这套测试数据中台的工程师
 配套文件（见仓库根 README.md 的目录结构）：
-  sql/PostgreSQL.txt      建表 DDL（唯一权威的库结构）
-  sql/schema.sql          纯 DDL，从零部署直接导入
-  ops/deploy_ops.sh       一键部署 备份/WAL归档/监控
-  docs/ops_setup.md       运维要点（备份/NTP/参数）
-  docs/PROJECT_NOTES.txt  项目背景与决策（给接手的人）
-  sql/*.sql               各次结构变更脚本（仅对存量库用）
+  db/sql/PostgreSQL.txt   建表 DDL（唯一权威的库结构）
+  db/sql/schema.sql       纯 DDL，从零部署直接导入
+  db/ops/deploy_ops.sh    一键部署 备份/WAL归档/监控
+  db/docs/ops_setup.md    运维要点（备份/NTP/参数）
+  db/docs/PROJECT_NOTES.txt 项目背景与决策（给接手的人）
+  db/sql/*.sql            各次结构变更脚本（仅对存量库用）
 ================================================================================
 
 
@@ -68,14 +68,14 @@
     做法 B：以 postgres 导入 → 表归 postgres，随后必须给 seakuda 授权（见 1.5）。
 
 1.4 导入表结构
-  sql/schema.sql 已提供 —— 纯表结构（15 张表）。按 1.3 选的做法导入：
+  db/sql/schema.sql 已提供 —— 纯表结构（15 张表）。按 1.3 选的做法导入：
 
     做法 A：
-      psql -h 127.0.0.1 -U seakuda -d production_db -f sql/schema.sql     # 输入口令
+      psql -h 127.0.0.1 -U seakuda -d production_db -f db/sql/schema.sql   # 输入口令
     做法 B：
-      sudo -u postgres psql -d production_db -f sql/schema.sql
+      sudo -u postgres psql -d production_db -f db/sql/schema.sql
 
-  schema.sql 由 sql/PostgreSQL.txt 顶部的 DDL 段抽取而来；若改了结构，请两处同步。
+  schema.sql 由 db/sql/PostgreSQL.txt 顶部的 DDL 段抽取而来；若改了结构，请两处同步。
 
   导入后应得到 15 张表：employee, battery_model, product, part, work_order,
   product_unit, bs_result, pc_result, pc_image, wd_result, wd_detail, bc_assembly,

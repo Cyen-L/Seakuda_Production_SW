@@ -7,14 +7,14 @@
 
 ## 1. 备份
 
-数据库当前**没有任何备份**，这是最大风险。建议三层：
+备份已通过 `db/ops/deploy_ops.sh` 部署（每日 pg_dump + 每周 pg_basebackup + WAL 归档）。三层设计如下：
 
 ### 1.1 每日逻辑备份（简单、可单表恢复）
 
-`ops/backup_production_db.sh` 已提供（相对仓库根）。部署：
+`db/ops/backup_production_db.sh` 已提供（相对仓库根）。部署：
 
 ```bash
-sudo cp ops/backup_production_db.sh /usr/local/bin/
+sudo cp db/ops/backup_production_db.sh /usr/local/bin/
 sudo chmod +x /usr/local/bin/backup_production_db.sh
 sudo mkdir -p /var/backups/postgresql/production_db
 sudo -u postgres /usr/local/bin/backup_production_db.sh   # 先手动跑一次验证

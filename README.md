@@ -1,36 +1,56 @@
 ================================================================================
- Seakuda 产线数据库 —— 总纲 / 索引 (README)
+ Seakuda 产线数据中台 —— 总纲 / 索引 (README)
 ================================================================================
-最后更新：2026-10-05
-本目录是「电池组装产线自动化测试数据中台」的数据库工程资料。
-层级导航 + 全部关键信息都在本文件；细节见 docs/ 下各文档。
+最后更新：2026-10-06
+本仓库是「电池组装产线自动化测试数据中台」的 monorepo：
+  apps/  四个工站桌面应用（各自独立打包发布）
+  db/    数据库工程资料（文档 / 建表与迁移脚本 / 运维 / 看板）
+本文件是总纲与索引；细节见 db/docs/ 下各文档。
 
 一句话现状：
-  生产库 production_db（PostgreSQL 18）结构已完成评审与优化，
-  并已拆出 battery_model；剩下的主要是「应用代码改造」与「运维/看板落地」。
+  生产库 production_db（PostgreSQL 18）结构已完成评审与优化，并已拆出 battery_model；
+  四个应用已改造以匹配新库结构（produced_time / pc_image）。
+  剩下的主要是「运维收尾（备份/NTP）」与「看板落地」。
 
 ================================================================================
 1. 目录结构
 ================================================================================
-Seakuda DataBase Management/
+Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 ├─ README.md            本文件（总纲 + 索引 + 关键信息）
-├─ docs/                文档（背景/手册/方案）
-├─ sql/                 建表与迁移脚本（对库执行的）
-├─ ops/                 运维脚本（备份/WAL/监控/采集）
-├─ dashboards/          Grafana / Metabase 配置
-└─ backups/             备份文件（含迁移前整库 dump）
+├─ requirements.txt     应用运行依赖（从源码运行时用；打包 .exe 会内嵌）
+├─ .gitattributes       换行规范（文本 LF / Windows 脚本 CRLF）
+├─ apps/                四个工站应用（各含自己的 env/ 与 build.bat，独立打包）
+│   ├─ SkSB_Main/       全库通用 CRUD 管理界面
+│   ├─ SkSB_BS/         电池分选（Applent AT526B；旧的远端仓库名为 AT526B）
+│   ├─ SkSB_PC/         极性检查（YOLO 视觉）
+│   └─ SkSB_WD/         焊接数据（解析焊机 Excel 并上传）
+├─ db/                  数据库工程资料
+│   ├─ docs/            文档（背景/手册/方案）
+│   ├─ sql/             建表与迁移脚本（对库执行的）
+│   ├─ ops/             运维脚本（备份/WAL/监控/采集）
+│   └─ dashboards/      Grafana / Metabase 配置
+└─ backups/             备份文件（含迁移前整库 dump；已 gitignore）
+
+  说明：四个应用由早期四个独立仓库于 2026-10-06 用 git subtree 合并进本 monorepo，
+        历史完整保留。旧的四个 GitHub 仓库（github.com/Cyen-L/*）仍在。
 
 ================================================================================
 2. 文件清单与状态
 ================================================================================
-【docs/】
+【apps/】（四个工站应用；每个含 config.ini.example，本地 config.ini 不入库）
+  SkSB_Main/    通用 CRUD 管理（schema 无关，启动时 introspect 库结构）
+  SkSB_BS/      电池分选：连 AT526B，逐电芯测电压/电阻；离线队列 offline_store.py
+  SkSB_PC/      极性检查：YOLO 视觉判极性；离线队列 offline.py；图像存 pc_image
+  SkSB_WD/      焊接：扫焊机 Excel，按 products/*.json 布局匹配焊点后上传
+
+【db/docs/】
   PROJECT_NOTES.txt        项目交接笔记：背景、决策、变更史、踩过的坑、命令速查
   ENGINEER_GUIDE.txt       工程师手册：从零部署、备份、恢复(PITR)、监控、FAQ
   ops_setup.md             运维基建：备份三层 / WAL 归档 / chrony 对时 / 参数
   dashboards_setup.md      看板部署：Windows 装 Grafana + Metabase、连库、导入
   battery_model_proposal.md 电池型号拆分的设计依据（**已实施**）
 
-【sql/】  （✅=已在 production_db 执行；⬜=未执行）
+【db/sql/】  （✅=已在 production_db 执行；⬜=未执行）
   PostgreSQL.txt           权威建表 DDL（15 表）+ Installation + V3.0 方案
   schema.sql               纯 DDL，从零部署直接 psql 导入（由 PostgreSQL.txt 抽取）
   production_db_migration.sql  存量迁移：check_time→produced_time、product CHECK、
@@ -46,12 +66,12 @@ Seakuda DataBase Management/
   preflight_checks.sql     迁移前数据预检（只读）                                ✅
   ops_metrics.sql          趋势指标表（供 Grafana 画曲线）                        ⬜
 
-【ops/】
+【db/ops/】
   deploy_ops.sh            一键部署 备份/WAL归档/监控（自包含）      ✅已运行（见 §7 待补）
   backup_production_db.sh  每日 pg_dump 备份脚本（deploy 会内嵌一份）
   collect_ops_metrics.sh   趋势采集脚本（cron 每 5 分钟）             ⬜未执行
 
-【dashboards/】
+【db/dashboards/】
   grafana_datasource.yaml  Grafana 数据源 provisioning（uid=prod-db）  ⬜待部署
   grafana_ops_dashboard.json  Grafana 运维看板（可导入）               ⬜待导入
   metabase_queries.sql     Metabase 业务查询（单电池/单产品追踪等）      ⬜待导入
@@ -177,14 +197,14 @@ Seakuda DataBase Management/
 ================================================================================
 8. 待办 / 下一步
 ================================================================================
-[高] 应用代码改造（否则报错）：
-     1) PC 图像改读写 pc_image（pc_result.image_bytes 已删）
-     2) check_time → produced_time
-     3) FC 上传带测试自身的 produced_time（幂等依赖它）
+[已解决] 应用代码改造：PC 已读写 pc_image、BS/PC/WD 均已使用 produced_time
+         （2026-10-05 三个 app 仓库的 "DB schema update" 提交完成；2026-10-06 合并入 monorepo）
+
 [高] 🔐 轮换 postgres 口令（迁移时临时设过，且与 seakuda 相同）
+     —— 明文口令仍留在 git 历史与旧的四个 GitHub 仓库中，唯一真解是轮换
 [中] 运维：补跑首次备份；配 NTP；确认归档计数增长
 [中] 看板：跑 dashboard_readonly_role.sql + ops_metrics.sql；装 Grafana/Metabase
-[低] fc_detail 补测量字段；约束/序列名 "1" 后缀清理
+[低] fc_detail 补测量字段；约束/序列名 "1" 后缀清理；FC 工站尚无对应应用
 
 ================================================================================
 9. 常见坑 / 经验（都踩过）
@@ -215,5 +235,5 @@ Seakuda DataBase Management/
 慢查询
   SELECT query, calls, mean_exec_time FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20;
 从零部署
-  psql -d production_db -f sql/schema.sql      # 用 sql/ 下的 schema.sql
+  psql -d production_db -f db/sql/schema.sql   # 用 db/sql/ 下的 schema.sql
 ================================================================================

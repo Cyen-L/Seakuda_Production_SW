@@ -1,11 +1,12 @@
 ================================================================================
  Seakuda 产线数据库 —— 项目笔记 (PROJECT_NOTES)
 ================================================================================
-最后更新：2026-10-05
+最后更新：2026-10-06
 用途：给未来的 agent / 工程师快速恢复上下文。比 memory 更详细。
-工作目录：C:\Users\LiewChuanNyen\Desktop\Seakuda DataBase Management\
-相关记忆：~/.qwen/projects/c--users-liewchuannyen-desktop-seakuda-database-
-          management/memory/ （decisions.md / db-state.md）
+工作目录：C:\Users\LiewChuanNyen\Documents\Visual Studio Code\Seakuda_Production_SW\
+          （2026-10-06 起为 monorepo：apps/ 四个工站应用 + db/ 数据库资料）
+相关记忆：~/.qwen/projects/c--users-liewchuannyen-documents-visual-studio-code-
+          seakuda-production-sw/memory/
 
 --------------------------------------------------------------------------------
 0. 快速上手（TL;DR）
@@ -16,8 +17,8 @@
 - 客户端用 pgAdmin 自带的 psql：C:\Program Files\pgAdmin 4\runtime\psql.exe
 - 我（agent）只有 seakuda 账号，只能做 DML（读写）；任何 DDL/建表/授权都必须
   由用户在服务器上以 `sudo -u postgres psql` 执行。
-- 数据库目前 14 张表，结构已做完评审+优化，PC 图像已拆到 pc_image。
-- 最要紧的遗留：应用代码还没改（pc_image / produced_time）。
+- 数据库目前 15 张表，结构已做完评审+优化，PC 图像已拆到 pc_image。
+- 应用代码已改造完成（pc_image / produced_time，2026-10-05），2026-10-06 起合入 monorepo。
 
 --------------------------------------------------------------------------------
 1. 项目背景
@@ -232,8 +233,8 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
   - 备份若一直与数据库**同盘**，建议再 rsync/scp 到另一台机器。
 
 --------------------------------------------------------------------------------
-8. 工作目录文件清单（已归类：docs/ sql/ ops/ dashboards/ backups/，见 README.md）
-   下列文件名对应仓库内路径（本文件在 docs/）
+8. 工作目录文件清单（已归类：db/docs/ db/sql/ db/ops/ db/dashboards/ backups/，见 README.md）
+   下列文件名对应仓库内路径（本文件在 db/docs/）
 --------------------------------------------------------------------------------
 PostgreSQL.txt                 建表 DDL + Installation + V3.0 方案（已与库同步）
 schema.sql                     纯 DDL（从 PostgreSQL.txt 抽取），从零部署直接导入
@@ -262,12 +263,12 @@ PROJECT_NOTES.txt              本文件
 --------------------------------------------------------------------------------
 9. 待办 / 下一步
 --------------------------------------------------------------------------------
-[高] 应用代码改造（否则报错）：
-     1) PC 图像改读写 pc_image（pc_result.image_bytes 已不存在）
-     2) check_time → produced_time
-     3) FC 上传时带上测试自身的 produced_time（幂等依赖它）
+[已解决] 应用代码改造：PC 已读写 pc_image、BS/PC/WD 均已使用 produced_time
+         （2026-10-05 完成；2026-10-06 四个仓库合并为 monorepo）
+[高] 🔐 轮换 postgres 口令（明文口令仍在 git 历史与旧的四个 GitHub 仓库中）
 [中] 运维：补跑首次备份；配置 NTP(chrony)；确认 archived_count 开始增长。
-[低] fc_detail 补测量字段；_pkey1/_id_seq1 命名清理；确认表是否曾被重建过。
+[中] 看板：跑 dashboard_readonly_role.sql + ops_metrics.sql；装 Grafana/Metabase
+[低] fc_detail 补测量字段；_pkey1/_id_seq1 命名清理；确认表是否曾被重建过；FC 工站尚无应用。
 
 --------------------------------------------------------------------------------
 10. 经验教训 / 已踩过的坑

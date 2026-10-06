@@ -6,12 +6,12 @@
 数据库：192.168.100.2:5432 / production_db
 
 配套文件（见仓库根 README.md 的目录结构）：
-  sql/dashboard_readonly_role.sql      看板只读角色（先跑这个）
-  sql/ops_metrics.sql                  趋势指标表
-  ops/collect_ops_metrics.sh           趋势采集脚本（cron）
-  dashboards/grafana_datasource.yaml   Grafana 数据源 provisioning
-  dashboards/grafana_ops_dashboard.json Grafana 运维看板（可导入）
-  dashboards/metabase_queries.sql      Metabase 业务查询示例
+  db/sql/dashboard_readonly_role.sql   看板只读角色（先跑这个）
+  db/sql/ops_metrics.sql               趋势指标表
+  db/ops/collect_ops_metrics.sh        趋势采集脚本（cron）
+  db/dashboards/grafana_datasource.yaml   Grafana 数据源 provisioning
+  db/dashboards/grafana_ops_dashboard.json Grafana 运维看板（可导入）
+  db/dashboards/metabase_queries.sql      Metabase 业务查询示例
 ================================================================================
 
 
