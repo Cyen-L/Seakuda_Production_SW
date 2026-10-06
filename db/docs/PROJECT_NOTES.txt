@@ -83,7 +83,7 @@
 pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
 
 --------------------------------------------------------------------------------
-4. 当前库结构（16 张表）
+4. 当前库结构（18 张表）
 --------------------------------------------------------------------------------
 基础/主数据
   employee       id(PK), name, bs_access, pc_access, wd_access, bc_access,
@@ -98,6 +98,8 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
   part           id(PK), name                              —— 零件**型号**目录
   product_part   product_id(FK→product, ON DELETE CASCADE) + part_id(FK→part) 复合 PK，
                  quantity(integer NOT NULL default 1, CHECK>0)  —— **BOM**：哪个成品含哪些型号、各几个
+  product_subassembly  parent_product_id(FK→product, ON DELETE CASCADE) + child_product_id(FK→product)
+                 复合 PK；quantity(integer NOT NULL default 1, CHECK>0)  —— BOM：某产品含某**子产品**、几个
   work_order     id(PK), product_id(FK→product), status(CHECK PENDING/PROCESSING/
                  COMPLETED/CANCELLED)  【无生命周期时间戳、无计划数量——按用户决定不加】
 
@@ -109,6 +111,8 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
   part_unit      id(PK), product_serial(FK→bc_assembly, ON DELETE CASCADE), part_id(FK→part)
                  —— 零件**实例**（扫到的条码），在 BC 装配站登记；
                     不再挂 product_unit、不再有 UNIQUE(part_id)（part 现在是型号）
+  unit_subassembly  parent_unit_id + child_unit_id 复合 PK（均 FK→product_unit, ON DELETE CASCADE）；
+                    child 唯一  —— 某装配实际装入的**子 unit**（多级装配层级链）
 
 结果表（一测定终身：battery_id UNIQUE = 每颗每站只有一行）
   bs_result      id(PK, BIGINT), employee_id(FK), battery_id(NOT NULL, UNIQUE),
@@ -206,6 +210,10 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
 
 (11) product_quantity_name_migration.sql（以 postgres 执行，已生效）：
     product_part.qty → quantity；product 增加 name(可空)。
+
+(12) product_subassembly_migration.sql（以 postgres 执行，已生效）：
+    新增 product_subassembly(BOM 含子产品) 与 unit_subassembly(装配含子 unit) 两张表，
+    支持"多级装配 / 嵌套 BOM"（每级一个新实例 + 新序列号，上一级是下一级的子装配）。
 
 --------------------------------------------------------------------------------
 6. 关键设计决策与理由

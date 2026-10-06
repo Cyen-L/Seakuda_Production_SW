@@ -63,6 +63,22 @@ CREATE TABLE IF NOT EXISTS "product_part" (
 );
 CREATE INDEX IF NOT EXISTS "idx_product_part_part"
     ON "product_part" ("part_id");
+CREATE TABLE IF NOT EXISTS "product_subassembly" (
+    "parent_product_id" VARCHAR(255) NOT NULL,
+    "child_product_id" VARCHAR(255) NOT NULL,
+    "quantity" INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY ("parent_product_id", "child_product_id"),
+    CONSTRAINT "ck_product_subassembly_quantity" CHECK ("quantity" > 0),
+    CONSTRAINT "ck_product_subassembly_not_self" CHECK ("parent_product_id" <> "child_product_id"),
+    CONSTRAINT "fk_product_subassembly_parent"
+        FOREIGN KEY ("parent_product_id") REFERENCES "product"("id")
+        ON UPDATE NO ACTION ON DELETE CASCADE,
+    CONSTRAINT "fk_product_subassembly_child"
+        FOREIGN KEY ("child_product_id") REFERENCES "product"("id")
+        ON UPDATE NO ACTION ON DELETE NO ACTION
+);
+CREATE INDEX IF NOT EXISTS "idx_product_subassembly_child"
+    ON "product_subassembly" ("child_product_id");
 CREATE TABLE IF NOT EXISTS "work_order" (
     "id" VARCHAR(255) NOT NULL,
     "product_id" VARCHAR(255),
@@ -216,6 +232,19 @@ CREATE INDEX IF NOT EXISTS "idx_part_unit_product_serial"
     ON "part_unit" ("product_serial");
 CREATE INDEX IF NOT EXISTS "idx_part_unit_part"
     ON "part_unit" ("part_id");
+CREATE TABLE IF NOT EXISTS "unit_subassembly" (
+    "parent_unit_id" BIGINT NOT NULL,
+    "child_unit_id" BIGINT NOT NULL,
+    PRIMARY KEY ("parent_unit_id", "child_unit_id"),
+    CONSTRAINT "uq_unit_subassembly_child" UNIQUE ("child_unit_id"),
+    CONSTRAINT "ck_unit_subassembly_not_self" CHECK ("parent_unit_id" <> "child_unit_id"),
+    CONSTRAINT "fk_unit_subassembly_parent"
+        FOREIGN KEY ("parent_unit_id") REFERENCES "product_unit"("id")
+        ON UPDATE NO ACTION ON DELETE CASCADE,
+    CONSTRAINT "fk_unit_subassembly_child"
+        FOREIGN KEY ("child_unit_id") REFERENCES "product_unit"("id")
+        ON UPDATE NO ACTION ON DELETE NO ACTION
+);
 
 -- =========================================================
 -- 功能测试结果：fc_result, fc_detail

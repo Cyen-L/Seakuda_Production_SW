@@ -112,7 +112,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
     sudo -u postgres psql -d production_db < xxx.sql
 
 ================================================================================
-4. 当前库结构（16 张表）
+4. 当前库结构（18 张表）
 ================================================================================
 主数据
   employee        id, name, bs_access, pc_access, wd_access, bc_access, fc_access, active
@@ -124,6 +124,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                   （170000/170004 是中间产品，也可作最终商品出售 → 与型号同号）
   part            id, name                              —— 零件**型号**目录（型号id + 名称）
   product_part    product_id, part_id, quantity(复合PK) —— **BOM**：哪个成品含哪些零件型号、各几个
+  product_subassembly parent_product_id, child_product_id, quantity —— BOM：某产品含某**子产品**、几个
   work_order      id, product_id, status
                   260004→905021、WO_BAT04→170000、WO_BAT28→170004
 
@@ -133,6 +134,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                   —— 成品→序列号，与 product_unit **1:1**
   part_unit       id, product_serial(FK→bc_assembly), part_id
                   —— 零件**实例**（扫到的条码），在 BC 装配站登记
+  unit_subassembly parent_unit_id, child_unit_id(UNIQUE) —— 某装配实际装入的**子 unit**（多级装配层级链）
 
 结果（按 battery_id；一测定终身 = battery_id UNIQUE）
   bs_result       id, employee_id, battery_id(UNIQUE), produced_time,
@@ -175,6 +177,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                                  part_unit 改为零件实例并挂 bc_assembly(product_serial)
                                  （去掉 UNIQUE(part_id) 与 product_unit_id）
 (11) product_quantity_name_migration.sql  product_part.qty→quantity；product 增加 name(可空)
+(12) product_subassembly_migration.sql  新增 product_subassembly(BOM 含子产品) 与
+                                        unit_subassembly(装配含子 unit)，支持多级装配
 
 ================================================================================
 6. 关键设计决策
