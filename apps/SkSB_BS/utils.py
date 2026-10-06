@@ -3,6 +3,11 @@ import configparser
 import os
 import sys
 
+# The shared package lives at the monorepo root. Add it to sys.path so `shared.*`
+# imports work when running from source; build.bat passes the same folder via
+# --paths so PyInstaller bundles it as well.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
 # Define constants for serial communication parameters
 BAUDRATES = [4800, 9600, 19200, 38400, 115200]
 BYTESIZES = [5, 6, 7, 8]

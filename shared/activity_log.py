@@ -41,3 +41,11 @@ class ActivityLogger:
         except OSError:
             pass
         return entry
+
+    def clear(self):
+        """Truncate the log, leaving only the header row."""
+        try:
+            with self._open("w") as f:
+                csv.writer(f).writerow(self.headers)
+        except OSError:
+            pass

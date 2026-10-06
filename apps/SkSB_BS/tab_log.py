@@ -1,11 +1,12 @@
 # Import libraries
 import csv
 from pathlib import Path
-from PyQt5.QtCore import QDateTime, Qt
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 # Import local modules
 from utils import data_dir
+from shared.activity_log import ActivityLogger, HEADERS as LOG_HEADERS
 
 class LogTab(QWidget):
     """
@@ -15,10 +16,13 @@ class LogTab(QWidget):
     # Define maximum number of log entries to display, path to the log file, and the headers for the log table.
     MAX_ENTRIES = 2000
     LOG_FILE = Path(data_dir()) / "activity_log.csv"
-    HEADERS = ("Time", "Category", "Event", "Details")
+    HEADERS = LOG_HEADERS
 
     def __init__(self):
         super().__init__()
+
+        # The CSV persistence is handled by the shared writer; this class only renders it.
+        self._logger = ActivityLogger(self.LOG_FILE)
 
         # Initialize the user interface and load existing log entries from the CSV file.
         self.init_ui()
@@ -67,15 +71,9 @@ class LogTab(QWidget):
         Add a new log entry with the specified category, event, and optional details.
         """
 
-        # Retrieve the current timestamp
-        timestamp = QDateTime.currentDateTime().toString("yyyy-MM-dd HH:mm:ss")
-
-        # Generate a new log entry as a tuple
-        entry = (timestamp, str(category), str(event), str(details))
-
-        # Add the new log entry to the table and append it to the CSV file for persistence
+        # Persist the entry (the shared writer supplies the timestamp) and show it in the table.
+        entry = self._logger.add_entry(category, event, details)
         self._add_entry_to_table(entry)
-        self._append_entry(entry)
 
     def load_entries(self):
         """
@@ -119,27 +117,6 @@ class LogTab(QWidget):
         # Scroll to the bottom of the table to show the most recent log entry
         self.table.scrollToBottom()
 
-    def _append_entry(self, entry):
-        """
-        Append a new log entry to the CSV file for persistence.
-        """
-
-        try:
-
-            # Check if the log file exists
-            file_exists = self.LOG_FILE.exists()
-
-            # Read the existing log entries from the CSV file and append the new entry, creating the file if it does not exist.
-            with self.LOG_FILE.open("a", newline="", encoding="utf-8") as file:
-                writer = csv.writer(file)
-                if not file_exists:
-                    writer.writerow(self.HEADERS)
-                writer.writerow(entry)
-
-        # Handle the case where the log file cannot be written to by simply passing, avoiding raising an exception.
-        except OSError:
-            pass
-
     def clear_entries(self):
         """
         Clear all log entries from the table and reset the log file.
@@ -148,12 +125,5 @@ class LogTab(QWidget):
         # Clear all rows from the table widget to remove displayed log entries
         self.table.setRowCount(0)
 
-        try:
-
-            # Overwrite the log file with only the headers, effectively clearing all previous log entries.
-            with self.LOG_FILE.open("w", newline="", encoding="utf-8") as file:
-                csv.writer(file).writerow(self.HEADERS)
-
-        # Handle the case where the log file cannot be cleared by simply passing, avoiding raising an exception.
-        except OSError:
-            pass
+        # Reset the log file back to just its header row.
+        self._logger.clear()
