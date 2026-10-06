@@ -1,0 +1,7 @@
+# Runtime dependencies for running from source.
+# The packaged .exe bundles these via PyInstaller.
+PyQt5==5.15.11
+psycopg2-binary
+numpy
+opencv-python
+ultralytics

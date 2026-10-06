@@ -1,0 +1,6 @@
+/env
+/__pycache__
+/app.log
+/dist
+/build
+/release/*
