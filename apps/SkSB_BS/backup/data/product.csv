@@ -1,3 +1,0 @@
-id,cell_count,voltage_upper_limit,voltage_lower_limit,resistance_upper_limit,resistance_lower_limit,holding_duration,voltage_range_threshold,voltage_sd_threshold,voltage_cov_threshold,resistance_range_threshold,resistance_sd_threshold,resistance_cov_threshold
-BAT28,28,3.3500,3.2500,0.0160,0.0140,1.0000,0.0500,0.0000,0.0000,0.0200,0.0000,0.0000
-BAT04,4,3.3500,3.2500,0.0074,0.0064,1.0000,0.0500,0.0000,0.0000,0.0200,0.0000,0.0000
