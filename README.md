@@ -122,6 +122,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   product         id, name(可空), battery_model_id(可空)  —— 成品/半成品"定义"
                   905021→170004、170000→170000、170004→170004
                   （170000/170004 是中间产品，也可作最终商品出售 → 与型号同号）
+                  battery_model_id = **由 BOM 派生的冗余便捷字段**（真相源是 BOM；见 §6）
   part            id, name                              —— 零件**型号**目录（型号id + 名称）
   product_part    product_id, part_id, quantity(复合PK) —— **BOM**：哪个成品含哪些零件型号、各几个
   product_subassembly parent_product_id, child_product_id, quantity —— BOM：某产品含某**子产品**、几个
@@ -155,7 +156,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   fk_bs/pc/wd_result_product_unit  battery_id → product_unit.battery_id
   fk_product_battery_model         product.battery_model_id → battery_model.id
   fk_product_part_product/part     product_part → product / part
-  fk_part_unit_bc_assembly/part    part_unit → bc_assembly(product_serial) / part
+  fk_part_unit_product_unit/part   part_unit → product_unit / part
   uq_fc_result_serial_time, ck_wd_detail_result, ck_battery_model_*, ck_product_part_qty
   idx_*_produced_time（bs/pc/wd）、idx_*_employee、idx_wd_detail_welding_time
 
@@ -190,10 +191,10 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   - 一测定终身：结果表 battery_id UNIQUE，不返修复测
   - product_unit = 成品实例（含 0/1 电池 + n 零件）；bc_assembly 1:1
   - 一个工单→一种成品型号，产出 n 个同型号成品
-  - 型号归产品（product.battery_model_id）；不需要电池实例表；不做 battery_unit(*_id)
+  - 产品的电池型号：`product.battery_model_id` 是**由 BOM 派生的冗余便捷字段**（真相源 = BOM）；待 BOM 语义定妥后评估移除，届时 BS/PC 改为经 BOM 派生。不需要电池实例表；不做 battery_unit(*_id)
   - battery_model 与 product 有意同号（中间产品既是型号又是成品）
   - FC 挂 bc_assembly（按 product_serial）；FC 总在 BC 之后
-  - part = 零件型号目录(id+name)；product_part = BOM(成品↔型号,含 qty)；part_unit = 零件实例(条码)，挂 bc_assembly
+  - part = 零件型号目录(id+name)；product_part = BOM(成品↔型号,含 qty)；part_unit = 零件实例(条码)，锚 product_unit.id
   - 不做的：审计列、employee 停用标记之外的可选项、阈值版本化
 
 ================================================================================
