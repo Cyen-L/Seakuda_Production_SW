@@ -36,26 +36,25 @@ PRODUCT_HEADER = [
     'resistance_upper_limit', 'resistance_lower_limit', 'holding_duration',
     'voltage_range_threshold', 'resistance_range_threshold',
 ]
-# The BS parameters live on the battery model the product is built from, which is a
-# BOM line of the product model. The projection order matches PRODUCT_HEADER.
+# The BS parameters live on the battery model the product is built from. That battery can
+# sit anywhere under the product - UPS carries it inside its BUB - so the lookup goes
+# through model_battery, which walks the BOM. The projection order matches PRODUCT_HEADER.
 PRODUCT_SELECT = (
     'SELECT p.id, s.cell_count, s.voltage_upper_limit, s.voltage_lower_limit,'
     ' s.resistance_upper_limit, s.resistance_lower_limit, s.holding_duration,'
     ' s.voltage_range_threshold, s.resistance_range_threshold'
     ' FROM model p'
-    ' JOIN bom_line b ON b.parent_model_id = p.id'
-    " JOIN model c ON c.id = b.component_model_id AND c.kind = 'battery'"
-    ' JOIN battery_spec s ON s.model_id = c.id'
+    ' JOIN model_battery mb ON mb.model_id = p.id'
+    ' JOIN battery_spec s ON s.model_id = mb.battery_model_id'
 )
 # The work-order cache. has_battery is not a column of work_order: BS sorts batteries, so a
-# work order whose product is not built from one cannot be run at this station - its
-# parameters (cell count, limits) come from that battery model. Carrying the flag keeps the
-# cached list behaving exactly like the live one.
+# work order for a product that holds none cannot be run at this station - its parameters
+# (cell count, limits) come from that battery model. Carrying the flag keeps the cached list
+# behaving exactly like the live one.
 WORK_ORDER_HEADER = ['id', 'product_model_id', 'status', 'has_battery']
 WORK_ORDER_SELECT = (
     'SELECT w.id, w.product_model_id, w.status,'
-    ' EXISTS (SELECT 1 FROM bom_line b JOIN model c ON c.id = b.component_model_id'
-    "          WHERE b.parent_model_id = w.product_model_id AND c.kind = 'battery')"
+    ' EXISTS (SELECT 1 FROM model_battery mb WHERE mb.model_id = w.product_model_id)'
     ' FROM work_order w'
 )
 # Only these statuses still accept new units, so only they are offered to the operator.
@@ -109,11 +108,10 @@ def _ensure_item(cur, serial_number, wo_id, registered_at):
     cur.execute(
         'SELECT COALESCE('
         '  (SELECT id FROM model WHERE kind = %s AND id = left(%s, 6)),'
-        '  (SELECT c.id FROM work_order w'
-        '     JOIN bom_line b ON b.parent_model_id = w.product_model_id'
-        "     JOIN model c ON c.id = b.component_model_id AND c.kind = %s"
+        '  (SELECT mb.battery_model_id FROM work_order w'
+        '     JOIN model_battery mb ON mb.model_id = w.product_model_id'
         '    WHERE w.id = %s))',
-        ('battery', serial_number, 'battery', wo_id))
+        ('battery', serial_number, wo_id))
     row = cur.fetchone()
     if row is None or row[0] is None:
         raise ValueError(f'cannot tell which battery model {serial_number} belongs to')
@@ -371,7 +369,7 @@ class OfflineStore:
                 if _to_bool(row.get('bs_access')) and _to_bool(row.get('active'), default=True)]
 
     def load_work_orders(self):
-        """Ids of the open work orders this station can run: those built from a battery."""
+        """Ids of the open work orders this station can run: the ones a battery goes into."""
         conn = self.connect()
         if conn is not None:
             try:
@@ -379,10 +377,8 @@ class OfflineStore:
                 cur.execute(
                     'SELECT w.id FROM work_order w'
                     ' WHERE w.status = ANY(%s)'
-                    '   AND EXISTS (SELECT 1 FROM bom_line b'
-                    '                JOIN model c ON c.id = b.component_model_id'
-                    '               WHERE b.parent_model_id = w.product_model_id'
-                    "                 AND c.kind = 'battery')"
+                    '   AND EXISTS (SELECT 1 FROM model_battery mb'
+                    '                WHERE mb.model_id = w.product_model_id)'
                     ' ORDER BY w.id',
                     (list(ACTIVE_WORK_ORDER_STATUSES),))
                 rows = [row[0] for row in cur.fetchall()]

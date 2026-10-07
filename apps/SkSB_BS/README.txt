@@ -165,7 +165,9 @@ Step 3 – Click "Start".
        * Device is connected.
        * All fields are filled (serial, employee, work order, part).
        * The battery model's test parameters can be loaded (the selected work
-         order's product model has a battery BOM line whose battery_spec supplies them).
+         order's product holds a battery - directly, or, as with UPS, inside one
+         of its sub-assemblies; view model_battery says which - and that battery
+         model's battery_spec supplies them).
    - If validation passes, the test begins.
 
 Step 4 – The test proceeds cell by cell:

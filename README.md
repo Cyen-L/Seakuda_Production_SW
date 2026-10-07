@@ -66,7 +66,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 
 【db/sql/】  （要建/重建库看 db/sql/README.md，那里有实测过的四步）
   README.md                脚本索引 + 从零重建步骤
-  schema.sql               全库结构（15 张表，权威 DDL；**生成的，别手改**）
+  schema.sql               全库结构（15 张表 + 1 个视图，权威 DDL；**生成的，别手改**）
   regenerate_schema.py     重新生成 schema.sql（pg_dump 输出 → 去掉 legacy_* 与 psql 元命令）
   seed_master_data.sql     主数据：serial_rule / model / battery_spec / bom_line /
                            employee / work_order（**不含**生产数据）
@@ -80,7 +80,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
      product_part_migration.sql / product_quantity_name_migration.sql /
      product_subassembly_migration.sql / part_unit_product_unit_migration.sql /
      comment_key_columns.sql / timestamp_timezone_fix.sql / item_model_migration.sql /
-     serial_rule_and_dates_migration.sql / bs_result_missing_cells_note.sql
+     serial_rule_and_dates_migration.sql / bs_result_missing_cells_note.sql /
+     model_battery_view_migration.sql
 
 【db/ops/】
   deploy_ops.sh            一键部署 备份/WAL归档/监控（自包含）      ✅已运行（见 §7 待补）
@@ -125,7 +126,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
     sudo -u postgres psql -d production_db < xxx.sql
 
 ================================================================================
-4. 当前库结构（15 张表）
+4. 当前库结构（15 张表 + 1 个视图）
 ================================================================================
 目录（型号）—— 一个表装下零件 / 电池 / 成品
   serial_rule  kind(part|battery|product), prefix_length, length
@@ -142,6 +143,13 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   bom_line     parent_model_id, component_model_id, quantity(复合PK)
                —— **规格 BOM**：某型号由哪些型号、各几个组成。**电池也是一行**，
                   不再是 product 上的一个特例列
+
+派生（视图）
+  model_battery model_id, battery_model_id
+               —— **某型号最终用哪颗电池**，顺着子成品往下递归（UNION，所以 BOM 有
+                  环也不会转不出来）。901050 UPS → 170000 BUB40-30（经过 905051 BUB）。
+                  没电池的型号没有行；一个型号最多一行（一个成品只装一颗电池）。
+                  BS 的四处 + PC/WD 各一处都读它 —— **"电池在不在"这条规则只写一遍**
 
 组织
   employee     id, name, bs_access, pc_access, wd_access, bc_access, fc_access, active
@@ -233,6 +241,10 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 (19) 应用侧：BS / PC / WD 只处理"**工单的成品 BOM 里含电池**"的活。BS 的工单列表按此过滤
      （缓存里带 has_battery）；PC 新增拒绝原因 `no_battery_product`；WD 开测前拒绝整批。
      理由：这三站的参数/布局/检测都来自电池型号，成品由 BC/FC 负责                ✅
+(20) model_battery_view_migration.sql  新增视图 model_battery：某型号（含子成品）最终用
+     哪颗电池，递归 CTE 只写一遍。起因：UPS 的电池在它的 BUB 里，单层 join 看不见，
+     BS 因此列不出 UPS 的工单 —— 而 UPS 是要上 BS 的。BS 的四处 + PC / WD 各一处改读视图；
+     (19) 那条规则随之从**直接**放宽成**递归**                                     ✅
 
 ================================================================================
 6. 关键设计决策
@@ -241,7 +253,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   - BS = Battery Sorting，无 pass/fail（进表即通过）
   - PC = Polarity Check，无 Fail；force_pass=人工强制通过
   - 一测定终身：结果表 battery_id UNIQUE，不返修复测
-  - 一个工单→一种成品型号，产出 n 个同型号成品
+  - 一个工单→一种成品型号，产出 n 个同型号成品；**一个成品→一颗电池**
+    （所以 `model_battery` 每个型号最多一行，BS 一次就能取到唯一那份参数）
   - 型号只有一种：`model`（id=6 位前缀 + name + kind）；电池的规格另放 `battery_spec`。
     电池型号（170000=BUB40-30、170004=BAT360-8）只是 kind='battery' 的型号，
     **不是 product**；成品是装配出来的东西（905051 BUB、905021 48V Battery、901050 UPS…）
@@ -256,9 +269,11 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
     `-c timezone=Asia/Kuala_Lumpur`（应用写的是本地墙钟时间，不设就会整体偏 8 小时；
     cron/看板用服务器 now() 时尤其要对齐）
   - 规则与"哪一天"都放库里，不放各应用的 config 或查询者脑子里：序列号形状在
-    `serial_rule`（BC 不再读 config.ini）；按日统计用生成列 `produced_on` /
-    `welding_on` / `registered_on`，**不要用 `produced_time::date`** —— 后者会随
-    查询者的会话时区给出不同的"天"（应用连的是本地时区，看板/psql 连的是 UTC）
+    `serial_rule`（BC 不再读 config.ini）；「电池会不会装进这个成品」在视图
+    `model_battery`（顺着子成品递归 —— 单层 join 看不见 UPS 的电池，它藏在 BUB 里）；
+    按日统计用生成列 `produced_on` / `welding_on` / `registered_on`，**不要用
+    `produced_time::date`** —— 后者会随查询者的会话时区给出不同的"天"（应用连的是
+    本地时区，看板/psql 连的是 UTC）
   - 不做的：审计列、employee 停用标记之外的可选项、阈值版本化
   - 图片**留在库里**（`pc_image.image_bytes`，2026-10-07 决定）：省掉文件系统与库两份
     存储的同步成本。代价是备份/恢复体积随图片长（约 49 kB/张），到量了再谈出库或归档

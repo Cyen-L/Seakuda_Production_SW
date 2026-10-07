@@ -17,8 +17,9 @@
 - 客户端用 pgAdmin 自带的 psql：C:\Program Files\pgAdmin 4\runtime\psql.exe
 - 我（agent）只有 seakuda 账号，只能做 DML（读写）；任何 DDL/建表/授权都必须
   由用户在服务器上以 `sudo -u postgres psql` 执行。
-- 数据库目前 15 张表，结构已做完评审+优化，并已统一为 item/composition（2026-10-07，见 §5(14)）；
-  同日又加 serial_rule（序列号规则入库）与本地生产日生成列（见 §5(15)）。
+- 数据库目前 15 张表 + 1 个视图，结构已做完评审+优化，并已统一为 item/composition（2026-10-07，见 §5(14)）；
+  同日又加 serial_rule（序列号规则入库）与本地生产日生成列（见 §5(15)），
+  以及视图 model_battery（"某成品里有没有电池"递归化，见 §5(17)）。
   **流程与限制的单一出处是 db/docs/production_flow.md** —— 这条线怎么跑、有哪些
   不能破的规矩，看那一份；本文件是背景与变更史。
 - 应用代码已改造完成（pc_image / produced_time 2026-10-05；item/composition 2026-10-07），
@@ -89,7 +90,7 @@
 pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
 
 --------------------------------------------------------------------------------
-4. 当前库结构（15 张表）
+4. 当前库结构（15 张表 + 1 个视图）
 --------------------------------------------------------------------------------
 目录（型号）—— 一个表装下零件 / 电池 / 成品
   model          id(PK, 6 位前缀), name(NOT NULL), kind∈(part,battery,product)
@@ -112,6 +113,14 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
                     product 6/23）——前 prefix_length 位是型号 id，整串 length 位。
                     BC 站原先把它写在自己的 config.ini，现改从本表读（随型号目录一起），
                     多站共用同一条规则、不会各存一份而漂移。
+
+派生（视图，见 §5(17)）
+  model_battery  model_id, battery_model_id
+                 —— **某型号最终用哪颗电池**，顺着子成品递归（UNION，BOM 有环也不会
+                    转不出来）；没电池的型号没有行，一个型号最多一行（一个成品只装
+                    一颗电池）。901050 UPS → 170000 BUB40-30（经过 905051 BUB）。
+                    "电池在不在这个成品里"这条规则只写这一遍：BS 四处（选工单、缓存
+                    has_battery、建 item 兜底、取测试参数）+ PC 一处 + WD 一处都读它
 
 组织
   employee       id(PK), name, bs_access, pc_access, wd_access, bc_access,
@@ -286,6 +295,21 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
       `<时间戳>::date` 会因提问者不同而算出不同的"哪一天"；按日统计一律用存储的日期列。
     - 迁移前备份 backups/backup_pre_serial_rule_dates.dump；先在 scratch 副本演练。
     详见 db/sql/migrations/serial_rule_and_dates_migration.sql。
+(16) bs_result_missing_cells_note.sql（以 postgres 执行，已生效，2026-10-07）：
+    只写库内注释，不动数据：bs_result.voltage / resistance 为空数组的那 20 行表示
+    "这一行没有逐电芯数据"（历史遗留），**不要删** —— BS 无判定，这一行就是"过了 BS"
+    的证据，其中 4 行还挂着 PC 结果。
+(17) model_battery_view_migration.sql（以 postgres 执行，已生效，2026-10-07）：
+    新增视图 model_battery(model_id, battery_model_id) —— "某型号最终用哪颗电池"，
+    顺着子成品递归（bom_line + model.kind='battery' 的递归 CTE，UNION 所以 BOM 有环
+    也不会转不出来），没电池的型号没有行。
+    起因：BS / PC / WD 判断"工单的成品里有没有电池"时用的是单层 join，只认直接装在
+    成品里的电池；而 UPS(901050) 的 BOM 里只有 PCBA 和 BUB(905051)，电池(170000
+    BUB40-30)在 BUB 里面 —— 于是 BS 列不出 UPS 的工单，可 UPS 是要上 BS 的。
+    改法：规则从六份单层 join（BS 四处、PC 一处、WD 一处）收进这一个视图，判断从
+    "直接有电池"放宽成"有电池（含子成品）"。一个成品只装一颗电池，所以每个型号
+    最多一行；迁移脚本里有 RAISE EXCEPTION 守这条。
+    详见 db/sql/migrations/model_battery_view_migration.sql、production_flow.md §4。
 
 --------------------------------------------------------------------------------
 6. 关键设计决策与理由
@@ -331,7 +355,7 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
 --------------------------------------------------------------------------------
 db/docs/PostgreSQL.txt         旧结构建表 DDL（2026-10-07 迁移前）+ Installation + V3.0 方案
                                ⚠️ 已被 item/composition 取代，仅作历史；权威 DDL 见 db/sql/schema.sql
-db/sql/schema.sql              权威纯 DDL（迁移后由库重新导出，15 张表），从零部署直接导入
+db/sql/schema.sql              权威纯 DDL（迁移后由库重新导出，15 张表 + 视图 model_battery），从零部署直接导入
 db/sql/seed_master_data.sql    主数据（serial_rule / model / battery_spec / bom_line / employee / work_order）
 db/sql/README.md               db/sql 布局说明 + 从零重建四步（短版）
 db/sql/grant_app_privileges.sql 给 seakuda 授权                  ——已执行
@@ -344,6 +368,8 @@ db/sql/migrations/fk_result_product_unit.sql   结果表→product_unit 外键  
 db/sql/migrations/battery_model_migration.sql  拆出 battery_model（型号拆分）    ——已执行
 db/sql/migrations/item_model_migration.sql     统一为 item/composition（model/bom_line/battery_spec；电池进 BOM）——已执行
 db/sql/migrations/serial_rule_and_dates_migration.sql 序列号规则入库（serial_rule）+ 本地生产日生成列（produced_on/welding_on/registered_on）——已执行
+db/sql/migrations/bs_result_missing_cells_note.sql bs_result 空数组的库内注释（历史遗留，别删那些行）——已执行
+db/sql/migrations/model_battery_view_migration.sql 视图 model_battery（某型号含子成品用哪颗电池；BS/PC/WD 六处统一读它）——已执行
 db/ops/backup_production_db.sh 备份脚本（deploy_ops.sh 会内嵌一份）
 db/ops/deploy_ops.sh           一键部署备份/WAL/监控（自包含）   ——已运行（第7步待补）
 db/ops/collect_ops_metrics.sh  趋势采集脚本（cron 每 5 分钟）

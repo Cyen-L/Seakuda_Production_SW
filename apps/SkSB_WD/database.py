@@ -176,10 +176,11 @@ class UnitAlreadyPassed(Exception):
 
 
 def find_work_orders_without_a_battery(cfg, serials):
-    """Return the serials whose work order's product is not built from a battery.
+    """Return the serials whose work order's product no battery goes into.
 
     The station's layouts are keyed by battery model and its job is welding one, so a
-    unit whose work order is something else does not belong here.
+    unit whose work order is something else does not belong here. The battery may sit
+    below the product rather than in it - UPS holds it inside its BUB.
     """
     if not serials:
         return []
@@ -191,10 +192,8 @@ def find_work_orders_without_a_battery(cfg, serials):
                 'SELECT i.serial FROM item i'
                 ' JOIN work_order w ON w.id = i.work_order_id'
                 ' WHERE i.serial = ANY(%s)'
-                '   AND NOT EXISTS (SELECT 1 FROM bom_line b'
-                '                    JOIN model c ON c.id = b.component_model_id'
-                '                   WHERE b.parent_model_id = w.product_model_id'
-                "                     AND c.kind = 'battery')",
+                '   AND NOT EXISTS (SELECT 1 FROM model_battery mb'
+                '                    WHERE mb.model_id = w.product_model_id)',
                 (list(serials),))
             return sorted(row[0] for row in cur.fetchall())
     finally:

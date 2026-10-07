@@ -341,6 +341,35 @@ CREATE TABLE public.model (
 
 
 --
+-- Name: model_battery; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.model_battery AS
+ WITH RECURSIVE reach(model_id, battery_model_id) AS (
+         SELECT b.parent_model_id,
+            b.component_model_id
+           FROM (public.bom_line b
+             JOIN public.model c ON (((c.id)::text = (b.component_model_id)::text)))
+          WHERE ((c.kind)::text = 'battery'::text)
+        UNION
+         SELECT b.parent_model_id,
+            r.battery_model_id
+           FROM (reach r
+             JOIN public.bom_line b ON (((b.component_model_id)::text = (r.model_id)::text)))
+        )
+ SELECT model_id,
+    battery_model_id
+   FROM reach;
+
+
+--
+-- Name: VIEW model_battery; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.model_battery IS 'Which battery model each model ends up holding, through its sub-assemblies: 901050 UPS -> 170000 BUB40-30 goes through 905051 BUB. A model with no battery under it has no row, and a model reaches at most one battery - a product is built from one.';
+
+
+--
 -- Name: pc_image; Type: TABLE; Schema: public; Owner: -
 --
 

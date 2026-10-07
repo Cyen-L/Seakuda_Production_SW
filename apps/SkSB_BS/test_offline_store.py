@@ -242,16 +242,22 @@ def test_sync_cache_mirrors_work_orders():
 
 
 def test_work_orders_whose_product_has_no_battery_are_not_offered():
-    """BS sorts batteries, so a work order for something without one cannot run here."""
+    """BS sorts batteries, so a work order for something without one cannot run here.
+
+    UPS stays on the list: its battery sits inside its BUB, which has_battery (the view
+    model_battery) has already accounted for by the time the cache is written.
+    """
     with _TempCsvDir():
         store = store_mod.OfflineStore(None)
         store_mod._write_csv_atomic(store_mod.WORK_ORDER_CSV, store_mod.WORK_ORDER_HEADER, [
             {'id': 'WO_BUB', 'product_model_id': '905051', 'status': 'PROCESSING',
              'has_battery': True},
             {'id': 'WO_UPS', 'product_model_id': '901050', 'status': 'PROCESSING',
+             'has_battery': True},
+            {'id': 'WO_LCD', 'product_model_id': '902051', 'status': 'PROCESSING',
              'has_battery': False},
         ])
-        assert store.load_work_orders() == ['WO_BUB']
+        assert store.load_work_orders() == ['WO_BUB', 'WO_UPS']
 
 
 def test_online_save_and_flush():
