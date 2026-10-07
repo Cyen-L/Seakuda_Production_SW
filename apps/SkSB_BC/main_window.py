@@ -38,9 +38,8 @@ class MainWindow(QMainWindow):
         # Connect RunTab's log signal to LogTab's add_entry
         self.run_tab.log_signal.connect(self.log_tab.add_entry)
 
-        # React to mode changes and offline upload results
+        # React to mode changes (there is no offline sync on this station)
         self.store.mode_changed.connect(self.on_mode_changed)
-        self.store.sync_finished.connect(self.on_sync_finished)
 
         # Add tabs
         self.tab_widget.addTab(self.run_tab, "Run")
@@ -59,13 +58,6 @@ class MainWindow(QMainWindow):
         self.log_tab.add_entry("Connection", f"{state} mode",
                                "Database reachable" if online else "Database unreachable")
         self.run_tab.load_employees()
-
-    def on_sync_finished(self, uploaded, error):
-        """Log the result of an offline-to-online upload."""
-        if uploaded:
-            self.log_tab.add_entry("Connection", "Offline records uploaded", f"{uploaded} record(s)")
-        if error:
-            self.log_tab.add_entry("Error", "Sync interrupted", error)
 
     def closeEvent(self, event):
         """Stop pending work, then log the close."""
