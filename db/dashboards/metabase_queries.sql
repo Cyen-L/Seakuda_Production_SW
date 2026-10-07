@@ -12,6 +12,11 @@
 --     fc_result.product_serial are FKs to item.serial.
 --   * image_bytes is BYTEA: Metabase can't render it inline; use a separate
 --     viewer/API for the image itself.
+--   * "per day" / "today" ALWAYS uses the STORED date columns
+--     (produced_on / welding_on / registered_on), never produced_time::date.
+--     The stored column pins the local production date (Asia/Kuala_Lumpur), so
+--     the dashboard, a psql session and a cron script cannot disagree about
+--     which day a row belongs to. See queries 7 and 9.
 
 -- ---------------------------------------------------------------------------
 -- 1) 单颗电池 —— 上下文（属于哪个工单/产品，是否已有成品序列号）
@@ -114,13 +119,16 @@ ORDER BY r.produced_time DESC, d.step;
 -- ---------------------------------------------------------------------------
 -- 7) 工站每日产量与通过率（WD 为例；BS 的判定同 query 2 的规则）
 --    用途：管理看板的"产量/良率"趋势
+--    按日分组用 produced_on（存储的本地生产日），不要用 produced_time::date ——
+--    后者取的是会话时区的日期，看板/psql/cron 各自身处不同时区会算出不同的
+--    "哪一天"。wd_detail 按焊接日则用 welding_on。
 -- ---------------------------------------------------------------------------
-SELECT date_trunc('day', produced_time)::date AS day,
+SELECT produced_on AS day,
        count(*)                               AS total,
        count(*) FILTER (WHERE pass)           AS passed,
        round(100.0 * count(*) FILTER (WHERE pass) / count(*), 2) AS pass_pct
 FROM wd_result
-GROUP BY 1 ORDER BY 1;
+GROUP BY produced_on ORDER BY produced_on;
 
 -- ---------------------------------------------------------------------------
 -- 8) 工单进度（按工单统计已登记 item 数）
@@ -134,11 +142,13 @@ ORDER BY wo.id;
 
 -- ---------------------------------------------------------------------------
 -- 9) 各工站当日产量（并排看 5 个工站）
+--    当日过滤一律用存储的本地日期列（produced_on / registered_on），不要用
+--    produced_time::date —— 理由见 query 7 的注释。
 -- ---------------------------------------------------------------------------
-SELECT 'BS' AS station, count(*) AS today FROM bs_result WHERE produced_time::date = current_date
-UNION ALL SELECT 'PC', count(*) FROM pc_result WHERE produced_time::date = current_date
-UNION ALL SELECT 'WD', count(*) FROM wd_result WHERE produced_time::date = current_date
-UNION ALL SELECT 'FC', count(*) FROM fc_result WHERE produced_time::date = current_date
+SELECT 'BS' AS station, count(*) AS today FROM bs_result WHERE produced_on = current_date
+UNION ALL SELECT 'PC', count(*) FROM pc_result WHERE produced_on = current_date
+UNION ALL SELECT 'WD', count(*) FROM wd_result WHERE produced_on = current_date
+UNION ALL SELECT 'FC', count(*) FROM fc_result WHERE produced_on = current_date
 UNION ALL SELECT 'BC', count(*)
   FROM item i JOIN model m ON m.id = i.model_id
- WHERE m.kind = 'product' AND i.registered_at::date = current_date;
+ WHERE m.kind = 'product' AND i.registered_on = current_date;

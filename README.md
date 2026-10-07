@@ -65,10 +65,10 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 
 【db/sql/】  （要建/重建库看 db/sql/README.md，那里有实测过的四步）
   README.md                脚本索引 + 从零重建步骤
-  schema.sql               全库结构（14 张表，权威 DDL；由迁移后的库导出，
+  schema.sql               全库结构（15 张表，权威 DDL；由迁移后的库导出，
                            已去掉 psql 元命令，pgAdmin/DBeaver 都能导入）
-  seed_master_data.sql     主数据：model / battery_spec / bom_line / employee / work_order
-                           （**不含**生产数据）
+  seed_master_data.sql     主数据：serial_rule / model / battery_spec / bom_line /
+                           employee / work_order（**不含**生产数据）
   grant_app_privileges.sql 给应用角色 seakuda 授权（ALL TABLES + 默认权限）      ✅
   preflight_checks.sql     迁移前数据预检（只读）
   dashboard_readonly_role.sql  建看板只读角色 dash_ro                            ⬜
@@ -78,7 +78,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
      fk_result_product_unit.sql / battery_model_migration.sql / create_fc_tables.sql /
      product_part_migration.sql / product_quantity_name_migration.sql /
      product_subassembly_migration.sql / part_unit_product_unit_migration.sql /
-     comment_key_columns.sql / timestamp_timezone_fix.sql / item_model_migration.sql
+     comment_key_columns.sql / timestamp_timezone_fix.sql / item_model_migration.sql /
+     serial_rule_and_dates_migration.sql
 
 【db/ops/】
   deploy_ops.sh            一键部署 备份/WAL归档/监控（自包含）      ✅已运行（见 §7 待补）
@@ -123,9 +124,12 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
     sudo -u postgres psql -d production_db < xxx.sql
 
 ================================================================================
-4. 当前库结构（14 张表）
+4. 当前库结构（15 张表）
 ================================================================================
 目录（型号）—— 一个表装下零件 / 电池 / 成品
+  serial_rule  kind(part|battery|product), prefix_length, length
+               —— **序列号规则**：前 prefix_length 位是型号 id，整体 length 位。
+                  放库里而不是各应用 config，规则不会在五个应用之间漂移
   model        id, name, kind∈(part,battery,product)
                —— **型号目录**。id 就是序列号前 6 位，kind 决定它属于哪一类。
                   零件 410067 PCBA(BUB)…｜电池 170000 BUB40-30、170004 BAT360-8
@@ -217,6 +221,10 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
     ※ 同日应用侧：BC 重写为 item/composition（电池不再是特例）；BS 写 item（离线队列
       product_unit.csv → item.csv）；PC / WD 改指 item / model；Main 向导改写
       model / bom_line；schema.sql 由迁移后的库重新导出
+(17) serial_rule_and_dates_migration.sql  新增 serial_rule（序列号规则入库，BC 不再读
+                                 config.ini）+ 按日统计的时间戳加**生成列**
+                                 produced_on / welding_on / registered_on（本地生产日，
+                                 不随查询者的会话时区变）                            ✅
 
 ================================================================================
 6. 关键设计决策
@@ -239,6 +247,10 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   - 时间戳：列一律 timestamptz；**服务器保持 Etc/UTC**，五个应用都在连接时显式
     `-c timezone=Asia/Kuala_Lumpur`（应用写的是本地墙钟时间，不设就会整体偏 8 小时；
     cron/看板用服务器 now() 时尤其要对齐）
+  - 规则与"哪一天"都放库里，不放各应用的 config 或查询者脑子里：序列号形状在
+    `serial_rule`（BC 不再读 config.ini）；按日统计用生成列 `produced_on` /
+    `welding_on` / `registered_on`，**不要用 `produced_time::date`** —— 后者会随
+    查询者的会话时区给出不同的"天"（应用连的是本地时区，看板/psql 连的是 UTC）
   - 不做的：审计列、employee 停用标记之外的可选项、阈值版本化
 
 ================================================================================

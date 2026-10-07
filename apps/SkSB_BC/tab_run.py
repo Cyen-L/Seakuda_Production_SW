@@ -18,7 +18,7 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
 import serials
 import tasks
 from assembly import AssemblySession, ScanProblem
-from serials import SerialProblem
+from serials import SerialProblem, SerialRules
 
 # What the next Enter in the scan box means.
 STATE_IDLE = 'idle'            # no work order chosen yet
@@ -45,8 +45,8 @@ class RunTab(QWidget):
         self.wo_id = None
         self.bom_lines = {}        # {(kind, model id): quantity}
         self.tree = set()          # product models reachable from the product's BOM
-        self.serials = serials.rules()   # the serial format rules from config.ini
-        self.known = {}            # {kind: {model id}} read from the catalogues
+        self.serials = None        # built from serial_rule once the rules are loaded
+        self.known = {}            # {kind: {model id}} read from the model catalogue
         self.serial = None         # the scanned assembled-unit serial
         self.state = STATE_IDLE
         self.init_ui()
@@ -116,8 +116,10 @@ class RunTab(QWidget):
         tasks.run_in_background(self.store.load_catalogs,
                                 self._catalogs_loaded, self._load_failed, parent=self)
 
-    def _catalogs_loaded(self, known):
-        self.known = known
+    def _catalogs_loaded(self, catalogs):
+        self.known = catalogs['models']
+        prefix_length, lengths = catalogs['serial_rules']
+        self.serials = SerialRules(prefix_length, lengths) if lengths else None
 
     def load_work_orders(self):
         self.wo_combo.clear()
@@ -186,8 +188,9 @@ class RunTab(QWidget):
 
     def _classify(self, code, kinds=None):
         """(kind, model) for a scanned code, or None after showing the problem."""
-        if not self.known:
-            self._warn("the model list has not loaded yet - press 'Refresh work orders'")
+        if self.serials is None or not self.known:
+            self._warn("the model list and serial rules have not loaded - "
+                       "press 'Refresh work orders'")
             return None
         try:
             return self.serials.classify(code, self.known, kinds)

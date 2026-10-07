@@ -11,10 +11,10 @@
 # 1) 建库
 sudo -u postgres createdb production_db
 
-# 2) 表结构 —— 14 张表
+# 2) 表结构 —— 15 张表
 sudo -u postgres psql -d production_db -f db/sql/schema.sql
 
-# 3) 主数据 —— 型号 / 电池规格 / BOM / 员工 / 工单
+# 3) 主数据 —— 序列号规则 / 型号 / 电池规格 / BOM / 员工 / 工单
 sudo -u postgres psql -d production_db -f db/sql/seed_master_data.sql
 
 # 4) 给应用角色授权（五个应用一律用 seakuda）
@@ -43,8 +43,8 @@ composition / 各结果表）故意不在 seed 里**，重建出来就是干净�
 
 | 文件 | 用途 | 什么时候用 |
 |---|---|---|
-| `schema.sql` | 全库结构（14 张表，权威 DDL） | 建新库 |
-| `seed_master_data.sql` | 主数据：model / battery_spec / bom_line / employee / work_order | 建新库 |
+| `schema.sql` | 全库结构（15 张表，权威 DDL） | 建新库 |
+| `seed_master_data.sql` | 主数据：serial_rule / model / battery_spec / bom_line / employee / work_order | 建新库 |
 | `grant_app_privileges.sql` | 给 `seakuda` 授权（含 `ALTER DEFAULT PRIVILEGES`） | 建新库 / 加表之后 |
 | `preflight_checks.sql` | 迁移前只读预检 | 排障 / 做迁移前 |
 | `dashboard_readonly_role.sql` | 看板只读角色 `dash_ro` | 装 Metabase / Grafana 时 |
@@ -69,6 +69,7 @@ part_unit_product_unit_migration.sql  part_unit 改锚 product_unit.id
 comment_key_columns.sql            关键列注释（随 item/composition 退役）
 timestamp_timezone_fix.sql         修正存量时间戳（差一个工站时区）
 item_model_migration.sql           统一为 item / composition（model / bom_line 合并）
+serial_rule_and_dates_migration.sql  序列号规则入库（serial_rule）+ 本地生产日生成列
 ```
 
 最后一条之后，`product_unit` / `bc_assembly` / `part_unit` / `unit_subassembly` /

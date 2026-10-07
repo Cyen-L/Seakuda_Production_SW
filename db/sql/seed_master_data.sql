@@ -1,5 +1,5 @@
 -- seed_master_data.sql — the catalogue a fresh database needs to be usable:
--- model, battery_spec, bom_line, employee and work_order.
+-- serial_rule, model, battery_spec, bom_line, employee and work_order.
 --
 -- It deliberately holds NO production data: no item, no composition, no results.
 -- Taken from production_db on 2026-10-07, in an order that satisfies the foreign
@@ -10,6 +10,11 @@
 -- If the catalogue changes in production, regenerate this file.
 
 BEGIN;
+
+-- serial_rule: 3 row(s) - how a serial is shaped, per kind of model
+INSERT INTO "serial_rule" (kind, prefix_length, length) VALUES ('battery', 6, 16);
+INSERT INTO "serial_rule" (kind, prefix_length, length) VALUES ('part', 6, 16);
+INSERT INTO "serial_rule" (kind, prefix_length, length) VALUES ('product', 6, 23);
 
 -- employee: 1 row(s)
 INSERT INTO "employee" (id, name, bs_access, pc_access, wd_access, bc_access, fc_access, active) VALUES ('LOCAL', 'Local', true, true, true, true, true, true);

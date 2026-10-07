@@ -17,7 +17,8 @@
 - 客户端用 pgAdmin 自带的 psql：C:\Program Files\pgAdmin 4\runtime\psql.exe
 - 我（agent）只有 seakuda 账号，只能做 DML（读写）；任何 DDL/建表/授权都必须
   由用户在服务器上以 `sudo -u postgres psql` 执行。
-- 数据库目前 14 张表，结构已做完评审+优化，并已统一为 item/composition（2026-10-07，见 §5(14)）。
+- 数据库目前 15 张表，结构已做完评审+优化，并已统一为 item/composition（2026-10-07，见 §5(14)）；
+  同日又加 serial_rule（序列号规则入库）与本地生产日生成列（见 §5(15)）。
 - 应用代码已改造完成（pc_image / produced_time 2026-10-05；item/composition 2026-10-07），
   2026-10-06 起合入 monorepo。
 
@@ -86,7 +87,7 @@
 pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
 
 --------------------------------------------------------------------------------
-4. 当前库结构（14 张表）
+4. 当前库结构（15 张表）
 --------------------------------------------------------------------------------
 目录（型号）—— 一个表装下零件 / 电池 / 成品
   model          id(PK, 6 位前缀), name(NOT NULL), kind∈(part,battery,product)
@@ -103,6 +104,12 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
                  复合 PK；quantity(integer NOT NULL, CHECK>0)；CHECK 不能自引用
                  —— **规格 BOM**：某型号由哪些型号、各几个组成。**电池也是一行**
                     （不再挂在 product 的特例列上）
+  serial_rule    kind(PK, CHECK∈part/battery/product), prefix_length(CHECK 1..16),
+                 length(CHECK prefix_length..64)
+                 —— **序列号规则**：每类 kind 一行（现 part 6/16、battery 6/16、
+                    product 6/23）——前 prefix_length 位是型号 id，整串 length 位。
+                    BC 站原先把它写在自己的 config.ini，现改从本表读（随型号目录一起），
+                    多站共用同一条规则、不会各存一份而漂移。
 
 组织
   employee       id(PK), name, bs_access, pc_access, wd_access, bc_access,
@@ -113,7 +120,7 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
 实物 —— 一切有条码的东西都是 item
   item           id(PK, BIGINT 自增), serial(UNIQUE), model_id(FK→model),
                  work_order_id(FK→work_order, 可空), registered_at(NOT NULL, default now()),
-                 registered_by(FK→employee, 可空)
+                 registered_by(FK→employee, 可空), registered_on(本地登记日生成列，见下)
                  —— 零件实例（条码）、电池、成品**同一种东西**：电池在被装配前就由 BS
                     登记成 item；成品在 BC 分配印刷序列号时成为 item。一条实物一行
 
@@ -126,6 +133,8 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
                     WHERE removed_at IS NULL 保证一个件同一时刻只在一个成品里
 
 结果表（一测定终身：battery_id / product_serial UNIQUE = 每颗每站只有一行；均 FK→item.serial）
+  注：bs/pc/wd/fc_result 均新增 produced_on（本地生产日生成列），wd_detail 增
+      welding_on，item 增 registered_on —— 均为 STORED 生成列、各带索引，见下方"本地生产日"
   bs_result      id(PK, BIGINT), employee_id(FK), battery_id(NOT NULL, UNIQUE),
                  produced_time, voltage(numeric[]), voltage_max/min/mean/range,
                  resistance(numeric[]), resistance_max/min/mean/range
@@ -160,6 +169,15 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
   fc_detail      fc_result_id(FK→fc_result ON DELETE CASCADE) + step(integer) 复合 PK
                  device, action, result（每步判定，字符串，如 PASS/FAIL）
                  —— 测量字段以后再用 ALTER TABLE 补
+
+本地生产日（生成列）—— 给按日统计用、与提问者时区无关的日期
+  bs_result.produced_on / pc_result.produced_on / wd_result.produced_on /
+  fc_result.produced_on / wd_detail.welding_on / item.registered_on
+                 DATE GENERATED ALWAYS AS ((<对应时间戳> AT TIME ZONE
+                 'Asia/Kuala_Lumpur')::date) STORED，各自带索引。
+                 —— 应用按工站时区连接，但看板 / psql / cron 各有自己的时区，
+                    `<时间戳>::date` 会因提问者不同而算出不同的"哪一天"；
+                    按日统计一律用这些存储的日期列（见 §6）。
 
 其它对象
   序列：bs_result_id_seq1, pc_result_id_seq1, wd_result_id_seq1, fc_result_id_seq,
@@ -254,6 +272,19 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
     model / bom_line；schema.sql 由迁移后的库重新导出。
     详见 db/sql/migrations/item_model_migration.sql 与 README.md §5(16)。
 
+(15) serial_rule_and_dates_migration.sql（以 postgres 执行，已生效，2026-10-07）：
+    序列号规则入库 + 本地生产日生成列：
+    - 新增 serial_rule：每类 kind 一行（part 6/16、battery 6/16、product 6/23），
+      即"序列号前 6 位是型号 id、整串 length 位"这条规则，原先只写在 BC 站的
+      config.ini，现改从库里读（随型号目录一起），多站不会各存一份而漂移；
+      BC 的 config.ini 已无 [serial] 段。
+    - bs/pc/wd/fc_result 加 produced_on、wd_detail 加 welding_on、item 加 registered_on，
+      均为 GENERATED ALWAYS AS ((<时间戳> AT TIME ZONE 'Asia/Kuala_Lumpur')::date) STORED，
+      各带索引。原因：应用按工站时区连接，但看板 / psql / cron 各有自己的时区，
+      `<时间戳>::date` 会因提问者不同而算出不同的"哪一天"；按日统计一律用存储的日期列。
+    - 迁移前备份 backups/backup_pre_serial_rule_dates.dump；先在 scratch 副本演练。
+    详见 db/sql/migrations/serial_rule_and_dates_migration.sql。
+
 --------------------------------------------------------------------------------
 6. 关键设计决策与理由
 --------------------------------------------------------------------------------
@@ -269,6 +300,8 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
 - battery_spec 的 voltage/resistance_range_threshold + holding_duration 全部用于 BS。
 - item.work_order_id 保持可空（外购件没有工单）。
 - FC：主表 pass（boolean）、明细 result（字符串）；允许同序列号多次；外键→item.serial（成品 item）。
+- 按日统计用 produced_on / welding_on / registered_on（本地生产日生成列），不要用
+  `<时间戳>::date`：后者随会话时区变化，看板 / psql / cron 会得出不同的"哪一天"。
 - 规范：id→BIGINT；wd_detail result 枚举 OK/NG；审计列不做。
 
 --------------------------------------------------------------------------------
@@ -296,8 +329,8 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
 --------------------------------------------------------------------------------
 db/docs/PostgreSQL.txt         旧结构建表 DDL（2026-10-07 迁移前）+ Installation + V3.0 方案
                                ⚠️ 已被 item/composition 取代，仅作历史；权威 DDL 见 db/sql/schema.sql
-db/sql/schema.sql              权威纯 DDL（迁移后由库重新导出，14 张表），从零部署直接导入
-db/sql/seed_master_data.sql    主数据（model / battery_spec / bom_line / employee / work_order）
+db/sql/schema.sql              权威纯 DDL（迁移后由库重新导出，15 张表），从零部署直接导入
+db/sql/seed_master_data.sql    主数据（serial_rule / model / battery_spec / bom_line / employee / work_order）
 db/sql/README.md               db/sql 布局说明 + 从零重建四步（短版）
 db/sql/grant_app_privileges.sql 给 seakuda 授权                  ——已执行
 db/sql/preflight_checks.sql    迁移前数据预检                    ——已执行（通过）
@@ -308,6 +341,7 @@ db/sql/migrations/pc_image_migration.sql       PC 图像拆表（Phase1/Phase2�
 db/sql/migrations/fk_result_product_unit.sql   结果表→product_unit 外键          ——已执行
 db/sql/migrations/battery_model_migration.sql  拆出 battery_model（型号拆分）    ——已执行
 db/sql/migrations/item_model_migration.sql     统一为 item/composition（model/bom_line/battery_spec；电池进 BOM）——已执行
+db/sql/migrations/serial_rule_and_dates_migration.sql 序列号规则入库（serial_rule）+ 本地生产日生成列（produced_on/welding_on/registered_on）——已执行
 db/ops/backup_production_db.sh 备份脚本（deploy_ops.sh 会内嵌一份）
 db/ops/deploy_ops.sh           一键部署备份/WAL/监控（自包含）   ——已运行（第7步待补）
 db/ops/collect_ops_metrics.sh  趋势采集脚本（cron 每 5 分钟）

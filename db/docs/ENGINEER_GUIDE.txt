@@ -6,7 +6,7 @@
 配套文件（见仓库根 README.md 的目录结构）：
   db/sql/schema.sql       建表 DDL（唯一权威的库结构），从零部署直接导入
   db/docs/PostgreSQL.txt  旧结构建表 DDL（迁移前），仅作历史
-  db/sql/seed_master_data.sql 主数据（型号/规格/BOM/员工/工单），从零部署配套导入
+  db/sql/seed_master_data.sql 主数据（序列号规则/型号/规格/BOM/员工/工单），从零部署配套导入
   db/sql/README.md        db/sql 布局 + 从零重建四步（短版）
   db/ops/deploy_ops.sh    一键部署 备份/WAL归档/监控
   db/docs/ops_setup.md    运维要点（备份/NTP/参数）
@@ -70,7 +70,7 @@
   并跳过第 4 步授权。
 
 1.4 从零部署四步（2026-10-07 实测通过）
-  db/sql/schema.sql 是唯一权威的建表 DDL（14 张表）。在服务器上以 postgres 身份，
+  db/sql/schema.sql 是唯一权威的建表 DDL（15 张表）。在服务器上以 postgres 身份，
   按这个顺序跑：
 
     sudo -u postgres createdb production_db
@@ -83,7 +83,7 @@
   工单的库。生产数据（item / composition / 各结果表）故意不在 seed 里；要保留老数据
   请从备份（backups/*.dump）恢复，而不是"重建"。短版说明见 db/sql/README.md。
 
-  schema.sql 由迁移后的库 `pg_dump --schema-only` 导出（14 张表，已去掉 psql 专用的
+  schema.sql 由迁移后的库 `pg_dump --schema-only` 导出（15 张表，已去掉 psql 专用的
   \restrict / \unrestrict 元命令，pgAdmin / DBeaver 也能导入）；改了结构就重新导出，
   不要手改。db/docs/PostgreSQL.txt 是迁移前的旧结构，仅作历史，不再与库同步。
 
@@ -119,7 +119,7 @@
     - 应用连接串用 seakuda；连接池建议设上限，别打满 max_connections。
 
 1.9 部署后验证清单
-    sudo -u postgres psql -d production_db -c "\dt"                 # 14 张表
+    sudo -u postgres psql -d production_db -c "\dt"                 # 15 张表
     sudo -u postgres psql -d production_db -c "SELECT version();"   # PostgreSQL 18.x
     psql -h 127.0.0.1 -U seakuda -d production_db -c "SELECT count(*) FROM employee;"
     # 再从内网另一台机器用 seakuda 连一次，确认 pg_hba 生效
@@ -146,6 +146,15 @@
   optimize_schema.sql          索引 + NOT NULL + BIGINT + wd_detail 约束
   pc_image_migration.sql       PC 图像拆表
   create_fc_tables.sql         fc_result / fc_detail
+  serial_rule_and_dates_migration.sql
+                               序列号规则入库（serial_rule；原先写在 BC 的 config.ini，
+                               现各站统一从该表读，不再各存一份而漂移）+ 本地生产日生成列
+                               （bs/pc/wd/fc_result.produced_on、wd_detail.welding_on、
+                                item.registered_on，均 STORED 生成列、各带索引）
+
+  ⚠️ 按日统计（看板 / cron / 手工 SQL）请用存储的日期列 produced_on / welding_on /
+     registered_on，不要用 produced_time::date —— 后者取的是会话时区的日期，看板 / psql /
+     cron 各自时区不同就会算出不同的"哪一天"。这几列由 serial_rule_and_dates_migration.sql 引入。
 
 授权脚本是 db/sql/grant_app_privileges.sql（不在 migrations/，从零部署四步的第 4 步也会用）。
 
@@ -363,6 +372,11 @@ A: 确认在对的用户下：sudo crontab -l（root）。
 Q: 时间戳看起来不对 / 跨设备对不上
 A: 配置 NTP（chrony）。sudo apt install chrony，指定上游时间源；
    客户端指向 192.168.100.2。见 ops_setup.md。
+
+Q: 看板 / 日报里"某天的产量"和别的工具对不上
+A: 按日统计一律用存储的日期列 produced_on / welding_on / registered_on，不要用
+   produced_time::date —— 后者取会话时区的日期，看板 / psql / cron 各自时区不同
+   就会算出不同的"哪一天"。这几列由 serial_rule_and_dates_migration.sql 引入。
 
 Q: 我把文档当脚本跑了，一堆 command not found
 A: 别把 .md 当 .sh。脚本文件开头应是 #!/usr/bin/env bash。

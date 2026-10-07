@@ -1,13 +1,15 @@
--- schema.sql — the whole production schema as it stands after item_model_migration.sql
--- (2026-10-07, the item / composition shape).
+-- schema.sql - the whole production schema as it stands after item_model_migration.sql
+-- and serial_rule_and_dates_migration.sql (2026-10-07).
 --
--- Taken with `pg_dump --schema-only` from a database that has been migrated and has
--- had the legacy_* tables dropped, so this is the shape to build a fresh database from:
+-- Taken with `pg_dump --schema-only` from a database that has been migrated and has had
+-- the legacy_* tables dropped, so this is the shape to build a fresh database from:
 --
 --   psql -d production_db -f db/sql/schema.sql
+--   psql -d production_db -f db/sql/seed_master_data.sql     (the catalogue it needs)
+--   psql -d production_db -f db/sql/grant_app_privileges.sql
 --
--- Owner and privileges are deliberately absent: run it as postgres, then apply
--- db/sql/grant_app_privileges.sql. README.md section 4 explains each table.
+-- Owner and privileges are deliberately absent. README.md section 4 explains each table,
+-- db/sql/README.md has the short version of the rebuild.
 
 --
 -- PostgreSQL database dump
@@ -100,7 +102,8 @@ CREATE TABLE public.bs_result (
     resistance_max numeric(10,4),
     resistance_min numeric(10,4),
     resistance_mean numeric(10,4),
-    resistance_range numeric(10,4)
+    resistance_range numeric(10,4),
+    produced_on date GENERATED ALWAYS AS (((produced_time AT TIME ZONE 'Asia/Kuala_Lumpur'::text))::date) STORED
 );
 
 
@@ -109,6 +112,13 @@ CREATE TABLE public.bs_result (
 --
 
 COMMENT ON COLUMN public.bs_result.battery_id IS 'item.serial of the battery that was sorted.';
+
+
+--
+-- Name: COLUMN bs_result.produced_on; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bs_result.produced_on IS 'Local production date. Group daily reports by this, not by produced_time::date - the answer must not depend on the session timezone of whoever is asking.';
 
 
 --
@@ -208,7 +218,8 @@ CREATE TABLE public.fc_result (
     employee_id character varying(255),
     product_serial character varying(255) NOT NULL,
     produced_time timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    pass boolean DEFAULT false NOT NULL
+    pass boolean DEFAULT false NOT NULL,
+    produced_on date GENERATED ALWAYS AS (((produced_time AT TIME ZONE 'Asia/Kuala_Lumpur'::text))::date) STORED
 );
 
 
@@ -217,6 +228,13 @@ CREATE TABLE public.fc_result (
 --
 
 COMMENT ON COLUMN public.fc_result.product_serial IS 'item.serial of the product under test.';
+
+
+--
+-- Name: COLUMN fc_result.produced_on; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.fc_result.produced_on IS 'Local production date; see bs_result.produced_on.';
 
 
 --
@@ -243,7 +261,8 @@ CREATE TABLE public.item (
     model_id character varying(255) NOT NULL,
     work_order_id character varying(255),
     registered_at timestamp with time zone DEFAULT now() NOT NULL,
-    registered_by character varying(255)
+    registered_by character varying(255),
+    registered_on date GENERATED ALWAYS AS (((registered_at AT TIME ZONE 'Asia/Kuala_Lumpur'::text))::date) STORED
 );
 
 
@@ -269,6 +288,13 @@ COMMENT ON COLUMN public.item.work_order_id IS 'The work order this item is bein
 
 
 --
+-- Name: COLUMN item.registered_on; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.item.registered_on IS 'Local date the item was registered (BS for a battery, BC for a product).';
+
+
+--
 -- Name: item_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -290,7 +316,7 @@ CREATE TABLE public.model (
     id character varying(255) NOT NULL,
     name character varying(255) NOT NULL,
     kind character varying(16) NOT NULL,
-    CONSTRAINT ck_model_kind CHECK (((kind)::text = ANY ((ARRAY['part'::character varying, 'battery'::character varying, 'product'::character varying])::text[])))
+    CONSTRAINT ck_model_kind CHECK (((kind)::text = ANY (ARRAY[('part'::character varying)::text, ('battery'::character varying)::text, ('product'::character varying)::text])))
 );
 
 
@@ -313,7 +339,8 @@ CREATE TABLE public.pc_result (
     employee_id character varying(255),
     battery_id character varying(255) NOT NULL,
     produced_time timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    force_pass boolean DEFAULT false CONSTRAINT pc_result_force_pass_not_null1 NOT NULL
+    force_pass boolean DEFAULT false CONSTRAINT pc_result_force_pass_not_null1 NOT NULL,
+    produced_on date GENERATED ALWAYS AS (((produced_time AT TIME ZONE 'Asia/Kuala_Lumpur'::text))::date) STORED
 );
 
 
@@ -322,6 +349,13 @@ CREATE TABLE public.pc_result (
 --
 
 COMMENT ON COLUMN public.pc_result.battery_id IS 'item.serial of the battery that was checked.';
+
+
+--
+-- Name: COLUMN pc_result.produced_on; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.pc_result.produced_on IS 'Local production date; see bs_result.produced_on.';
 
 
 --
@@ -336,6 +370,34 @@ ALTER TABLE public.pc_result ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTIT
     NO MAXVALUE
     CACHE 1
 );
+
+
+--
+-- Name: serial_rule; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.serial_rule (
+    kind character varying(16) NOT NULL,
+    prefix_length integer NOT NULL,
+    length integer NOT NULL,
+    CONSTRAINT ck_serial_rule_kind CHECK (((kind)::text = ANY ((ARRAY['part'::character varying, 'battery'::character varying, 'product'::character varying])::text[]))),
+    CONSTRAINT serial_rule_check CHECK (((length >= prefix_length) AND (length <= 64))),
+    CONSTRAINT serial_rule_prefix_length_check CHECK (((prefix_length >= 1) AND (prefix_length <= 16)))
+);
+
+
+--
+-- Name: TABLE serial_rule; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.serial_rule IS 'How a serial is shaped: the leading prefix_length digits are the model id, and the whole thing is `length` digits. The stations read this instead of each keeping its own copy of the rule.';
+
+
+--
+-- Name: COLUMN serial_rule.prefix_length; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.serial_rule.prefix_length IS 'Leading digits that name a model - the model id, so all three kinds use 6.';
 
 
 --
@@ -363,8 +425,16 @@ CREATE TABLE public.wd_detail (
     pressure_1_n numeric(10,4),
     pressure_2_n numeric(10,4),
     result character varying(255),
+    welding_on date GENERATED ALWAYS AS (((welding_time AT TIME ZONE 'Asia/Kuala_Lumpur'::text))::date) STORED,
     CONSTRAINT ck_wd_detail_result CHECK (((result)::text = ANY (ARRAY[('OK'::character varying)::text, ('NG'::character varying)::text])))
 );
+
+
+--
+-- Name: COLUMN wd_detail.welding_on; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.wd_detail.welding_on IS 'Local date of the weld; see bs_result.produced_on.';
 
 
 --
@@ -376,7 +446,8 @@ CREATE TABLE public.wd_result (
     employee_id character varying(255),
     battery_id character varying(255) NOT NULL,
     produced_time timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    pass boolean DEFAULT false CONSTRAINT wd_result_pass_not_null1 NOT NULL
+    pass boolean DEFAULT false CONSTRAINT wd_result_pass_not_null1 NOT NULL,
+    produced_on date GENERATED ALWAYS AS (((produced_time AT TIME ZONE 'Asia/Kuala_Lumpur'::text))::date) STORED
 );
 
 
@@ -385,6 +456,13 @@ CREATE TABLE public.wd_result (
 --
 
 COMMENT ON COLUMN public.wd_result.battery_id IS 'item.serial of the battery that was welded.';
+
+
+--
+-- Name: COLUMN wd_result.produced_on; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.wd_result.produced_on IS 'Local production date; see bs_result.produced_on.';
 
 
 --
@@ -526,6 +604,14 @@ ALTER TABLE ONLY public.pc_result
 
 
 --
+-- Name: serial_rule serial_rule_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.serial_rule
+    ADD CONSTRAINT serial_rule_pkey PRIMARY KEY (kind);
+
+
+--
 -- Name: fc_result uq_fc_result_serial_time; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -581,6 +667,13 @@ CREATE INDEX idx_bs_result_employee ON public.bs_result USING btree (employee_id
 
 
 --
+-- Name: idx_bs_result_produced_on; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_bs_result_produced_on ON public.bs_result USING btree (produced_on);
+
+
+--
 -- Name: idx_bs_result_produced_time; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -609,10 +702,24 @@ CREATE INDEX idx_fc_result_employee ON public.fc_result USING btree (employee_id
 
 
 --
+-- Name: idx_fc_result_produced_on; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_fc_result_produced_on ON public.fc_result USING btree (produced_on);
+
+
+--
 -- Name: idx_item_model; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX idx_item_model ON public.item USING btree (model_id);
+
+
+--
+-- Name: idx_item_registered_on; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_item_registered_on ON public.item USING btree (registered_on);
 
 
 --
@@ -630,10 +737,24 @@ CREATE INDEX idx_pc_result_employee ON public.pc_result USING btree (employee_id
 
 
 --
+-- Name: idx_pc_result_produced_on; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_pc_result_produced_on ON public.pc_result USING btree (produced_on);
+
+
+--
 -- Name: idx_pc_result_produced_time; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX idx_pc_result_produced_time ON public.pc_result USING btree (produced_time);
+
+
+--
+-- Name: idx_wd_detail_welding_on; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_wd_detail_welding_on ON public.wd_detail USING btree (welding_on);
 
 
 --
@@ -648,6 +769,13 @@ CREATE INDEX idx_wd_detail_welding_time ON public.wd_detail USING btree (welding
 --
 
 CREATE INDEX idx_wd_result_employee ON public.wd_result USING btree (employee_id);
+
+
+--
+-- Name: idx_wd_result_produced_on; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_wd_result_produced_on ON public.wd_result USING btree (produced_on);
 
 
 --

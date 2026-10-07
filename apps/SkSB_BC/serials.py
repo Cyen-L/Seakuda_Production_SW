@@ -4,10 +4,12 @@ An instance serial is digits only, and its length says what was scanned: a
 component serial (a raw part, or a battery) is shorter than an assembled
 product's. The leading digits name the model, and that model has to exist in the
 model catalogue before anything else looks at the code; the kind of that catalogue
-row (model.kind) says which of the three it is. The lengths come from config.ini
-(see config.load_serial_rules).
+row (model.kind) says which of the three it is.
+
+The lengths come from the serial_rule table, which the station loads with the
+catalogue - not from a per-application config, so the rule cannot drift between
+stations. Pure logic, so it can be tested on its own.
 """
-from config import load_serial_rules
 
 KIND_PART = 'part'          # a raw component; its item is made when a unit is saved
 KIND_BATTERY = 'battery'    # a battery, built and registered by an earlier station
@@ -28,12 +30,6 @@ class SerialRules:
         """lengths: {kind: digits} for each kind in KINDS."""
         self.prefix_length = int(prefix_length)
         self.lengths = {kind: int(value) for kind, value in lengths.items()}
-
-    @classmethod
-    def from_config(cls):
-        raw = load_serial_rules()
-        return cls(raw['model_prefix_length'],
-                   {kind: raw[f'{kind}_length'] for kind in KINDS})
 
     def model_of(self, code):
         """The model id a serial starts with."""
@@ -76,19 +72,3 @@ class SerialRules:
 
     def _lengths(self, kinds):
         return ' or '.join(sorted({str(self.lengths[kind]) for kind in kinds}))
-
-
-_rules = None
-
-
-def rules():
-    """The rules from config.ini, read once: the file does not change while running."""
-    global _rules
-    if _rules is None:
-        _rules = SerialRules.from_config()
-    return _rules
-
-
-def classify(code, known, kinds=None):
-    """(kind, model) for a scanned code, or raise SerialProblem."""
-    return rules().classify(code, known, kinds)

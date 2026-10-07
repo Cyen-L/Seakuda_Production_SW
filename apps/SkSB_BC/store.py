@@ -102,8 +102,9 @@ class DataStore(QObject):
         return self._guarded(database.fetch_open_work_orders)
 
     def load_catalogs(self):
-        """{kind: {model id}} of the model catalogue the serial rules check against."""
-        return self._guarded(database.fetch_known_models)
+        """The model ids and the raw serial-rule rows a scanned code is checked against."""
+        return {'models': self._guarded(database.fetch_known_models),
+                'serial_rules': self._guarded(database.fetch_serial_rules)}
 
     def load_product_context(self, product_model_id):
         """The product's BOM lines and its full sub-assembly tree."""

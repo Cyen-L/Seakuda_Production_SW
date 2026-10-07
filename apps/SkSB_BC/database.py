@@ -65,6 +65,26 @@ def fetch_known_models():
         conn.close()
 
 
+def fetch_serial_rules():
+    """(prefix_length, {kind: length}) from serial_rule, or (None, {}) when unset.
+
+    The shape of a serial travels with the catalogue: every station reads the same
+    numbers instead of each keeping its own copy. All rows carry the prefix length,
+    because it is a property of the scheme rather than of a kind, so the first is as
+    good as any.
+    """
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute('SELECT kind, prefix_length, length FROM serial_rule')
+        rows = cur.fetchall()
+        if not rows:
+            return None, {}
+        return rows[0][1], {kind: length for kind, _, length in rows}
+    finally:
+        conn.close()
+
+
 def fetch_all_employees():
     """(id, name, bc_access, active) for every employee, ordered by name."""
     conn = get_connection()
