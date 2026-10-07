@@ -331,7 +331,7 @@ class RecordTab(QWidget):
             return
 
         # Verify the serial number is not already used (DB when online, local queue when offline).
-        if self.store.unit_exists(self.serial_number):
+        if self.store.item_exists(self.serial_number):
             self.activity_occurred.emit("Test start rejected", "Serial number already exist.")
             QMessageBox.warning(self, "Warning", "Serial number already exist.")
             return

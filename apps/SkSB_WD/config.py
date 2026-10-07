@@ -35,7 +35,7 @@ orphan_folder = ./scan/orphan
 
 [Products]
 ; Folder holding one JSON layout file per battery model. The "id" inside each file
-; must match the battery model name (product.battery_model_id -> battery_model.name).
+; must match the battery model name (item.model_id -> model.name, kind = 'battery').
 dir = ./products
 
 [PostgreSQL]

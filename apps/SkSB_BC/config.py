@@ -18,8 +18,8 @@ DATABASE_DEFAULTS = {
 # Serial format rules. An instance serial is digits only, and the number of
 # digits says what was scanned: a component (a raw part, or a battery) is
 # shorter than an assembled product. The leading model_prefix_length digits name
-# the model, which has to exist in the matching catalogue (part, battery_model or
-# product) for the code to be accepted.
+# the model, which has to exist in the model catalogue (`model.id`) for the code to
+# be accepted; its kind (part, battery or product) is not restricted.
 SERIAL_DEFAULTS = {
     'model_prefix_length': '6',
     'part_length': '16',

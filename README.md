@@ -1,16 +1,17 @@
 ================================================================================
  Seakuda 产线数据中台 —— 总纲 / 索引 (README)
 ================================================================================
-最后更新：2026-10-06
+最后更新：2026-10-07
 本仓库是「电池组装产线自动化测试数据中台」的 monorepo：
-  apps/  四个工站桌面应用（各自独立打包发布）
+  apps/  五个工站桌面应用（各自独立打包发布）
   db/    数据库工程资料（文档 / 建表与迁移脚本 / 运维 / 看板）
 本文件是总纲与索引；细节见 db/docs/ 下各文档。
 
 一句话现状：
-  生产库 production_db（PostgreSQL 18）结构已完成评审与优化，并已拆出 battery_model；
-  四个应用已改造以匹配新库结构（produced_time / pc_image）。
-  剩下的主要是「运维收尾（备份/NTP）」与「看板落地」。
+  生产库 production_db（PostgreSQL 18）结构已完成评审、优化，并于 2026-10-07 统一为
+  **item + composition**（一个实物一条 item；"谁在谁里面"带时间、只增不改，返修可追溯）；
+  五个应用已改造以匹配（含 BC 装配站与电池扫码规则）。
+  剩下的主要是「上线（重新打包部署 + BS 离线队列改名）」与「运维收尾 / 看板落地」。
 
 ================================================================================
 1. 目录结构
@@ -62,7 +63,9 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 
 【db/sql/】  （✅=已在 production_db 执行；⬜=未执行）
   PostgreSQL.txt           权威建表 DDL（15 表）+ Installation + V3.0 方案
-  schema.sql               纯 DDL，从零部署直接 psql 导入（由 PostgreSQL.txt 抽取）
+                           ⚠️ 已被 2026-10-07 的 item/composition 结构取代，见 schema.sql
+  schema.sql               纯 DDL，从零部署直接 psql 导入
+                           （2026-10-07 由迁移并清掉 legacy_* 后的库重新导出）
   production_db_migration.sql  存量迁移：check_time→produced_time、product CHECK、
                                part_unit UNIQUE                                ✅
   optimize_schema.sql      优化：produced_time 索引、NOT NULL、INTEGER→BIGINT、
@@ -72,8 +75,10 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   battery_model_migration.sql  拆出 battery_model（型号/阈值）                  ✅
   create_fc_tables.sql     建 fc_result / fc_detail                             ✅
   grant_app_privileges.sql 给应用角色 seakuda 授权                              ✅
-  comment_key_columns.sql  关键列的库内注释（product_unit 两种身份等）           ✅
+  comment_key_columns.sql  关键列的库内注释（product_unit 两种身份等）
+                           ⚠️ 随 item/composition 结构一并退役，见 item_model_migration.sql
   timestamp_timezone_fix.sql   修正存量时间戳（差一个工站时区，见 §6）           ✅
+  item_model_migration.sql 统一为 item/composition（model/bom_line 合并，电池进 BOM）✅
   dashboard_readonly_role.sql  建看板只读角色 dash_ro                            ⬜
   preflight_checks.sql     迁移前数据预检（只读）                                ✅
   ops_metrics.sql          趋势指标表（供 Grafana 画曲线）                        ⬜
@@ -121,54 +126,66 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
     sudo -u postgres psql -d production_db < xxx.sql
 
 ================================================================================
-4. 当前库结构（18 张表）
+4. 当前库结构（14 张表）
 ================================================================================
-主数据
-  employee        id, name, bs_access, pc_access, wd_access, bc_access, fc_access, active
-  battery_model   id, name, cell_count, 电压/电阻上下限, holding_duration,
-                  voltage/resistance_range_threshold   —— 电池"型号/规格"
-                  170000=BUB40-30(4 芯)、170004=BAT360-8(28 芯)
-  product         id, name(可空), battery_model_id(可空)  —— 成品/半成品"定义"
-                  示例：905051 BUB(bm 170000)、905021 48V Battery(bm 170004)、
-                        901050 UPS、901155 2 Bay Charger、902011 Smart Cradle、
-                        902012 Standard Cradle、902051 LCD
-                  battery_model_id = 该产品**所用电池型号**（唯一链接；电池不进 BOM）
-  part            id, name                              —— 零件**型号**目录（型号id + 名称）
-  product_part    product_id, part_id, quantity(复合PK) —— **BOM**：哪个成品含哪些零件型号、各几个
-  product_subassembly parent_product_id, child_product_id, quantity —— BOM：某产品含某**子产品**、几个
-  work_order      id, product_id, status
-                  260004→905021、WO_BAT04→905051、WO_BAT28→905021
+目录（型号）—— 一个表装下零件 / 电池 / 成品
+  model        id, name, kind∈(part,battery,product)
+               —— **型号目录**。id 就是序列号前 6 位，kind 决定它属于哪一类。
+                  零件 410067 PCBA(BUB)…｜电池 170000 BUB40-30、170004 BAT360-8
+                  ｜成品 905051 BUB、905021 48V Battery、901050 UPS、901155、
+                    902011、902012、902051
+  battery_spec model_id(1:1；复合外键保证只能挂 kind='battery'), cell_count,
+               电压/电阻上下限, holding_duration, voltage/resistance_range_threshold
+               —— 电池型号的规格（只有电池有）
+  bom_line     parent_model_id, component_model_id, quantity(复合PK)
+               —— **规格 BOM**：某型号由哪些型号、各几个组成。**电池也是一行**，
+                  不再是 product 上的一个特例列
 
-单元/装配/零件
-  product_unit    id, wo_id, battery_id(UNIQUE,可空)  —— **成品实例**（含 0/1 电池）
-  bc_assembly     product_serial(PK), product_unit_id(UNIQUE), employee_id, created_at
-                  —— 成品→序列号，与 product_unit **1:1**
-  part_unit       id, product_unit_id(FK→product_unit), part_id
-                  —— 零件**实例**（扫到的条码），锚 product_unit.id
-  unit_subassembly parent_unit_id, child_unit_id(UNIQUE) —— 某装配实际装入的**子 unit**（多级装配层级链）
+组织
+  employee     id, name, bs_access, pc_access, wd_access, bc_access, fc_access, active
+  work_order   id, product_model_id(→model), status
 
-结果（按 battery_id；一测定终身 = battery_id UNIQUE）
-  bs_result       id, employee_id, battery_id(UNIQUE), produced_time,
-                  voltage[], voltage_max/min/mean/range, resistance[], resistance_max/min/mean/range
-                  —— **BS = Battery Sorting，无 pass/fail；能进表即通过**
-  pc_result       id, employee_id, battery_id(UNIQUE), produced_time, force_pass
-                  —— PC 无 Fail；force_pass = 人工强制通过（覆盖视觉误判）
-  pc_image        pc_result_id(PK), image_bytes   —— 每张 PC 检测一张图（1:1）
-  wd_result       id, employee_id, battery_id(UNIQUE), produced_time, pass
-  wd_detail       wd_result_id + wd_num(PK), 焊点坐标/电流/电压/功率/电阻/压力, result∈(OK,NG)
+实物 —— 一切有条码的东西都是 item
+  item         id, serial(UNIQUE), model_id(→model), work_order_id(可空),
+               registered_at, registered_by
+               —— 零件实例（条码）、电池、成品**同一种东西**：电池在被装配前就由
+                  BS 登记成 item，成品在 BC 分配印刷序列号时成为 item
 
-功能测试（按成品序列号）
-  fc_result       id, employee_id, product_serial(FK→bc_assembly), produced_time, pass
-                  —— 允许同一序列号多次；幂等键 UNIQUE(product_serial, produced_time)
-  fc_detail       fc_result_id + step(PK), device, action, result
+组成关系 —— 谁在谁里面，带时间、只增不改
+  composition  id, parent_item_id, component_item_id, installed_at, installed_by,
+               removed_at, removed_by
+               —— 装一次一行；**拆下来就填 removed_at**，履历保留，同一个件可以
+                  再装进别的成品。部分唯一索引 uq_composition_live 保证一个件同一
+                  时刻只在一个成品里
+
+结果（按电池/成品序列号；一测定终身 = UNIQUE）
+  bs_result    id, employee_id, battery_id(UNIQUE, FK→item.serial), produced_time,
+               voltage[], voltage_max/min/mean/range, resistance[], 同名统计
+               —— **BS = Battery Sorting，无 pass/fail；能进表即通过**
+  pc_result    id, employee_id, battery_id(UNIQUE, FK→item.serial), produced_time, force_pass
+               —— PC 无 Fail；force_pass = 人工强制通过（覆盖视觉误判）
+  pc_image     pc_result_id(PK), image_bytes   —— 每张 PC 检测一张图（1:1）
+  wd_result    id, employee_id, battery_id(UNIQUE, FK→item.serial), produced_time, pass
+  wd_detail    wd_result_id + wd_num(PK), 焊点坐标/电流/电压/功率/电阻/压力, result∈(OK,NG)
+  fc_result    id, employee_id, product_serial(FK→item.serial), produced_time, pass
+               —— 允许同一序列号多次；幂等键 UNIQUE(product_serial, produced_time)
+  fc_detail    fc_result_id + step(PK), device, action, result
 
 关键约束/索引（摘要）
-  fk_bs/pc/wd_result_product_unit  battery_id → product_unit.battery_id
-  fk_product_battery_model         product.battery_model_id → battery_model.id
-  fk_product_part_product/part     product_part → product / part
-  fk_part_unit_product_unit/part   part_unit → product_unit / part
-  uq_fc_result_serial_time, ck_wd_detail_result, ck_battery_model_*, ck_product_part_qty
-  idx_*_produced_time（bs/pc/wd）、idx_*_employee、idx_wd_detail_welding_time
+  uq_composition_live      (component_item_id) WHERE removed_at IS NULL
+                           —— 一个件同一时刻只能装在一个成品里
+  fk_bs/pc/wd_result_item  battery_id → item.serial（结果挂"那件实物"）
+  fk_fc_result_item        product_serial → item.serial
+  ck_model_kind、fk_battery_spec_model（规格只能挂电池型号）、ck_bom_line_not_self
+  ck_composition_window（removed_at ≥ installed_at）、ck_composition_not_self
+  uq_fc_result_serial_time、ck_wd_detail_result、ck_battery_spec_*
+  idx_*_produced_time（bs/pc/wd）、idx_*_employee、idx_wd_detail_welding_time、
+  idx_item_model、idx_item_wo、idx_composition_parent/component
+
+遗留
+  legacy_*     迁移前的 9 张表（product_unit / bc_assembly / part_unit /
+               unit_subassembly / part / battery_model / product / product_part /
+               product_subassembly）**改名保留、未删除**；跑顺一段时间后可整批 DROP
 
 ================================================================================
 5. 变更历史（时间线，均已执行）
@@ -196,6 +213,13 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
     ※ 同日应用侧：五个应用连接时显式设 `timezone=Asia/Kuala_Lumpur`（修时间戳整体偏 8 小时）
 (15) timestamp_timezone_fix.sql  按上面的规则修正**存量**时间戳（1200 行：bs 53、
                                  pc 17、wd_result 10、wd_detail 1120）              ✅
+(16) item_model_migration.sql    统一实物与组成：新增 model / battery_spec / bom_line /
+                                 item / composition；9 张旧表改名 legacy_*（未删）；
+                                 结果外键改指 item.serial；work_order.product_id →
+                                 product_model_id（先在 migration_rehearsal 演练过）
+    ※ 同日应用侧：BC 重写为 item/composition（电池不再是特例）；BS 写 item（离线队列
+      product_unit.csv → item.csv）；PC / WD 改指 item / model；Main 向导改写
+      model / bom_line；schema.sql 由迁移后的库重新导出
 
 ================================================================================
 6. 关键设计决策
@@ -204,16 +228,17 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   - BS = Battery Sorting，无 pass/fail（进表即通过）
   - PC = Polarity Check，无 Fail；force_pass=人工强制通过
   - 一测定终身：结果表 battery_id UNIQUE，不返修复测
-  - product_unit = 成品实例（含 0/1 电池 + n 零件）；bc_assembly 1:1
   - 一个工单→一种成品型号，产出 n 个同型号成品
-  - 产品的电池型号：`product.battery_model_id` = 该产品**所用电池型号的唯一链接**（电池不进 BOM）。不需要电池实例表；不做 battery_unit(*_id)
-  - battery_model（170000=BUB40-30、170004=BAT360-8）只作**型号/规格**，**不再作 product**；成品是装配出来的东西（905051 BUB、905021 48V Battery、901050 UPS…）
-  - FC 挂 bc_assembly（按 product_serial）；FC 总在 BC 之后
-  - part = 零件型号目录(id+name)；product_part = BOM(成品↔型号,含 qty)；part_unit = 零件实例(条码)，锚 product_unit.id
-  - 一个 unit 两种身份：`product_unit.id`（零件/子装配/bc_assembly 用）与
-    `product_unit.battery_id`（结果表用；电池由 BS 建行登记，BC 只挂印刷序列号）。
-    这两列的语义已用 `COMMENT ON COLUMN` 写进库里（db/sql/comment_key_columns.sql），
-    不再只靠记忆
+  - 型号只有一种：`model`（id=6 位前缀 + name + kind）；电池的规格另放 `battery_spec`。
+    电池型号（170000=BUB40-30、170004=BAT360-8）只是 kind='battery' 的型号，
+    **不是 product**；成品是装配出来的东西（905051 BUB、905021 48V Battery、901050 UPS…）
+  - 一个型号要用什么，写在 `bom_line`（零件、电池、子产品都是它的一行）
+  - FC 按成品序列号挂 `item.serial`；FC 总在 BC 之后
+  - 一个实物一条 `item` 行：零件实例、电池、成品**同一种东西**（BS 登记电池、
+    BC 分配成品序列号）；"谁在谁里面"是 `composition`，**带时间、只增不改**——
+    拆下来填 `removed_at`，履历保留，同一个件可以再装进别的成品
+  - 电池不再是特例：它是 `bom_line` 里的一行（`model.kind='battery'`），
+    `product.battery_model_id` 已退役；**返修**（拆件、换件、修好再用）由此成立
   - 时间戳：列一律 timestamptz；**服务器保持 Etc/UTC**，五个应用都在连接时显式
     `-c timezone=Asia/Kuala_Lumpur`（应用写的是本地墙钟时间，不设就会整体偏 8 小时；
     cron/看板用服务器 now() 时尤其要对齐）
@@ -241,13 +266,22 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
          （2026-10-05 三个 app 仓库的 "DB schema update" 提交完成；2026-10-06 合并入 monorepo）
 [已解决] 时间戳时区：五个应用连接时显式设 Asia/Kuala_Lumpur；存量 1200 行已按同一
          规则修正（2026-10-07，改动前备份 backups/backup_pre_timezone_fix.dump）
+[已解决] 结构统一为 item/composition（2026-10-07，备份 backups/backup_pre_item_model.dump）
 
+[高] 🚀 上线这套改动要一起做（库与应用必须同窗口）：
+     1) 五个应用重新打包（build.bat），重新部署到各工站
+     2) **BS 工站的 data/ 目录**：product_unit.csv 已不再使用，改成 item.csv，
+        表头 `work_order_id,serial`；里面若有待上传的行，把表头改掉即可
+        （列顺序不变，只是名字换了）
+     3) 现场核对一次：BS 扫一颗电池能写进去、BC 能扫成品序列 + 电池 + 零件
 [高] 🔐 轮换 postgres 口令（迁移时临时设过，且与 seakuda 相同）
      —— 明文口令仍留在 git 历史与旧的四个 GitHub 仓库中，唯一真解是轮换
 [中] 运维：补跑首次备份；配 NTP；确认归档计数增长
 [中] 看板：跑 dashboard_readonly_role.sql + ops_metrics.sql；装 Grafana/Metabase
-[中] 时间戳偏移对齐后，再核对一次看板/运维指标的取值窗口
+[中] 看板/查询已按新结构改过（metabase_queries.sql），部署时用那一份
+[中] 跑顺一段时间后，DROP 掉 9 张 legacy_* 表
 [低] fc_detail 补测量字段；约束/序列名 "1" 后缀清理；FC 工站尚无对应应用
+[低] 环检测：composition 目前只防了自引用，没防 A⊃B⊃A
 
 ================================================================================
 9. 常见坑 / 经验（都踩过）

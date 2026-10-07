@@ -164,8 +164,8 @@ Validations performed when a run starts (every entered serial number):
       serial numbers must be different.
    b) An employee is selected.
    c) Detection is available (model loaded and camera opened).
-   d) The serial number exists in the "product_unit" table (battery_id column).
-   e) The unit's product uses battery model "BAT360-8" (EXPECTED_BATTERY_MODEL in
+   d) The serial number exists in the "item" table (serial column).
+   e) That item's model is battery model "BAT360-8" (EXPECTED_BATTERY_MODEL in
       config.py).
    f) That work order is in state "PROCESSING" (EXPECTED_WORK_ORDER_STATUS).
    g) That battery model has 28 cells (EXPECTED_CELL_COUNT), the

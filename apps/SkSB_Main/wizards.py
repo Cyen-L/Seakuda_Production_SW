@@ -3,8 +3,11 @@
 
 The single-table ones open the same foreign-key-aware dialog the table tabs use;
 the product wizard is the one form that writes several tables at once (a product
-and its whole BOM) in a single transaction, so the parent rows a foreign key
+model and its whole BOM) in a single transaction, so the parent rows a foreign key
 needs are created by the form instead of by the user.
+
+Every model - a part, a battery, a product - is a row in `model`, and what a
+product is built from is `bom_line`. A battery is an ordinary BOM line.
 """
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
                              QGroupBox, QLabel, QLineEdit, QComboBox, QPushButton,
@@ -28,11 +31,14 @@ def _fk_combo(ref_table, ref_column, blank=True):
 
 
 class BomEditor(QWidget):
-    """A small table of (model, quantity) rows, the model chosen from a dropdown."""
+    """A small table of (component model, quantity) rows, the model from a dropdown.
 
-    def __init__(self, ref_table, parent=None):
+    The dropdown offers the whole catalogue: a line can be a part, a battery or a
+    sub-product, and nothing in the schema treats them differently.
+    """
+
+    def __init__(self, parent=None):
         super().__init__(parent)
-        self.ref_table = ref_table
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
 
@@ -56,7 +62,7 @@ class BomEditor(QWidget):
     def add_row(self):
         row = self.table.rowCount()
         self.table.insertRow(row)
-        self.table.setCellWidget(row, 0, _fk_combo(self.ref_table, 'id', blank=False))
+        self.table.setCellWidget(row, 0, _fk_combo('model', 'id', blank=False))
         self.table.setItem(row, 1, QTableWidgetItem("1"))
 
     def remove_row(self):
@@ -81,7 +87,7 @@ class BomEditor(QWidget):
 
 
 class ProductWizardDialog(QDialog):
-    """Product + its BOM in one form, written in one transaction."""
+    """A product model and its BOM in one form, written in one transaction."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -91,25 +97,16 @@ class ProductWizardDialog(QDialog):
         form = QFormLayout()
         self.id_edit = QLineEdit()
         self.name_edit = QLineEdit()
-        self.bm_combo = _fk_combo('battery_model', 'id', blank=True)
         form.addRow("Product id:", self.id_edit)
         form.addRow("Name:", self.name_edit)
-        form.addRow("Battery model:", self.bm_combo)
         layout.addLayout(form)
 
-        parts_group = QGroupBox("Parts (product_part)")
-        parts_layout = QVBoxLayout()
-        self.parts = BomEditor('part')
-        parts_layout.addWidget(self.parts)
-        parts_group.setLayout(parts_layout)
-        layout.addWidget(parts_group)
-
-        units_group = QGroupBox("Sub-assemblies (product_subassembly)")
-        units_layout = QVBoxLayout()
-        self.units = BomEditor('product')
-        units_layout.addWidget(self.units)
-        units_group.setLayout(units_layout)
-        layout.addWidget(units_group)
+        bom_group = QGroupBox("Bill of materials (bom_line)")
+        bom_layout = QVBoxLayout()
+        self.bom = BomEditor()
+        bom_layout.addWidget(self.bom)
+        bom_group.setLayout(bom_layout)
+        layout.addWidget(bom_group)
 
         btn = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         btn.accepted.connect(self.accept)
@@ -121,8 +118,10 @@ class ProductWizardDialog(QDialog):
         product_id = self.id_edit.text().strip()
         if not product_id:
             raise ValueError("the product id is required")
-        return (product_id, self.name_edit.text().strip(),
-                self.bm_combo.currentData(), self.parts.rows(), self.units.rows())
+        name = self.name_edit.text().strip()
+        if not name:
+            raise ValueError("the name is required: model.name is NOT NULL")
+        return product_id, name, self.bom.rows()
 
 
 class WizardsTab(QWidget):
@@ -135,19 +134,22 @@ class WizardsTab(QWidget):
         layout = QVBoxLayout()
         layout.addWidget(QLabel("Create a record with a guided form. Foreign keys are "
                                 "chosen from a list, so no id has to be typed by hand."))
-        for label, table in (("New part model", "part"),
-                             ("New employee", "employee"),
+        for label, table in (("New employee", "employee"),
                              ("New work order", "work_order")):
             button = QPushButton(label)
             button.clicked.connect(lambda _, t=table: self._insert(t))
             layout.addWidget(button)
+        # A part model is a plain row in the catalogue; the kind is what makes it a part.
+        part_btn = QPushButton("New part model")
+        part_btn.clicked.connect(lambda: self._insert("model", {"kind": "part"}))
+        layout.addWidget(part_btn)
         product_btn = QPushButton("New product (with BOM)")
         product_btn.clicked.connect(self._product)
         layout.addWidget(product_btn)
         layout.addStretch()
         self.setLayout(layout)
 
-    def _insert(self, table):
+    def _insert(self, table, defaults=None):
         try:
             columns = get_column_info(table)
             fk_map = get_foreign_keys(table)
@@ -156,7 +158,7 @@ class WizardsTab(QWidget):
             return
         dialog = InsertEditDialog(table, columns,
                                   identity_cols=identity_columns(columns),
-                                  parent=self, fk_map=fk_map)
+                                  parent=self, fk_map=fk_map, defaults=defaults)
         if not dialog.exec_():
             return
         try:
@@ -174,8 +176,8 @@ class WizardsTab(QWidget):
         if not dialog.exec_():
             return
         try:
-            product_id, name, battery_model_id, parts, units = dialog.collect()
-            save_product(product_id, name, battery_model_id, parts, units)
+            product_id, name, bom_lines = dialog.collect()
+            save_product(product_id, name, bom_lines)
         except Exception as e:
             self.log_signal.emit("Error", "Product insert failed", str(e))
             QMessageBox.critical(self, "Error", str(e))

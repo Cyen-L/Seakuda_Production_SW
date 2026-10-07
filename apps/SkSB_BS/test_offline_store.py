@@ -51,7 +51,7 @@ class _FakeConn:
         self.executed = []
         self.fail_on = None
         self.fail_exc = _TransientError
-        self.product_units = set()  # battery_ids already in product_unit
+        self.items = set()          # serials already registered as items
         self.work_orders = []       # rows of (id, product_id, status)
         self.results = set()        # battery_ids that already have a bs_result row
 
@@ -68,8 +68,10 @@ class _FakeConn:
         pass
 
     def rows_for(self, sql, params):
-        if sql.startswith('SELECT 1 FROM product_unit'):
-            return [(1,)] if params[0] in self.product_units else []
+        if sql.startswith('SELECT COALESCE('):
+            return [('170000',)]    # the battery model the serial or the work order implies
+        if sql.startswith('SELECT 1 FROM item'):
+            return [(1,)] if params[0] in self.items else []
         if sql.startswith('SELECT 1 FROM bs_result'):
             return [(1,)] if params[0] in self.results else []
         if sql.startswith('SELECT id FROM work_order WHERE status'):
@@ -138,8 +140,8 @@ def test_offline_cache_and_queue():
         assert store.save_test('E1', 'WO1', 'SN1', '2026-01-01 00:00:00',
                                [3.30, 3.28], 1.2, 1.0, 1.1, 0.2,
                                [0.015, 0.014], 5.1, 4.9, 5.0, 0.2) == ('queue', None)
-        assert store.unit_exists('SN1') is True     # now visible in the queue
-        assert store.unit_exists('SN2') is False
+        assert store.item_exists('SN1') is True     # now visible in the queue
+        assert store.item_exists('SN2') is False
 
         # The per-cell series is packed into one field; the scalar mean stays in voltage_mean.
         queued = store_mod._read_csv('bs_result.csv', store_mod.BS_RESULT_HEADER)[0]
@@ -147,8 +149,8 @@ def test_offline_cache_and_queue():
         assert queued['voltage'] == '3.3|3.28' and queued['resistance'] == '0.015|0.014'
         assert queued['voltage_mean'] == '1.1'
         assert store_mod._parse_cells(queued['voltage']) == [3.3, 3.28]
-        assert store_mod._read_csv('product_unit.csv', store_mod.PRODUCT_UNIT_HEADER)[0] == {
-            'wo_id': 'WO1', 'battery_id': 'SN1'}
+        assert store_mod._read_csv('item.csv', store_mod.ITEM_HEADER)[0] == {
+            'work_order_id': 'WO1', 'serial': 'SN1'}
 
         assert store.flush_queue() is False
         assert store.sync_cache() is False
@@ -195,9 +197,9 @@ def test_offline_cache_and_queue():
         store.save_test('E1', 'WO1', 'SN2', '2026-01-01 00:05:00',
                         [3.30, 3.28], 1.2, 1.0, 1.1, 0.2,
                         [0.015, 0.014], 5.1, 4.9, 5.0, 0.2)
-        assert store.unit_exists('SN2') is True
-        queued_units = store_mod._read_csv('product_unit.csv', store_mod.PRODUCT_UNIT_HEADER)
-        assert [row['battery_id'] for row in queued_units] == ['SN2']
+        assert store.item_exists('SN2') is True
+        queued_units = store_mod._read_csv('item.csv', store_mod.ITEM_HEADER)
+        assert [row['serial'] for row in queued_units] == ['SN2']
         assert [row['battery_id'] for row in
                 store_mod._read_csv('bs_result.csv', store_mod.BS_RESULT_HEADER)] == ['SN2']
 
@@ -252,10 +254,10 @@ def test_online_save_and_flush():
             _psycopg2_stub.connect = _offline
 
         sqls = [sql for sql, _ in conn.executed]
-        assert any(s.startswith('INSERT INTO product_unit') for s in sqls)
+        assert any(s.startswith('INSERT INTO item') for s in sqls)
         assert any(s.startswith('INSERT INTO bs_result') for s in sqls)
         assert 'COMMIT' in sqls
-        assert not os.path.exists(os.path.join(tmp, 'product_unit.csv'))
+        assert not os.path.exists(os.path.join(tmp, 'item.csv'))
 
         # The per-cell series reaches the database as a list, the mean as a plain number.
         insert = next(p for s, p in conn.executed if s.startswith('INSERT INTO bs_result'))
@@ -274,7 +276,7 @@ def test_online_save_and_flush():
         finally:
             _psycopg2_stub.connect = _offline
 
-        assert store_mod._read_csv('product_unit.csv', store_mod.PRODUCT_UNIT_HEADER) == []
+        assert store_mod._read_csv('item.csv', store_mod.ITEM_HEADER) == []
         assert store_mod._read_csv('bs_result.csv', store_mod.BS_RESULT_HEADER) == []
         # The work order cache is never written back any more.
         assert not any(s.startswith('UPDATE work_order') for s, _ in flush_conn.executed)
@@ -295,7 +297,7 @@ def test_online_save_and_flush():
         finally:
             _psycopg2_stub.connect = _offline
 
-        assert store_mod._read_csv('product_unit.csv', store_mod.PRODUCT_UNIT_HEADER) == []
+        assert store_mod._read_csv('item.csv', store_mod.ITEM_HEADER) == []
         kept = store_mod._read_csv('bs_result.csv', store_mod.BS_RESULT_HEADER)
         assert len(kept) == 1 and kept[0]['battery_id'] == 'SN3'
 
@@ -380,23 +382,23 @@ def test_the_upload_queue_is_idempotent_for_bs_result():
         assert store_mod._read_csv('bs_result.csv', store_mod.BS_RESULT_HEADER) == []
 
 
-def test_the_upload_queue_is_idempotent_for_product_unit():
-    """A unit the server already holds must drain, not fail on the unique key."""
+def test_the_upload_queue_is_idempotent_for_an_item():
+    """A battery the server already holds must drain, not fail on the unique key."""
     with _TempCsvDir():
         store = store_mod.OfflineStore({'host': 'x'}, offline_backoff=0)
         _queue_one_result(store)
 
         conn = _FakeConn()
-        conn.product_units = {'SN1'}
+        conn.items = {'SN1'}
         _psycopg2_stub.connect = lambda **kwargs: conn
         try:
             assert store.flush_queue() is True
         finally:
             _psycopg2_stub.connect = _offline
 
-        sql = next(s for s, _ in conn.executed if s.startswith('INSERT INTO product_unit'))
-        assert sql.endswith('ON CONFLICT (battery_id) DO NOTHING')
-        assert store_mod._read_csv('product_unit.csv', store_mod.PRODUCT_UNIT_HEADER) == []
+        sql = next(s for s, _ in conn.executed if s.startswith('INSERT INTO item'))
+        assert sql.endswith('ON CONFLICT (serial) DO NOTHING')
+        assert store_mod._read_csv('item.csv', store_mod.ITEM_HEADER) == []
 
 
 def test_a_permanently_stuck_row_is_reported_only_once():
@@ -449,7 +451,7 @@ if __name__ == '__main__':
     test_a_transient_save_failure_still_looks_like_offline()
     test_re_saving_a_result_the_server_already_has_changes_nothing()
     test_the_upload_queue_is_idempotent_for_bs_result()
-    test_the_upload_queue_is_idempotent_for_product_unit()
+    test_the_upload_queue_is_idempotent_for_an_item()
     test_a_permanently_stuck_row_is_reported_only_once()
     test_a_transient_upload_failure_is_not_reported()
     print('ALL TESTS PASSED')

@@ -1,11 +1,14 @@
 """Tracks one assembly: the expected BOM and the codes scanned so far.
 
 Pure logic - no Qt and no database - so it can be tested on its own. The caller
-resolves each scanned code to (kind, model) with ``serials.classify`` and feeds
-it here; this decides whether it belongs to the work order's product and whether
-the unit is complete.
+resolves each scanned code to (kind, model) with ``serials.classify`` and feeds it
+here; this decides whether it belongs to the work order's product and whether the
+unit is complete.
+
+A line is keyed by (kind, model), which is how the BOM describes a product:
+bom_line rows joined to model.kind, the battery included - it is an ordinary line
+now, not the special case it used to be.
 """
-from serials import KIND_BATTERY, KIND_PART, KIND_PRODUCT
 
 
 class ScanProblem(Exception):
@@ -15,23 +18,13 @@ class ScanProblem(Exception):
 class AssemblySession:
     """The expected component lines of one unit and what has been scanned."""
 
-    def __init__(self, product_id, parts, subassemblies, battery_model=None):
-        """parts / subassemblies: {model_id: quantity} from the product's BOM.
-
-        battery_model is the battery model the product uses (product.battery_model_id,
-        None when it holds none). The battery is not a BOM line, but it is one more
-        line to scan: exactly one battery of that model belongs to the unit.
-        """
+    def __init__(self, product_id, lines):
+        """lines: {(kind, model_id): quantity} from the product's BOM."""
         self.product_id = product_id
-        self.expected = {}
-        for model, qty in (parts or {}).items():
-            self.expected[(KIND_PART, model)] = int(qty)
-        for model, qty in (subassemblies or {}).items():
-            self.expected[(KIND_PRODUCT, model)] = int(qty)
-        if battery_model:
-            self.expected[(KIND_BATTERY, battery_model)] = 1
+        self.expected = {(kind, model): int(qty)
+                         for (kind, model), qty in (lines or {}).items()}
         self._codes = {}    # (kind, model) -> [codes]
-        self._refs = {}     # (kind, model) -> [ref]  (child unit id for sub-assemblies)
+        self._refs = {}     # (kind, model) -> [ref]  (item id for a component that has one)
 
     def accept(self, kind, model, code, ref=None):
         """Record one code against its BOM line, or raise ScanProblem."""

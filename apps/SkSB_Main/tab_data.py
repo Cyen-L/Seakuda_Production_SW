@@ -85,13 +85,14 @@ class InsertEditDialog(QDialog):
     """
 
     def __init__(self, table_name, columns, row_data=None, identity_cols=(),
-                 parent=None, fk_map=None):
+                 parent=None, fk_map=None, defaults=None):
         super().__init__(parent)
         self.table_name = table_name
         self.columns = columns
         self.row_data = row_data
         self.identity_cols = identity_cols or set()
         self.fk_map = fk_map or {}          # column -> (ref_table, ref_column)
+        self.defaults = defaults or {}      # column -> value a new row starts with
         self.combos = {}                    # column -> QComboBox for the foreign keys
         self.setWindowTitle("Edit Row" if row_data else "Insert Row")
         self.init_ui()
@@ -117,6 +118,8 @@ class InsertEditDialog(QDialog):
             edit = QLineEdit()
             if current is not None:
                 edit.setText(str(current))
+            elif name in self.defaults:
+                edit.setText(str(self.defaults[name]))
             if col['kind'] == 'binary':
                 edit.setReadOnly(True)
                 edit.setPlaceholderText("(binary, read-only)")

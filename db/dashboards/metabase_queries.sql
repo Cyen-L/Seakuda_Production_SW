@@ -6,9 +6,10 @@
 --
 -- Notes:
 --   * BS has no pass/fail column: the verdict is DERIVED by comparing the measured
---     max/min against product limits (see queries below). Keep this rule in sync
---     with the application's logic.
---   * Results link to units by battery_id (no FK, by design).
+--     max/min against the battery model limits (battery_spec, see queries below).
+--     Keep this rule in sync with the application's logic.
+--   * Results link to the item by serial: bs/pc/wd_result.battery_id and
+--     fc_result.product_serial are FKs to item.serial.
 --   * image_bytes is BYTEA: Metabase can't render it inline; use a separate
 --     viewer/API for the image itself.
 
@@ -16,16 +17,17 @@
 -- 1) 单颗电池 —— 上下文（属于哪个工单/产品，是否已有成品序列号）
 --    变量：{{battery_id}}
 -- ---------------------------------------------------------------------------
-SELECT pu.id            AS product_unit_id,
-       pu.battery_id,
-       pu.wo_id,
-       wo.product_id,
-       bc.product_serial,
-       bc.created_at    AS bc_time
-FROM product_unit pu
-LEFT JOIN work_order  wo ON wo.id = pu.wo_id
-LEFT JOIN bc_assembly bc ON bc.product_unit_id = pu.id
-WHERE pu.battery_id = {{battery_id}};
+SELECT i.id                 AS item_id,
+       i.serial             AS battery_id,
+       i.work_order_id,
+       wo.product_model_id,
+       parent.serial        AS product_serial,
+       parent.registered_at AS bc_time
+FROM item i
+LEFT JOIN work_order  wo     ON wo.id = i.work_order_id
+LEFT JOIN composition c      ON c.component_item_id = i.id AND c.removed_at IS NULL
+LEFT JOIN item        parent ON parent.id = c.parent_item_id
+WHERE i.serial = {{battery_id}};
 
 -- ---------------------------------------------------------------------------
 -- 2) 单颗电池 —— 各工站结果一览
@@ -74,22 +76,29 @@ JOIN pc_result pc ON pc.id = i.pc_result_id
 WHERE pc.battery_id = {{battery_id}};
 
 -- ---------------------------------------------------------------------------
--- 5) 单个产品 —— 整链一览（unit → BS/PC/WD → 成品序列号 → FC 次数）
+-- 5) 单个成品 —— 整链一览（成品 item → 其中的电池 → BS/PC/WD → FC 次数）
 --    变量：{{product_serial}}
 -- ---------------------------------------------------------------------------
-SELECT pu.id AS product_unit_id, pu.battery_id, wo.id AS work_order_id, wo.product_id,
-       bc.product_serial, bc.created_at AS bc_time,
+SELECT p.id AS product_item_id, bat.battery_serial AS battery_id,
+       wo.id AS work_order_id, wo.product_model_id,
+       p.serial AS product_serial, p.registered_at AS bc_time,
        bs.produced_time AS bs_time,
        pc.produced_time AS pc_time, pc.force_pass,
        wd.produced_time AS wd_time, wd.pass AS wd_pass,
-       (SELECT count(*) FROM fc_result f WHERE f.product_serial = bc.product_serial) AS fc_tests
-FROM bc_assembly bc
-JOIN product_unit pu ON pu.id = bc.product_unit_id
-LEFT JOIN work_order wo ON wo.id = pu.wo_id
-LEFT JOIN bs_result   bs ON bs.battery_id = pu.battery_id
-LEFT JOIN pc_result   pc ON pc.battery_id = pu.battery_id
-LEFT JOIN wd_result   wd ON wd.battery_id = pu.battery_id
-WHERE bc.product_serial = {{product_serial}};
+       (SELECT count(*) FROM fc_result f WHERE f.product_serial = p.serial) AS fc_tests
+FROM item p
+LEFT JOIN work_order wo ON wo.id = p.work_order_id
+LEFT JOIN (
+    SELECT c.parent_item_id, b.serial AS battery_serial
+    FROM composition c
+    JOIN item  b ON b.id = c.component_item_id
+    JOIN model m ON m.id = b.model_id AND m.kind = 'battery'
+    WHERE c.removed_at IS NULL
+) bat ON bat.parent_item_id = p.id
+LEFT JOIN bs_result bs ON bs.battery_id = bat.battery_serial
+LEFT JOIN pc_result pc ON pc.battery_id = bat.battery_serial
+LEFT JOIN wd_result wd ON wd.battery_id = bat.battery_serial
+WHERE p.serial = {{product_serial}};
 
 -- ---------------------------------------------------------------------------
 -- 6) 单个产品 —— FC 每次测试 + 步骤明细
@@ -114,13 +123,13 @@ FROM wd_result
 GROUP BY 1 ORDER BY 1;
 
 -- ---------------------------------------------------------------------------
--- 8) 工单进度（按工单统计已产出 unit 数）
+-- 8) 工单进度（按工单统计已登记 item 数）
 -- ---------------------------------------------------------------------------
-SELECT wo.id AS work_order_id, wo.product_id, wo.status,
-       count(pu.id) AS units
+SELECT wo.id AS work_order_id, wo.product_model_id, wo.status,
+       count(i.id) AS items
 FROM work_order wo
-LEFT JOIN product_unit pu ON pu.wo_id = wo.id
-GROUP BY wo.id, wo.product_id, wo.status
+LEFT JOIN item i ON i.work_order_id = wo.id
+GROUP BY wo.id, wo.product_model_id, wo.status
 ORDER BY wo.id;
 
 -- ---------------------------------------------------------------------------
@@ -130,4 +139,6 @@ SELECT 'BS' AS station, count(*) AS today FROM bs_result WHERE produced_time::da
 UNION ALL SELECT 'PC', count(*) FROM pc_result WHERE produced_time::date = current_date
 UNION ALL SELECT 'WD', count(*) FROM wd_result WHERE produced_time::date = current_date
 UNION ALL SELECT 'FC', count(*) FROM fc_result WHERE produced_time::date = current_date
-UNION ALL SELECT 'BC', count(*) FROM bc_assembly WHERE created_at::date = current_date;
+UNION ALL SELECT 'BC', count(*)
+  FROM item i JOIN model m ON m.id = i.model_id
+ WHERE m.kind = 'product' AND i.registered_at::date = current_date;

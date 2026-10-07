@@ -53,11 +53,11 @@ def fetch_all_employees():
 
 def check_unit_exists(battery_id):
     """
-    Check the product_unit table for this battery id.
+    Check the item table for this battery serial.
     """
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute('SELECT 1 FROM product_unit WHERE battery_id = %s', (battery_id,))
+    cur.execute('SELECT 1 FROM item WHERE serial = %s', (battery_id,))
     exists = cur.fetchone() is not None
     cur.close()
     conn.close()
@@ -65,18 +65,18 @@ def check_unit_exists(battery_id):
 
 def fetch_unit_work_order(battery_id):
     """
-    (battery_model_name, status, cell_count) of the battery's product, or None
-    when the battery (or its work order) is unknown. The battery model comes from
-    product.battery_model_id; cell_count is that model's cell count.
+    (battery_model_name, status, cell_count) of the battery's item, or None when
+    the serial is unknown. The model is the item's own model; cell_count is that
+    model's spec.
     """
     conn = get_connection()
     cur = conn.cursor()
     cur.execute(
-        'SELECT bm.name, wo.status, bm.cell_count FROM product_unit pu '
-        'LEFT JOIN work_order wo ON wo.id = pu.wo_id '
-        'LEFT JOIN product p ON p.id = wo.product_id '
-        'LEFT JOIN battery_model bm ON bm.id = p.battery_model_id '
-        'WHERE pu.battery_id = %s',
+        'SELECT m.name, wo.status, s.cell_count FROM item i '
+        'LEFT JOIN model m ON m.id = i.model_id '
+        'LEFT JOIN battery_spec s ON s.model_id = i.model_id '
+        'LEFT JOIN work_order wo ON wo.id = i.work_order_id '
+        'WHERE i.serial = %s',
         (battery_id,)
     )
     row = cur.fetchone()

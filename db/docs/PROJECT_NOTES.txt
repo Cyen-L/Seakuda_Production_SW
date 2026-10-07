@@ -1,7 +1,7 @@
 ================================================================================
  Seakuda 产线数据库 —— 项目笔记 (PROJECT_NOTES)
 ================================================================================
-最后更新：2026-10-06
+最后更新：2026-10-07
 用途：给未来的 agent / 工程师快速恢复上下文。比 memory 更详细。
 工作目录：C:\Users\LiewChuanNyen\Documents\Visual Studio Code\Seakuda_Production_SW\
           （2026-10-06 起为 monorepo：apps/ 四个工站应用 + db/ 数据库资料）
@@ -17,26 +17,29 @@
 - 客户端用 pgAdmin 自带的 psql：C:\Program Files\pgAdmin 4\runtime\psql.exe
 - 我（agent）只有 seakuda 账号，只能做 DML（读写）；任何 DDL/建表/授权都必须
   由用户在服务器上以 `sudo -u postgres psql` 执行。
-- 数据库目前 15 张表，结构已做完评审+优化，PC 图像已拆到 pc_image。
-- 应用代码已改造完成（pc_image / produced_time，2026-10-05），2026-10-06 起合入 monorepo。
+- 数据库目前 14 张表，结构已做完评审+优化，并已统一为 item/composition（2026-10-07，见 §5(14)）。
+- 应用代码已改造完成（pc_image / produced_time 2026-10-05；item/composition 2026-10-07），
+  2026-10-06 起合入 monorepo。
 
 --------------------------------------------------------------------------------
 1. 项目背景
 --------------------------------------------------------------------------------
 电池组装产线新建，需要一套测试数据中台。工站（缩写）：
-  BS  = 电池测试（测多颗电芯的电压/电阻，与 product 的上下限比对判定）
+  BS  = 电池测试（测多颗电芯的电压/电阻，与电池型号 battery_spec 的上下限比对判定）
   PC  = Polarity Check（极性检查，机器视觉看正负极排列；排列错当场纠正，无 Fail）
   WD  = 焊接（Welding，含多个焊点明细 wd_detail）
-  BC  = 装配（bc_assembly，给 unit 分配成品序列号 product_serial）
+  BC  = 装配（BC 给成品分配印刷序列号 product_serial，即一个 kind='product' 的 item）
   FC  = Functional Test（功能测试，新增，按成品序列号测，一对多步骤 fc_detail）
 
-数据流关键点：**先有 battery_id（单元），后有 product_serial（成品）**。
-  - product_unit 在拿到 battery_id 时就创建（主体标识用 product_unit_id）。
-  - product_serial 到 BC 工站才补上（bc_assembly，1:1）。
-  - 若直接用 product_serial 做主体，电池早期没序列号就无法建记录。
+数据流关键点：**先有一个实物（item：电池），后有成品序列号（另一个 item）**。
+  - 电池由 BS 扫到条码时就登记成 item（主体标识用 item.id / item.serial）。
+  - 成品序列号到 BC 工站才出现：那是另一个 item（kind='product'）；"电池在哪个成品里"
+    由 composition 记录（装上写 installed_at，拆下写 removed_at，只增不改）。
+  - 若直接用成品序列号做主体，电池早期没序列号就无法建记录。
 
 源文档：PostgreSQL.txt（里面混了三部分：建表 DDL + Installation 记录 +
-  V3.0 实施方案，三者原先互相冲突，现已统一）。
+  V3.0 实施方案，三者原先互相冲突，现已统一）。⚠️ 其中的建表 DDL 是 **2026-10-07 迁移前**
+  的旧结构（product/part/battery_model/product_unit/bc_assembly…），权威 DDL 见 db/sql/schema.sql。
 
 --------------------------------------------------------------------------------
 2. 环境与网络
@@ -83,40 +86,46 @@
 pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
 
 --------------------------------------------------------------------------------
-4. 当前库结构（18 张表）
+4. 当前库结构（14 张表）
 --------------------------------------------------------------------------------
-基础/主数据
-  employee       id(PK), name, bs_access, pc_access, wd_access, bc_access,
-                 fc_access, active(boolean NOT NULL default true)
-  battery_model  id(PK), name, cell_count + 电压/电阻上下限 + holding_duration
+目录（型号）—— 一个表装下零件 / 电池 / 成品
+  model          id(PK, 6 位前缀), name(NOT NULL), kind∈(part,battery,product)
+                 —— **型号目录**：id 就是序列号前 6 位，kind 决定它属于哪一类。
+                    电池 170000=BUB40-30、170004=BAT360-8；零件 4100xx；
+                    成品 905051 BUB、905021 48V Battery、901050 UPS、901155、
+                    902011、902012、902051
+  battery_spec   model_id(PK, 复合 FK→model(id,kind)，只能挂 kind='battery'),
+                 cell_count + 电压/电阻上下限 + holding_duration
                  + voltage/resistance_range_threshold（均 NOT NULL；CHECK: cell_count>0、
                  voltage_upper>lower、resistance_upper>lower）
-                 —— 电池"型号/规格"：170000=BUB40-30(4)、170004=BAT360-8(28)
-  product        id(PK), name(可空), battery_model_id(FK→battery_model, 可空)
-                 —— 成品/半成品"定义"；示例：905051 BUB、905021 48V Battery、
-                    901050 UPS、901155 2 Bay Charger、902011 Smart Cradle、
-                    902012 Standard Cradle、902051 LCD
-                 —— battery_model_id = 该产品**所用电池型号的唯一链接**（电池不进 BOM）；
-                    battery_model(170000/170004) 只作型号/规格，不再作 product
-  part           id(PK), name                              —— 零件**型号**目录
-  product_part   product_id(FK→product, ON DELETE CASCADE) + part_id(FK→part) 复合 PK，
-                 quantity(integer NOT NULL default 1, CHECK>0)  —— **BOM**：哪个成品含哪些型号、各几个
-  product_subassembly  parent_product_id(FK→product, ON DELETE CASCADE) + child_product_id(FK→product)
-                 复合 PK；quantity(integer NOT NULL default 1, CHECK>0)  —— BOM：某产品含某**子产品**、几个
-  work_order     id(PK), product_id(FK→product), status(CHECK PENDING/PROCESSING/
+                 —— 电池型号的规格/阈值（只有电池有）
+  bom_line       parent_model_id(FK→model, ON DELETE CASCADE) + component_model_id(FK→model)
+                 复合 PK；quantity(integer NOT NULL, CHECK>0)；CHECK 不能自引用
+                 —— **规格 BOM**：某型号由哪些型号、各几个组成。**电池也是一行**
+                    （不再挂在 product 的特例列上）
+
+组织
+  employee       id(PK), name, bs_access, pc_access, wd_access, bc_access,
+                 fc_access, active(boolean NOT NULL default true)
+  work_order     id(PK), product_model_id(FK→model), status(CHECK PENDING/PROCESSING/
                  COMPLETED/CANCELLED)  【无生命周期时间戳、无计划数量——按用户决定不加】
 
-单元/装配/零件追溯
-  product_unit   id(PK, BIGINT), wo_id(FK→work_order, 可空), battery_id(UNIQUE, 可空)
-                 —— 产品不一定含电池，故 battery_id 允许空
-  bc_assembly    product_serial(PK), product_unit_id(FK→product_unit, UNIQUE),
-                 employee_id(FK), created_at   —— 1:1（一个成品对应一个 unit）
-  part_unit      id(PK), product_unit_id(FK→product_unit, ON DELETE CASCADE), part_id(FK→part)
-                 —— 零件**实例**（扫到的条码）；锚 product_unit.id（与 unit_subassembly 一致）
-  unit_subassembly  parent_unit_id + child_unit_id 复合 PK（均 FK→product_unit, ON DELETE CASCADE）；
-                    child 唯一  —— 某装配实际装入的**子 unit**（多级装配层级链）
+实物 —— 一切有条码的东西都是 item
+  item           id(PK, BIGINT 自增), serial(UNIQUE), model_id(FK→model),
+                 work_order_id(FK→work_order, 可空), registered_at(NOT NULL, default now()),
+                 registered_by(FK→employee, 可空)
+                 —— 零件实例（条码）、电池、成品**同一种东西**：电池在被装配前就由 BS
+                    登记成 item；成品在 BC 分配印刷序列号时成为 item。一条实物一行
 
-结果表（一测定终身：battery_id UNIQUE = 每颗每站只有一行）
+组成关系 —— 谁在谁里面，带时间、只增不改
+  composition    id(PK, BIGINT 自增), parent_item_id(FK→item, ON DELETE CASCADE),
+                 component_item_id(FK→item), installed_at, installed_by(FK→employee, 可空),
+                 removed_at, removed_by(FK→employee, 可空)
+                 —— 装一次一行；**拆下来填 removed_at**，履历保留，同一个件可以再装进
+                    别的成品。部分唯一索引 uq_composition_live(component_item_id)
+                    WHERE removed_at IS NULL 保证一个件同一时刻只在一个成品里
+
+结果表（一测定终身：battery_id / product_serial UNIQUE = 每颗每站只有一行；均 FK→item.serial）
   bs_result      id(PK, BIGINT), employee_id(FK), battery_id(NOT NULL, UNIQUE),
                  produced_time, voltage(numeric[]), voltage_max/min/mean/range,
                  resistance(numeric[]), resistance_max/min/mean/range
@@ -142,7 +151,7 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
                     pc_result 膨胀（实测 17 行就 ~1MB，占全库 99%）
 
 功能测试（新增）
-  fc_result      id(PK, BIGINT), employee_id(FK), product_serial(FK→bc_assembly,
+  fc_result      id(PK, BIGINT), employee_id(FK), product_serial(FK→item.serial,
                  ON DELETE CASCADE), produced_time, pass(boolean)
                  —— **允许同一序列号多次测试**（不加 UNIQUE）；
                     幂等靠 UNIQUE(product_serial, produced_time)（uq_fc_result_serial_time）
@@ -153,10 +162,15 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
                  —— 测量字段以后再用 ALTER TABLE 补
 
 其它对象
-  序列：bs_result_id_seq1, pc_result_id_seq1, wd_result_id_seq1,
-        product_unit_id_seq, fc_result_id_seq  （均 bigint）
+  序列：bs_result_id_seq1, pc_result_id_seq1, wd_result_id_seq1, fc_result_id_seq,
+        item_id_seq, composition_id_seq  （均 bigint；后两个为 GENERATED ALWAYS）
   注：约束/序列名带 "1" 后缀（bs_result_pkey1 / bs_result_id_seq1 /
       employee_id_not_null1）→ 疑似这套表被建过不止一次，值得确认有没有丢数据。
+
+遗留（回滚用，待删）
+  legacy_*  迁移前的 9 张表（product_unit / bc_assembly / part_unit / unit_subassembly /
+            part / battery_model / product / product_part / product_subassembly）
+            已改名保留、**未删除**；跑顺一段时间后可整批 DROP。
 
 --------------------------------------------------------------------------------
 5. 变更历史（时间线）
@@ -222,21 +236,39 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
     底层（电池包）可能没有 bc_assembly；用 unit id 对每级都成立且直连 battery_id。
     part_unit 当时 0 行，干净改动。
 
+(14) item_model_migration.sql（以 postgres 执行，已生效，2026-10-07）：
+    统一实物与组成，落地为 item/composition：
+    - 目录合并：part + battery_model + product → model（带 kind）；电池规格 → battery_spec
+    - BOM 合并：product_part + product_subassembly + product.battery_model_id → bom_line
+      （**电池变成普通 BOM 一行**）
+    - 实物统一：product_unit（含 part_unit / unit_subassembly 的实例意涵）→ item
+      （每件有条码的东西一行：零件实例 / 电池 / 成品）
+    - 组成带时间：新增 composition（installed_at / removed_at，只增不改，可返修/复用；
+      uq_composition_live 保证一个件同一时刻只在一个成品里）
+    - bc_assembly（0 行）折进 item.serial；work_order.product_id → product_model_id
+    - 结果外键改指 item.serial（fk_bs/pc/wd_result_item、fk_fc_result_item）
+    - 9 张旧表改名 legacy_* 保留（未删）
+    迁移前备份 backups/backup_pre_item_model.dump；先在 migration_rehearsal 演练。
+    同日应用侧：BC 重写为 item/composition；BS 写 item（离线队列 product_unit.csv →
+    item.csv，表头 work_order_id,serial）；PC / WD 改指 item / model；Main 向导改写
+    model / bom_line；schema.sql 由迁移后的库重新导出。
+    详见 db/sql/item_model_migration.sql 与 README.md §5(16)。
+
 --------------------------------------------------------------------------------
 6. 关键设计决策与理由
 --------------------------------------------------------------------------------
 - 命名：全 snake_case（以 DDL 为准）；库名 production_db；PG 18；不迁移 TimescaleDB。
-- 一测定终身：battery_id UNIQUE 是刻意保护，不返修复测（H2 关闭）。
+- 一测定终身：battery_id / product_serial UNIQUE 是刻意保护，不返修复测（H2 关闭）。
 - PC 无判定列：PC=Polarity Check，机器视觉，排错当场纠正，无 Fail；
   force_pass 仅表示"人工强制通过（覆盖误判）"。PC 明细不记录，只留图像。
-- 结果表与 product_unit 之间**加外键**（`fk_*_result_product_unit`）：`product_unit` 总是先建，再写 BS/PC/WD 结果。早前误以为"结果先于登记"而放弃外键，实为误解（晚登记的是 `product_serial`/bc_assembly）。
-- 条码两层：battery_id=电池包实例 ID；product_serial=BC 装配后的最终成品序列号。
-- part = 零件**型号**目录(id+name)；product_part = BOM(成品↔型号, 含 qty)；part_unit = 零件**实例**(条码)，锚 product_unit.id。
-- BC 记录装配关系，无 pass/fail。
-- bc_assembly 保持 1:1（一个成品对应一个 unit）。
-- product 的 voltage/resistance_range_threshold + holding_duration 全部用于 BS。
-- product_unit.battery_id 保持可空（产品不一定含电池）。
-- FC：主表 pass（boolean）、明细 result（字符串）；允许同序列号多次；外键→bc_assembly。
+- 结果表与 item 之间**加外键**（`fk_*_result_item`，battery_id → item.serial）：电池总是先登记为 item，再写 BS/PC/WD 结果。
+- 条码两层：battery_id=电池那件 item 的序列号；product_serial=BC 后的成品序列号（也是 item.serial）。
+- 型号只有一种：`model`(id/name/kind)；规格 BOM 写 `bom_line`（电池是其中一行）；实物一律是 `item`，"谁在谁里面"是 `composition`。
+- BC 记录装配关系（成品 item + composition），无 pass/fail。
+- composition 带时间、只增不改：拆件填 removed_at，履历保留，同一个件可再装进别的成品。
+- battery_spec 的 voltage/resistance_range_threshold + holding_duration 全部用于 BS。
+- item.work_order_id 保持可空（外购件没有工单）。
+- FC：主表 pass（boolean）、明细 result（字符串）；允许同序列号多次；外键→item.serial（成品 item）。
 - 规范：id→BIGINT；wd_detail result 枚举 OK/NG；审计列不做。
 
 --------------------------------------------------------------------------------
@@ -262,8 +294,9 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
 8. 工作目录文件清单（已归类：db/docs/ db/sql/ db/ops/ db/dashboards/ backups/，见 README.md）
    下列文件名对应仓库内路径（本文件在 db/docs/）
 --------------------------------------------------------------------------------
-PostgreSQL.txt                 建表 DDL + Installation + V3.0 方案（已与库同步）
-schema.sql                     纯 DDL（从 PostgreSQL.txt 抽取），从零部署直接导入
+PostgreSQL.txt                 旧结构建表 DDL（2026-10-07 迁移前）+ Installation + V3.0 方案
+                               ⚠️ 已被 item/composition 取代，仅作历史；权威 DDL 见 schema.sql
+schema.sql                     权威纯 DDL（迁移后由库重新导出），从零部署直接导入
 production_db_migration.sql    存量库迁移（列改名/CHECK/UNIQUE）——已执行
 grant_app_privileges.sql       给 seakuda 授权                    ——已执行
 preflight_checks.sql           迁移前数据预检                    ——已执行（通过）
@@ -283,7 +316,8 @@ grafana_datasource.yaml        Grafana 数据源 provisioning
 grafana_ops_dashboard.json     Grafana 运维看板（可导入）
 metabase_queries.sql           Metabase 业务查询（按电池/产品追踪）
 battery_model_migration.sql    拆出 battery_model（型号拆分）        ——已执行
-battery_model_proposal.md      该拆分的设计依据（已实施）
+item_model_migration.sql       统一为 item/composition（model/bom_line/battery_spec；电池进 BOM）——已执行
+battery_model_proposal.md      该拆分的设计依据（⚠️ 已被 item/composition 取代，仅作历史）
 PROJECT_NOTES.txt              本文件
 
 --------------------------------------------------------------------------------
@@ -291,9 +325,17 @@ PROJECT_NOTES.txt              本文件
 --------------------------------------------------------------------------------
 [已解决] 应用代码改造：PC 已读写 pc_image、BS/PC/WD 均已使用 produced_time
          （2026-10-05 完成；2026-10-06 四个仓库合并为 monorepo）
+[已解决] 结构统一为 item/composition（2026-10-07，备份 backups/backup_pre_item_model.dump）
+[高] 🚀 上线这套改动要一起做（库与应用必须同窗口）：
+     1) 五个应用重新打包（build.bat）并重新部署到各工站；
+     2) BS 工站 data/ 里 product_unit.csv → item.csv，表头 work_order_id,serial
+        （列顺序不变，只是名字换了）；
+     3) 现场核对一次：BS 扫电池能写进去、BC 能扫成品序列 + 电池 + 零件。
 [高] 🔐 轮换 postgres 口令（明文口令仍在 git 历史与旧的四个 GitHub 仓库中）
 [中] 运维：补跑首次备份；配置 NTP(chrony)；确认 archived_count 开始增长。
 [中] 看板：跑 dashboard_readonly_role.sql + ops_metrics.sql；装 Grafana/Metabase
+         （metabase_queries.sql 已按新结构改过）
+[中] 跑顺一段时间后 DROP 掉 9 张 legacy_* 表
 [低] fc_detail 补测量字段；_pkey1/_id_seq1 命名清理；确认表是否曾被重建过；FC 工站尚无应用。
 
 --------------------------------------------------------------------------------
@@ -350,5 +392,6 @@ WAL 归档状态
 --------------------------------------------------------------------------------
 BS=电池测试工站（测多颗电芯电压/电阻）；PC=Polarity Check；WD=Welding；
 BC=装配；FC=Functional Test；WAL=预写日志；PITR=时间点恢复；
-Unit=product_unit（先有 battery_id）；Product_serial=成品序列号（BC 后才有）。
+Item=一件有条码的实物（零件实例 / 电池 / 成品，item.serial）；
+Battery_id=电池那件 item 的序列号；Product_serial=成品序列号（BC 后才有）。
 ================================================================================

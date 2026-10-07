@@ -102,28 +102,28 @@ class DataStore(QObject):
         return self._guarded(database.fetch_open_work_orders)
 
     def load_catalogs(self):
-        """The part / battery_model / product ids a scanned code's model must be in."""
+        """{kind: {model id}} of the model catalogue the serial rules check against."""
         return self._guarded(database.fetch_known_models)
 
-    def load_product_context(self, product_id):
-        """The work order product's BOM, its battery model and its sub-assembly tree."""
-        bom = self._guarded(database.fetch_product_bom, product_id)
-        tree = self._guarded(database.fetch_subassembly_products, product_id)
-        return {'parts': bom['parts'], 'units': bom['units'],
-                'battery': bom['battery'], 'tree': tree}
+    def load_product_context(self, product_model_id):
+        """The product's BOM lines and its full sub-assembly tree."""
+        lines = self._guarded(database.fetch_product_bom, product_model_id)
+        tree = self._guarded(database.fetch_subassembly_products, product_model_id)
+        return {'lines': lines, 'tree': tree}
 
-    def resolve_units(self, serials):
-        """{product_serial: product_unit_id} for the assembled units among `serials`."""
-        return self._guarded(database.fetch_unit_ids, serials)
+    def resolve_items(self, serials):
+        """{serial: item id} for the serials already registered as items."""
+        return self._guarded(database.fetch_item_ids, serials)
 
     def serial_in_use(self, product_serial):
-        """True when an assembled unit already carries this serial."""
+        """True when an item already carries this serial."""
         return self._guarded(database.serial_in_use, product_serial)
 
-    def battery_registered(self, battery_serial):
-        """True when the battery already has a unit row (BS created it)."""
-        return self._guarded(database.battery_registered, battery_serial)
+    def item_exists(self, serial):
+        """True when this serial is already an item (a battery or a sub-assembly)."""
+        return self._guarded(database.item_exists, serial)
 
-    def save(self, employee_id, wo_id, product_serial, produced_time, components):
-        return self._guarded(database.save_assembly, employee_id, wo_id, product_serial,
-                             produced_time, components)
+    def save(self, employee_id, wo_id, product_model_id, product_serial, produced_time,
+             components):
+        return self._guarded(database.save_assembly, employee_id, wo_id, product_model_id,
+                             product_serial, produced_time, components)

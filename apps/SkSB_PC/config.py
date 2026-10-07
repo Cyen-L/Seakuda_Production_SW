@@ -21,9 +21,9 @@ DETECTION_DEFAULTS = {
     'weight': 'best.pt',
 }
 
-# Only units whose product uses this battery model may run the polarity check, and
-# the work order has to be in this state. Both are read from the database:
-# product.battery_model_id -> battery_model.name, and work_order.status.
+# Only units whose battery uses this model may run the polarity check, and the
+# work order has to be in this state. Both are read from the database:
+# item.model_id -> model.name (the battery model), and work_order.status.
 EXPECTED_BATTERY_MODEL = "BAT360-8"
 EXPECTED_WORK_ORDER_STATUS = "PROCESSING"
 

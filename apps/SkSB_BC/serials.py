@@ -3,21 +3,15 @@
 An instance serial is digits only, and its length says what was scanned: a
 component serial (a raw part, or a battery) is shorter than an assembled
 product's. The leading digits name the model, and that model has to exist in the
-matching catalogue - part, battery_model or product - before anything else looks
-at the code. The lengths come from config.ini (see config.load_serial_rules).
+model catalogue before anything else looks at the code; the kind of that catalogue
+row (model.kind) says which of the three it is. The lengths come from config.ini
+(see config.load_serial_rules).
 """
 from config import load_serial_rules
 
-KIND_PART = 'part'          # a raw component, tracked by part_unit
-KIND_BATTERY = 'battery'    # a battery, whose model id names a battery_model row
-KIND_PRODUCT = 'product'    # an assembled unit, whose model id names a product row
-
-# The catalogue table each kind of model id comes from.
-CATALOGUES = {
-    KIND_PART: 'part',
-    KIND_BATTERY: 'battery_model',
-    KIND_PRODUCT: 'product',
-}
+KIND_PART = 'part'          # a raw component; its item is made when a unit is saved
+KIND_BATTERY = 'battery'    # a battery, built and registered by an earlier station
+KIND_PRODUCT = 'product'    # an assembled unit, registered by an earlier step too
 
 # Every kind the station can scan, in the order a code is offered to them.
 KINDS = (KIND_PART, KIND_BATTERY, KIND_PRODUCT)

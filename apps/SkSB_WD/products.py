@@ -12,7 +12,7 @@ from paths import resolve_path
 #     "id": "BAT28", "name": "BAT28", "cell_count": 28,
 #     "units": [ [ [[y_min, y_max], [z_min, z_max]], ... 28 entries ], [ ... ] ]
 #   }
-# "id" is the battery model name (product.battery_model_id -> battery_model.name).
+# "id" is the battery model name (item.model_id -> model.name, kind = 'battery').
 # Each entry of "units" is one battery unit, so its length is also the number of
 # serial numbers the operator has to enter. At run time the first serial number is
 # looked up in the database to get its battery model, which selects the layout.

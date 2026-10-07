@@ -6,6 +6,9 @@ user = seakuda
 password = <seakuda-password>
 
 [serial]
+; An instance serial is digits only; the leading model_prefix_length digits name
+; the model, which must exist in the model catalogue (model.id). Any kind
+; (part / battery / product) is accepted.
 model_prefix_length = 6
 part_length = 16
 battery_length = 16

@@ -86,18 +86,17 @@ class HistoryTab(QWidget):
                    r.battery_id AS serial_number,
                    r.employee_id AS employee_id,
                    wo.id AS work_order_id,
-                   wo.product_id AS part_id,
-                   bm.voltage_upper_limit AS voltage_upper,
-                   bm.voltage_lower_limit AS voltage_lower,
-                   bm.resistance_upper_limit AS resistance_upper,
-                   bm.resistance_lower_limit AS resistance_lower,
+                   wo.product_model_id AS part_id,
+                   s.voltage_upper_limit AS voltage_upper,
+                   s.voltage_lower_limit AS voltage_lower,
+                   s.resistance_upper_limit AS resistance_upper,
+                   s.resistance_lower_limit AS resistance_lower,
                    r.voltage_range AS voltage_range,
                    r.resistance_range AS resistance_range
             FROM bs_result r
-            JOIN product_unit pu ON pu.battery_id = r.battery_id
-            JOIN work_order wo ON wo.id = pu.wo_id
-            LEFT JOIN product p ON p.id = wo.product_id
-            LEFT JOIN battery_model bm ON bm.id = p.battery_model_id
+            JOIN item i ON i.serial = r.battery_id
+            JOIN work_order wo ON wo.id = i.work_order_id
+            LEFT JOIN battery_spec s ON s.model_id = i.model_id
             ORDER BY r.produced_time DESC
         """
 

@@ -85,8 +85,8 @@
         User dash_ro          Password <你设的口令>
         （勾选 "Use a secure connection (SSL)" 不选 / sslmode disable）
   6) 建模建议：
-        - 把 employee / product / work_order / product_unit 设为 Model；
-        - 给 battery_id、product_serial 字段加"显示名/说明"，设为可搜索；
+        - 把 employee / model / work_order / item 设为 Model（composition 表达"谁在谁里面"）；
+        - 给 item.serial（结果表的 battery_id / product_serial 都指向它）加"显示名/说明"，设为可搜索；
         - 业务查询见 metabase_queries.sql，逐条存成 Saved Question，再摆到看板上。
   7) 开机自启：用 NSSM 把 start-metabase.bat 注册成服务（注意 Metabase 是 JVM，
         需要 1–2GB 内存）。

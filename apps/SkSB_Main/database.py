@@ -246,27 +246,25 @@ def fetch_fk_options(ref_table, ref_column):
         conn.close()
 
 
-def save_product(product_id, name, battery_model_id, parts, units):
-    """Insert one product and its whole BOM in a single transaction.
+def save_product(product_id, name, bom_lines):
+    """Insert one product model and its whole BOM in a single transaction.
 
-    parts / units: [(model_id, quantity)] for product_part / product_subassembly.
-    Returns nothing; raises when the database rejects any row, so a product is
-    never left half-built.
+    bom_lines: [(component_model_id, quantity)] for bom_line. A battery is one of
+    those rows, not a column on the product any more.
+
+    The name is required, because model.name is NOT NULL for every kind.
     """
     conn = get_connection()
     try:
         with conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    'INSERT INTO product (id, name, battery_model_id) VALUES (%s, %s, %s)',
-                    (product_id, name or None, battery_model_id or None))
-                for part_id, quantity in parts:
+                    "INSERT INTO model (id, name, kind) VALUES (%s, %s, 'product')",
+                    (product_id, name))
+                for component_model_id, quantity in bom_lines:
                     cur.execute(
-                        'INSERT INTO product_part (product_id, part_id, quantity)'
-                        ' VALUES (%s, %s, %s)', (product_id, part_id, int(quantity)))
-                for child_id, quantity in units:
-                    cur.execute(
-                        'INSERT INTO product_subassembly (parent_product_id, child_product_id, quantity)'
-                        ' VALUES (%s, %s, %s)', (product_id, child_id, int(quantity)))
+                        'INSERT INTO bom_line (parent_model_id, component_model_id, quantity)'
+                        ' VALUES (%s, %s, %s)',
+                        (product_id, component_model_id, int(quantity)))
     finally:
         conn.close()

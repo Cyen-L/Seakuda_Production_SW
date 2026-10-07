@@ -34,7 +34,7 @@ PROJECT STRUCTURE (DETAILED)
 │                            # - Vertical progress bars for each cell in the battery pack (14 per row)
 │                            # - Manages the entire test flow: cell‑by‑cell, holding time, the
 │                            #   per‑cell limits, the cross‑cell range gate, battery removal detection
-│                            # - Saves results through OfflineStore (product_unit, bs_result)
+│                            # - Saves results through OfflineStore (item, bs_result)
 ├── tab_history.py           # "History" tab: displays past test results read from PostgreSQL
 │                            # - Table with columns: date, time, part_id, serial_number, employee_id, work_order_id,
 │                            #   voltage_upper/lower, resistance_upper/lower, voltage_range, resistance_range
@@ -66,7 +66,7 @@ PROJECT STRUCTURE (DETAILED)
 │                            #   employee.csv     – cached employees (the whole table)
 │                            #   product.csv      – cached product parameters
 │                            #   work_order.csv   – cached work orders (id / product / status)
-│                            #   product_unit.csv – upload queue: units not yet in the database
+│                            #   item.csv         – upload queue: items not yet in the database (header work_order_id,serial)
 │                            #   bs_result.csv    – upload queue: results not yet in the database
 │                            #   activity_log.csv – activity log written by the Log tab; created
 │                            #                      automatically when the Log tab first writes
@@ -134,7 +134,7 @@ This tab displays real‑time voltage and resistance readings from the connected
 5. The chart updates in real time. Use this tab to verify the device's stability and set appropriate thresholds before starting production tests.
 
 ### RECORD TAB (Production Testing)
-This is the main tab for performing actual battery pack tests. The process is cell‑by‑cell and fully integrated with the PostgreSQL database (employee, work_order, product, product_unit, bs_result).
+This is the main tab for performing actual battery pack tests. The process is cell‑by‑cell and fully integrated with the PostgreSQL database (employee, work_order, model, battery_spec, item, bs_result).
 
 **UI Elements (Top – Test Information):**
 - Serial Number: Enter the unique serial number for the battery unit being tested.
@@ -164,16 +164,17 @@ Step 3 – Click "Start".
    - The program validates:
        * Device is connected.
        * All fields are filled (serial, employee, work order, part).
-       * The product exists in the `product` table (its parameters are loaded).
+       * The battery model's test parameters can be loaded (the selected work
+         order's product model has a battery BOM line whose battery_spec supplies them).
    - If validation passes, the test begins.
 
 Step 4 – The test proceeds cell by cell:
-   - For each cell (total = cell_count from product table):
+   - For each cell (total = cell_count from the battery model's battery_spec):
        a) The status label says "Cell X/Y - Place battery" and the progress bar for that cell turns orange.
        b) The operator places the battery (or connects the test leads).
        c) The program waits until a valid reading appears (voltage > 0.5 V and resistance > 0.05 Ω, and not the "NO SIGNAL" overflow values).
-       d) Once a valid reading is detected, the system starts measuring the hold time. It continuously checks if voltage and resistance stay within the product's limits (from the `product` table: Voltage_Upper_Limit, Voltage_Lower_Limit, Resistance_Upper_Limit, Resistance_Lower_Limit). On every reading it also checks the spread (max minus min) of the per-cell averages collected so far, counting the cell in progress as one more data point, against Voltage_Range_Threshold and Resistance_Range_Threshold.
-       e) The progress bar fills as the hold time approaches the Holding_Duration (also from `product`).
+       d) Once a valid reading is detected, the system starts measuring the hold time. It continuously checks if voltage and resistance stay within the model's limits (from `battery_spec`: voltage_upper_limit, voltage_lower_limit, resistance_upper_limit, resistance_lower_limit). On every reading it also checks the spread (max minus min) of the per-cell averages collected so far, counting the cell in progress as one more data point, against voltage_range_threshold and resistance_range_threshold.
+       e) The progress bar fills as the hold time approaches the holding_duration (also from `battery_spec`).
        f) If the reading remains within limits for the full duration, the cell is marked PASS (green bar). The average voltage and average resistance during that hold period are stored.
        g) If at any point the reading goes out of limits, or the spread exceeds its threshold, the hold timer resets, the samples held so far are discarded, and the bar returns to orange (waiting).
        h) After a cell passes, the status changes to "Cell X - Remove battery". The operator must remove the battery (or disconnect the leads). The program waits until the reading drops to "no battery" (voltage < 0.5 V and resistance < 0.05 Ω or NO SIGNAL) before proceeding to the next cell.
@@ -183,15 +184,15 @@ Step 5 – Test completion:
    - After all cells pass, the system calculates overall statistics:
        * For voltage: max, min, mean, range.
        * For resistance: same statistics.
-   - The final result is PASS only if all cells passed AND the spread of the cell averages is within the product's thresholds (from `product` table: Voltage_Range_Threshold, Resistance_Range_Threshold). Otherwise, the result is FAIL.
+   - The final result is PASS only if all cells passed AND the spread of the cell averages is within the battery model's thresholds (from `battery_spec`: voltage_range_threshold, resistance_range_threshold). Otherwise, the result is FAIL.
    - Because the spread is gated during the hold (step 4d), a unit whose cell averages drift too far apart can never be completed: the hold timer keeps resetting and no cell will pass. In that case press Stop to discard the unit — nothing is written to the database. Fix the pack (e.g. replace the outlier cell) and start the unit again.
    - The system then:
-       * Creates a new record in `product_unit` with the serial number, linked to the work order.
+       * Registers the battery as an `item` (serial, model_id, work_order_id).
        * Inserts the test results into `bs_result` (Employee_ID, Battery_ID, Produced_Time, all voltage/resistance statistics).
        * Logs the event.
 
 Step 6 – Manual Stop:
-   - Clicking "Stop" (or losing the device connection) at any time discards the test: the current cell's progress is dropped, nothing is written to the database — neither `product_unit` nor `bs_result` — and the unit must be started again from the first cell. The user is notified of the stop.
+   - Clicking "Stop" (or losing the device connection) at any time discards the test: the current cell's progress is dropped, nothing is written to the database — neither `item` nor `bs_result` — and the unit must be started again from the first cell. The user is notified of the stop.
 
 Step 7 – Repeat for the next unit (enter new serial number and click Start again).
 
@@ -222,11 +223,11 @@ ADDITIONAL NOTES FOR OPERATORS
   which must sit next to the executable. Edit that file if your environment differs – there is no
   need to rebuild the executable. `main.py` refuses to start when `config.ini` is missing or invalid.
 - The local CSV files live in the `data` sub‑folder next to the executable: `employee.csv`,
-  `product.csv`, `work_order.csv`, `product_unit.csv`, `bs_result.csv` and `activity_log.csv`.
+  `product.csv`, `work_order.csv`, `item.csv`, `bs_result.csv` and `activity_log.csv`.
   The first five are the offline cache and the upload queue; all five must already exist before the
   application starts, because nothing recreates a missing one.
 - The Record tab uses PostgreSQL for everything: employees, work order status, product parameters,
-  battery unit registration in `product_unit` and the final results in `bs_result`. When the database
+  battery registration in `item` and the final results in `bs_result`. When the database
   is unreachable the application keeps running: reads fall back to the cached CSVs and every finished
   test is buffered in the upload queue, then uploaded automatically once the connection returns.
 - If the database refuses a result for a reason a retry cannot fix (a column that no longer

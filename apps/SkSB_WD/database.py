@@ -89,21 +89,19 @@ def employee_status(cfg, employee_id):
 
 
 def fetch_battery_model_for_serial(cfg, serial):
-    """Battery id -> battery model name (product_unit -> work_order -> product -> battery_model).
+    """Battery serial -> model name (item -> model).
 
-    Returns None when the battery id is not a known product unit, or its product
-    has no battery model. This name is the key that selects the product layout.
+    Returns None when the serial is not a known item. This name is the key that
+    selects the product layout.
     """
     conn = psycopg2.connect(**build_pg_dsn(cfg))
     try:
         with conn.cursor() as cur:
             cur.execute(
-                'SELECT bm.name'
-                ' FROM product_unit pu'
-                ' JOIN work_order wo ON wo.id = pu.wo_id'
-                ' JOIN product p ON p.id = wo.product_id'
-                ' JOIN battery_model bm ON bm.id = p.battery_model_id'
-                ' WHERE pu.battery_id = %s',
+                'SELECT m.name'
+                ' FROM item i'
+                ' JOIN model m ON m.id = i.model_id'
+                ' WHERE i.serial = %s',
                 (serial,),
             )
             row = cur.fetchone()
@@ -113,10 +111,9 @@ def fetch_battery_model_for_serial(cfg, serial):
 
 
 def fetch_battery_models_for_serials(cfg, serials):
-    """Battery ids -> {battery_id: battery model name}, in one round trip.
+    """Battery serials -> {serial: model name}, in one round trip.
 
-    Ids that are not a known product unit (or whose product has no battery model)
-    are simply absent from the result.
+    Serials that are not a known item are simply absent from the result.
     """
     if not serials:
         return {}
@@ -125,12 +122,10 @@ def fetch_battery_models_for_serials(cfg, serials):
     try:
         with conn.cursor() as cur:
             cur.execute(
-                'SELECT pu.battery_id, bm.name'
-                ' FROM product_unit pu'
-                ' JOIN work_order wo ON wo.id = pu.wo_id'
-                ' JOIN product p ON p.id = wo.product_id'
-                ' JOIN battery_model bm ON bm.id = p.battery_model_id'
-                ' WHERE pu.battery_id = ANY(%s)',
+                'SELECT i.serial, m.name'
+                ' FROM item i'
+                ' JOIN model m ON m.id = i.model_id'
+                ' WHERE i.serial = ANY(%s)',
                 (list(serials),),
             )
             return {row[0]: row[1] for row in cur.fetchall()}

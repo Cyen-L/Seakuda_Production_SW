@@ -1,3 +1,12 @@
+-- NOTE (2026-10-07): SUPERSEDED — do not run this against the migrated database.
+--
+-- Every column below belongs to the old shape: product_unit (id / battery_id)
+-- and bc_assembly (product_serial / product_unit_id), with bs/pc/wd_result
+-- .battery_id pointing at product_unit.battery_id. Those tables were replaced
+-- by item / composition on 2026-10-07, and item_model_migration.sql now sets
+-- the comments on the new columns (item.serial, composition.*, *_result.battery_id
+-- -> item.serial). This file is kept only as history.
+--
 -- Column comments for the two identities of one unit.
 --
 -- A product_unit row is reached two ways: by id (part_unit, unit_subassembly,
