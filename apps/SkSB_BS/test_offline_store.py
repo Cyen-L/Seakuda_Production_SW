@@ -52,7 +52,7 @@ class _FakeConn:
         self.fail_on = None
         self.fail_exc = _TransientError
         self.items = set()          # serials already registered as items
-        self.work_orders = []       # rows of (id, product_id, status)
+        self.work_orders = []       # rows of (id, product_model_id, status)
         self.results = set()        # battery_ids that already have a bs_result row
 
     def cursor(self):
@@ -76,7 +76,7 @@ class _FakeConn:
             return [(1,)] if params[0] in self.results else []
         if sql.startswith('SELECT id FROM work_order WHERE status'):
             return [(wo[0],) for wo in self.work_orders if wo[2] in params[0]]
-        if sql.startswith('SELECT id, product_id, status FROM work_order'):
+        if sql.startswith('SELECT id, product_model_id, status FROM work_order'):
             return list(self.work_orders)
         return []
 
@@ -182,8 +182,8 @@ def test_offline_cache_and_queue():
             'voltage_range_threshold': 0.1, 'resistance_range_threshold': 0.1,
         }])
         store_mod._write_csv_atomic('work_order.csv', store_mod.WORK_ORDER_HEADER, [
-            {'id': 'WO1', 'product_id': 'BUB1', 'status': 'PROCESSING'},
-            {'id': 'WO2', 'product_id': 'BUB1', 'status': 'COMPLETED'},
+            {'id': 'WO1', 'product_model_id': 'BUB1', 'status': 'PROCESSING'},
+            {'id': 'WO2', 'product_model_id': 'BUB1', 'status': 'COMPLETED'},
         ])
 
         assert store.has_cache() is True
@@ -233,8 +233,8 @@ def test_sync_cache_mirrors_work_orders():
         rows = {r['id']: r for r in store_mod._read_csv('work_order.csv',
                                                         store_mod.WORK_ORDER_HEADER)}
         assert rows == {
-            'WO1': {'id': 'WO1', 'product_id': 'BUB1', 'status': 'PROCESSING'},
-            'WO2': {'id': 'WO2', 'product_id': 'BUB1', 'status': 'COMPLETED'},
+            'WO1': {'id': 'WO1', 'product_model_id': 'BUB1', 'status': 'PROCESSING'},
+            'WO2': {'id': 'WO2', 'product_model_id': 'BUB1', 'status': 'COMPLETED'},
         }
 
 

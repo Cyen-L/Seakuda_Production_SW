@@ -28,6 +28,9 @@ def get_user_tables():
         WHERE schemaname = 'public'
         AND tablename NOT LIKE 'pg_%'
         AND tablename NOT LIKE 'sql_%'
+        -- the pre-item/composition tables, kept only so that migration can be undone;
+        -- drop them and this line can go too.
+        AND tablename NOT LIKE 'legacy%'
         ORDER BY tablename
     """)
     tables = [row[0] for row in cur.fetchall()]
