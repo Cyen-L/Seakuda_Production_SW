@@ -7,7 +7,8 @@ rem
 rem    build.bat                 build all five apps
 rem    build.bat main|bs|pc|wd|bc   build a single app
 rem
-rem  Each app is packaged from its own folder with its own env\ interpreter.
+rem  Each app is packaged from its own folder with the repository's env\ interpreter,
+rem  so all five bundles carry the same library versions (see requirements.txt).
 rem  The monorepo root is passed to PyInstaller via --paths so the shared\
 rem  package is bundled. Releases land in release\<Name - YYMMDD>\ at the repo root.
 rem ===========================================================================
@@ -70,14 +71,24 @@ if errorlevel 1 (
     exit /b 1
 )
 
-rem The app's own environment holds PyInstaller; plain "python" usually does not.
-set "PYTHON=python"
-if exist "env\Scripts\python.exe" set "PYTHON=env\Scripts\python.exe"
+rem One environment for the whole repository holds PyInstaller and every app's
+rem libraries. The per-app env\ folders are gone: they had drifted into different
+rem versions of the same packages, and SkSB_BC never had one, so it used to be built
+rem with whatever "python" happened to be on PATH.
+set "PYTHON=%ROOT%\env\Scripts\python.exe"
+if not exist "%PYTHON%" (
+    echo ERROR: no interpreter at "%PYTHON%".
+    echo        Create it once with:
+    echo            python -m venv env
+    echo            env\Scripts\python -m pip install -r requirements.txt
+    popd
+    exit /b 1
+)
 "%PYTHON%" -c "import PyInstaller" 2>nul
 if errorlevel 1 (
-    echo ERROR: PyInstaller is not installed for "%PYTHON%" in apps\%APP_DIR%.
-    echo        Install it into that app's environment first:
-    echo            cd apps\%APP_DIR% ^&^& env\Scripts\python -m pip install pyinstaller
+    echo ERROR: PyInstaller is not installed in "%PYTHON%".
+    echo        Install it once with:
+    echo            env\Scripts\python -m pip install -r requirements.txt
     popd
     exit /b 1
 )
