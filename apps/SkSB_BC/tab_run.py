@@ -15,10 +15,10 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
                              QTableWidget, QTableWidgetItem, QHeaderView,
                              QMessageBox, QAbstractItemView)
 
-import assembly
+import serials
 import tasks
 from assembly import AssemblySession, ScanProblem
-from database import model_of
+from serials import SerialProblem
 
 # What the next Enter in the scan box means.
 STATE_IDLE = 'idle'            # no work order chosen yet
@@ -45,7 +45,10 @@ class RunTab(QWidget):
         self.wo_id = None
         self.bom_parts = {}
         self.bom_units = {}
+        self.battery_model = None  # the battery model the product uses, if any
         self.tree = set()          # products reachable from the product's BOM
+        self.serials = serials.rules()   # the serial format rules from config.ini
+        self.known = {}            # {kind: {model id}} read from the catalogues
         self.serial = None         # the scanned assembled-unit serial
         self.state = STATE_IDLE
         self.init_ui()
@@ -110,12 +113,21 @@ class RunTab(QWidget):
         for emp_id, name in rows:
             self.employee_combo.addItem(name or emp_id, emp_id)
 
+    def load_catalogs(self):
+        """Read the model ids a scanned code is checked against."""
+        tasks.run_in_background(self.store.load_catalogs,
+                                self._catalogs_loaded, self._load_failed, parent=self)
+
+    def _catalogs_loaded(self, known):
+        self.known = known
+
     def load_work_orders(self):
         self.wo_combo.clear()
         self.session = None
         self.product_id = None
         self.wo_id = None
         self._set_state(STATE_IDLE)
+        self.load_catalogs()
         tasks.run_in_background(self.store.fetch_work_orders,
                                 self._work_orders_loaded, self._load_failed, parent=self)
 
@@ -151,10 +163,14 @@ class RunTab(QWidget):
         self.tree = ctx['tree']
         self.bom_parts = ctx['parts']
         self.bom_units = ctx['units']
-        self.session = AssemblySession(self.product_id, self.bom_parts, self.bom_units)
+        self.battery_model = ctx['battery']
+        self.session = AssemblySession(self.product_id, self.bom_parts, self.bom_units,
+                                       self.battery_model)
+        battery = (f", battery {self.battery_model} to scan" if self.battery_model else "")
         self.product_label.setText(
             f"Product: {self.product_id}   -   "
-            f"{len(ctx['parts'])} part line(s), {len(ctx['units'])} sub-assembly line(s)")
+            f"{len(ctx['parts'])} part line(s), {len(ctx['units'])} sub-assembly line(s)"
+            f"{battery}")
         self._refresh_bom_table()
         self._set_state(STATE_ASSEMBLY)
 
@@ -176,9 +192,23 @@ class RunTab(QWidget):
             elif self.session and self.session.complete():
                 self._submit()      # retry a save that failed
 
+    def _classify(self, code, kinds=None):
+        """(kind, model) for a scanned code, or None after showing the problem."""
+        if not self.known:
+            self._warn("the model list has not loaded yet - press 'Refresh work orders'")
+            return None
+        try:
+            return self.serials.classify(code, self.known, kinds)
+        except SerialProblem as problem:
+            self._warn(str(problem))
+            return None
+
     def _check_assembly_serial(self, serial):
         """The unit serial: its model must be the product or one of its sub-products."""
-        model = model_of(serial)
+        resolved = self._classify(serial, kinds=(serials.KIND_PRODUCT,))
+        if resolved is None:
+            return
+        model = resolved[1]
         if model != self.product_id and model not in self.tree:
             self._warn(f"{serial}: product {model} is not this work order's "
                        f"{self.product_id} nor one of its sub-products")
@@ -197,12 +227,29 @@ class RunTab(QWidget):
         self._set_state(STATE_COMPONENT)
 
     def _accept_component(self, code):
-        model = model_of(code)
-        kind = next((k for k in (assembly.KIND_PART, assembly.KIND_UNIT)
-                     if (k, model) in self.session.expected), None)
-        if kind is None:
+        resolved = self._classify(code)
+        if resolved is None:
+            return
+        kind, model = resolved
+        if (kind, model) not in self.session.expected:
             self._warn(f"{code}: model {model} is not in the bill of materials")
             return
+        if kind == serials.KIND_BATTERY:
+            # A battery is the unit row itself, and BS is what creates that row, so
+            # the scan is only good once the database confirms the row exists.
+            tasks.run_in_background(lambda: self.store.battery_registered(code),
+                                    lambda ok: self._battery_checked(kind, model, code, ok),
+                                    self._load_failed, parent=self)
+            return
+        self._accept(kind, model, code)
+
+    def _battery_checked(self, kind, model, code, registered):
+        if not registered:
+            self._warn(f"{code}: this battery has no unit in the database - run BS first")
+            return
+        self._accept(kind, model, code)
+
+    def _accept(self, kind, model, code):
         try:
             self.session.accept(kind, model, code)
         except ScanProblem as problem:
@@ -217,7 +264,7 @@ class RunTab(QWidget):
     def _submit(self):
         self._set_state(STATE_SUBMITTING)
         components = self.session.components()
-        unit_codes = [ref for kind, ref in components if kind == assembly.KIND_UNIT]
+        unit_codes = [ref for kind, _, ref in components if kind == serials.KIND_PRODUCT]
         employee_id = self.employee_combo.currentData()
         produced_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -226,8 +273,9 @@ class RunTab(QWidget):
             missing = [code for code in unit_codes if code not in unit_ids]
             if missing:
                 raise ValueError('not assembled yet: ' + ', '.join(missing))
-            final = [(kind, (unit_ids[ref] if kind == assembly.KIND_UNIT else ref))
-                     for kind, ref in components]
+            final = [(kind, model,
+                      unit_ids[ref] if kind == serials.KIND_PRODUCT else ref)
+                     for kind, model, ref in components]
             return self.store.save(employee_id, self.wo_id, self.serial,
                                    produced_time, final)
 
@@ -248,7 +296,8 @@ class RunTab(QWidget):
     def _reset_unit(self):
         """Start a fresh unit: same BOM, nothing scanned."""
         self.serial = None
-        self.session = AssemblySession(self.product_id, self.bom_parts, self.bom_units)
+        self.session = AssemblySession(self.product_id, self.bom_parts, self.bom_units,
+                                       self.battery_model)
         self._refresh_bom_table()
 
     # ------------------------------ helpers ------------------------------

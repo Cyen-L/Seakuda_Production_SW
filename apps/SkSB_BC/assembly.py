@@ -1,13 +1,11 @@
 """Tracks one assembly: the expected BOM and the codes scanned so far.
 
 Pure logic - no Qt and no database - so it can be tested on its own. The caller
-resolves each scanned code to (kind, model) with ``database.resolve_serial`` and
-feeds it here; this decides whether it belongs to the work order's product and
-whether the unit is complete.
+resolves each scanned code to (kind, model) with ``serials.classify`` and feeds
+it here; this decides whether it belongs to the work order's product and whether
+the unit is complete.
 """
-
-KIND_PART = 'part'      # a raw component, tracked by part_unit
-KIND_UNIT = 'unit'      # a sub-assembly, an already-assembled unit; tracked by unit_subassembly
+from serials import KIND_BATTERY, KIND_PART, KIND_PRODUCT
 
 
 class ScanProblem(Exception):
@@ -17,16 +15,23 @@ class ScanProblem(Exception):
 class AssemblySession:
     """The expected component lines of one unit and what has been scanned."""
 
-    def __init__(self, product_id, parts, subassemblies):
-        """parts / subassemblies: {model_id: quantity} from the product's BOM."""
+    def __init__(self, product_id, parts, subassemblies, battery_model=None):
+        """parts / subassemblies: {model_id: quantity} from the product's BOM.
+
+        battery_model is the battery model the product uses (product.battery_model_id,
+        None when it holds none). The battery is not a BOM line, but it is one more
+        line to scan: exactly one battery of that model belongs to the unit.
+        """
         self.product_id = product_id
         self.expected = {}
         for model, qty in (parts or {}).items():
             self.expected[(KIND_PART, model)] = int(qty)
         for model, qty in (subassemblies or {}).items():
-            self.expected[(KIND_UNIT, model)] = int(qty)
+            self.expected[(KIND_PRODUCT, model)] = int(qty)
+        if battery_model:
+            self.expected[(KIND_BATTERY, battery_model)] = 1
         self._codes = {}    # (kind, model) -> [codes]
-        self._refs = {}     # (kind, model) -> [ref]  (child unit id for units, code for parts)
+        self._refs = {}     # (kind, model) -> [ref]  (child unit id for sub-assemblies)
 
     def accept(self, kind, model, code, ref=None):
         """Record one code against its BOM line, or raise ScanProblem."""
@@ -48,11 +53,11 @@ class AssemblySession:
                    for key, qty in self.expected.items())
 
     def components(self):
-        """The scanned components as (kind, ref) pairs, for the database write."""
+        """The scanned components as (kind, model, ref) triples, for the database write."""
         rows = []
         for key in self.expected:
             for ref in self._refs.get(key, []):
-                rows.append((key[0], ref))
+                rows.append((key[0], key[1], ref))
         return rows
 
     def summary(self):

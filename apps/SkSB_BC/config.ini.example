@@ -4,3 +4,9 @@ port = 5432
 dbname = production_db
 user = seakuda
 password = <seakuda-password>
+
+[serial]
+model_prefix_length = 6
+part_length = 16
+battery_length = 16
+product_length = 23

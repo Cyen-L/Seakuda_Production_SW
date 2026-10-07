@@ -52,12 +52,13 @@ class MainWindow(QMainWindow):
         self.store.start()
 
     def on_mode_changed(self, online):
-        """Show the current mode and refresh the employee list."""
+        """Show the current mode and refresh the reference data."""
         state = "Online" if online else "Offline"
         self.setWindowTitle(f"Seakuda BC Assembly V1.0 - {state}")
         self.log_tab.add_entry("Connection", f"{state} mode",
                                "Database reachable" if online else "Database unreachable")
         self.run_tab.load_employees()
+        self.run_tab.load_catalogs()
 
     def closeEvent(self, event):
         """Stop pending work, then log the close."""
