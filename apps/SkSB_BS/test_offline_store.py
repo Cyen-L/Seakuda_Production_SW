@@ -125,11 +125,11 @@ def test_missing_files():
             store_mod.data_dir = original
 
 
-def test_a_scan_that_is_not_a_battery_serial_is_refused():
-    """The test is judged by the battery model the serial names, so the code is checked.
+def test_a_scan_that_is_not_this_work_orders_battery_is_refused():
+    """The battery a serial names is checked against the one the work order is built from.
 
-    The rules and the catalogue are read from the cache, so this works with the network
-    down - which is when the station is most likely to be working from the cache anyway.
+    Both facts come from the cache, so this works with the network down - which is when the
+    station is most likely to be working from its cache anyway.
     """
     with _TempCsvDir():
         store = store_mod.OfflineStore(None)
@@ -140,24 +140,32 @@ def test_a_scan_that_is_not_a_battery_serial_is_refused():
         ])
         store_mod._write_csv_atomic(store_mod.MODEL_CSV, store_mod.MODEL_HEADER, [
             {'id': '170000', 'name': 'BUB40-30', 'kind': 'battery'},
+            {'id': '170004', 'name': 'BAT360-8', 'kind': 'battery'},
             {'id': '410067', 'name': 'PCBA (BUB)', 'kind': 'part'},
             {'id': '901050', 'name': 'UPS', 'kind': 'product'},
         ])
 
-        assert store.serial_problem('1700000000000001') is None
-        # The hand-typed codes the production database still holds.
-        assert 'digits only' in store.serial_problem('Testing1001')
-        assert '16 digits' in store.serial_problem('1700040001')
-        # 16 digits, but the leading digits name a part, and then nothing at all.
-        assert 'not a known battery' in store.serial_problem('4100670000000001')
-        assert 'not a known battery' in store.serial_problem('9999990000000001')
-        # A product serial is the right shape for the wrong station.
-        assert '16 digits' in store.serial_problem('9010500000000000001')
+        assert store.serial_problem('1700000000000001', '170000') is None
 
-        # With no rules cached the station cannot judge the code, so it says so rather than
-        # accepting whatever was typed.
+        # The hand-typed codes the production database still holds.
+        assert 'digits only' in store.serial_problem('Testing1001', '170000')
+        assert '16 digits' in store.serial_problem('1700040001', '170000')
+        # 16 digits, but the leading digits name a part, and then nothing at all.
+        assert 'not a known battery' in store.serial_problem('4100670000000001', '170000')
+        assert 'not a known battery' in store.serial_problem('9999990000000001', '170000')
+        # A product serial is the right shape for the wrong station.
+        assert '16 digits' in store.serial_problem('9010500000000000001', '170000')
+        # A real battery - just not the one this work order is built from.
+        problem = store.serial_problem('1700040000000002', '170000')
+        assert 'BUB40-30' in problem and 'BAT360-8' in problem, problem
+
+        # A station that cannot say which battery the work order uses refuses rather than
+        # accepting any of them.
+        assert 'cannot tell which battery' in store.serial_problem('1700000000000001', '')
+
+        # With no rules cached the station cannot judge the code either, and says so.
         store_mod._write_csv_atomic(store_mod.SERIAL_RULE_CSV, store_mod.SERIAL_RULE_HEADER, [])
-        assert 'not loaded yet' in store.serial_problem('1700000000000001')
+        assert 'not loaded yet' in store.serial_problem('1700000000000001', '170000')
 
 
 def test_offline_cache_and_queue():
@@ -212,7 +220,7 @@ def test_offline_cache_and_queue():
              'wd_access': False, 'bc_access': False, 'fc_access': False, 'active': False},
         ])
         store_mod._write_csv_atomic('product.csv', store_mod.PRODUCT_HEADER, [{
-            'id': 'BUB1', 'cell_count': 4,
+            'id': 'BUB1', 'battery_model_id': '170000', 'cell_count': 4,
             'voltage_upper_limit': 4.2, 'voltage_lower_limit': 3.0,
             'resistance_upper_limit': 0.5, 'resistance_lower_limit': 0.01,
             'holding_duration': 2.0,
@@ -229,6 +237,7 @@ def test_offline_cache_and_queue():
         assert store.get_work_order_product_id('WO1') == 'BUB1'
         params = store.load_product('BUB1')
         assert params['cell_count'] == 4 and params['voltage_range_threshold'] == 0.1
+        assert params['battery_model_id'] == '170000'
 
         # An offline save appends one row to each queue.
         store.save_test('E1', 'WO1', 'SN2', '2026-01-01 00:05:00',
@@ -501,7 +510,7 @@ def test_a_transient_upload_failure_is_not_reported():
 
 if __name__ == '__main__':
     test_missing_files()
-    test_a_scan_that_is_not_a_battery_serial_is_refused()
+    test_a_scan_that_is_not_this_work_orders_battery_is_refused()
     test_offline_cache_and_queue()
     test_employees_without_an_active_column_still_list()
     test_sync_cache_mirrors_work_orders()

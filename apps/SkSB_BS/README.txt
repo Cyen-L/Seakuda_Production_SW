@@ -64,7 +64,8 @@ PROJECT STRUCTURE (DETAILED)
 ├── data/                    # Every local CSV file. The first seven must exist before startup,
 │                            #   because nothing recreates a missing one:
 │                            #   employee.csv     – cached employees (the whole table)
-│                            #   product.csv      – cached product parameters
+│                            #   product.csv      – cached product parameters, plus which battery
+│                            #                      the product is built from (battery_model_id)
 │                            #   work_order.csv   – cached work orders (id / product / status)
 │                            #   serial_rule.csv  – cached serial rules (kind / prefix_length / length),
 │                            #                      used to check a scanned battery
@@ -167,11 +168,14 @@ Step 3 – Click "Start".
    - The program validates:
        * Device is connected.
        * All fields are filled (serial, employee, work order, part).
-       * The serial is a battery serial: digits only, the length `serial_rule` gives for a
-         battery, and leading digits that name a battery model. The rules and the model
-         catalogue come from `data/serial_rule.csv` and `data/model.csv`, which the cache
-         refresh keeps current, so this check works offline as well. It is the same code
-         (`shared/serials.py`) the BC station scans with.
+       * The serial is **the** battery this work order is built from: digits only, the
+         length `serial_rule` gives for a battery, leading digits that name a battery
+         model, and that model has to be the one the work order's product uses (a UPS
+         work order wants the battery inside its BUB, not any battery). The rules, the
+         model catalogue and which battery each product uses come from
+         `data/serial_rule.csv`, `data/model.csv` and `data/product.csv`, which the cache
+         refresh keeps current, so this check works offline as well. The shape rules are
+         the same code (`shared/serials.py`) the BC station scans with.
        * The battery model's test parameters can be loaded (the selected work
          order's product holds a battery - directly, or, as with UPS, inside one
          of its sub-assemblies; view model_battery says which - and that battery

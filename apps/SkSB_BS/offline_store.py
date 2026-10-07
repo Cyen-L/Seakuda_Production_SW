@@ -42,17 +42,19 @@ BS_RESULT_CSV = 'bs_result.csv'
 EMPLOYEE_HEADER = ['id', 'name', 'bs_access', 'pc_access', 'wd_access', 'bc_access',
                    'fc_access', 'active']
 PRODUCT_HEADER = [
-    'id', 'cell_count', 'voltage_upper_limit', 'voltage_lower_limit',
+    'id', 'battery_model_id', 'cell_count', 'voltage_upper_limit', 'voltage_lower_limit',
     'resistance_upper_limit', 'resistance_lower_limit', 'holding_duration',
     'voltage_range_threshold', 'resistance_range_threshold',
 ]
-# The BS parameters live on the battery model the product is built from. That battery can
-# sit anywhere under the product - UPS carries it inside its BUB - so the lookup goes
-# through model_battery, which walks the BOM. The projection order matches PRODUCT_HEADER.
+# The BS parameters live on the battery model the product is built from - and so does the
+# answer to "which battery does this work order use at all", which the scanned code is
+# checked against. That battery can sit anywhere under the product - UPS carries it inside
+# its BUB - so the lookup goes through model_battery, which walks the BOM. The projection
+# order matches PRODUCT_HEADER.
 PRODUCT_SELECT = (
-    'SELECT p.id, s.cell_count, s.voltage_upper_limit, s.voltage_lower_limit,'
-    ' s.resistance_upper_limit, s.resistance_lower_limit, s.holding_duration,'
-    ' s.voltage_range_threshold, s.resistance_range_threshold'
+    'SELECT p.id, mb.battery_model_id, s.cell_count, s.voltage_upper_limit,'
+    ' s.voltage_lower_limit, s.resistance_upper_limit, s.resistance_lower_limit,'
+    ' s.holding_duration, s.voltage_range_threshold, s.resistance_range_threshold'
     ' FROM model p'
     ' JOIN model_battery mb ON mb.model_id = p.id'
     ' JOIN battery_spec s ON s.model_id = mb.battery_model_id'
@@ -249,6 +251,7 @@ def _product_dict(product_id, values):
 
     return {
         'part_id': product_id,
+        'battery_model_id': (values.get('battery_model_id') or '').strip(),
         'cell_count': _to_int(values.get('cell_count')),
         'voltage_upper': num('voltage_upper_limit'),
         'voltage_lower': num('voltage_lower_limit'),
@@ -481,29 +484,44 @@ class OfflineStore:
         return {row.get('id') for row in _read_csv(MODEL_CSV, MODEL_HEADER)
                 if (row.get('kind') or '').strip() == KIND_BATTERY}
 
-    def serial_problem(self, serial_number):
-        """None when this code may be scanned as a battery here, else the reason to show.
+    def model_name(self, model_id):
+        """The cached catalogue name of a model id, or the id itself when it is not cached."""
+        for row in _read_csv(MODEL_CSV, MODEL_HEADER):
+            if row.get('id') == model_id:
+                return (row.get('name') or '').strip() or model_id
+        return model_id
 
-        The station sorts batteries, so what the operator enters has to be a battery
-        serial: digits only, the length serial_rule gives for a battery, and leading digits
-        that name a battery model. Without that check a mistyped code is stored under
-        whichever battery the work order uses, and the cell count and limits it was then
-        judged against are anyone's guess - see _ensure_item.
+    def serial_problem(self, serial_number, expected_battery):
+        """None when this code may be scanned for this work order, else the reason to show.
 
-        Read from the cache rather than the database: it works with the network down and
-        costs nothing per scan. A station whose cache holds no rules yet says so instead of
-        waving the code through.
+        What the operator enters has to be a battery serial - digits only, the length
+        serial_rule gives for a battery, and leading digits that name a battery model - and
+        it has to be **the** battery: the model this work order's product is built from,
+        which is the one whose spec the test is about to run against. A different battery
+        would be measured against the wrong cell count and the wrong limits, and then filed
+        under this work order as if it belonged there.
+
+        Both facts are read from the cache, so this works with the network down and costs
+        nothing per scan. A station that cannot name the battery yet - its cache predates
+        the column, or has no rules - says so rather than waving the code through.
         """
+        if not expected_battery:
+            return ('this station cannot tell which battery this work order is built from '
+                    'yet - connect so the cache catches up')
         prefix_length, lengths = self.serial_rules()
         if prefix_length is None or KIND_BATTERY not in lengths:
             return ('the serial rules are not loaded yet, so this code cannot be checked - '
                     'connect so the station can download them')
         try:
-            SerialRules(prefix_length, lengths).classify(
+            _, model = SerialRules(prefix_length, lengths).classify(
                 serial_number, {KIND_BATTERY: self.known_battery_models()},
                 kinds=(KIND_BATTERY,))
         except SerialProblem as problem:
             return str(problem)
+        if model != expected_battery:
+            return (f'{serial_number}: this work order is built from {expected_battery} '
+                    f'({self.model_name(expected_battery)}), and {model} '
+                    f'({self.model_name(model)}) is a different battery')
         return None
 
     def item_exists(self, serial_number):
