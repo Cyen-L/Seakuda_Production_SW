@@ -31,7 +31,7 @@
 -- Run as postgres (the table owner), in the same window as the app release - the four
 -- applications are rewritten to the new tables:
 --   psql -h 192.168.100.2 -U postgres -d production_db -v ON_ERROR_STOP=1 \
---        -f db/sql/item_model_migration.sql
+--        -f db/sql/migrations/item_model_migration.sql
 --
 -- Rollback: the old tables are renamed, not dropped, so a full reversal is
 --   BEGIN; <reverse of each step, or restore backup_pre_item_model.dump>; COMMIT;

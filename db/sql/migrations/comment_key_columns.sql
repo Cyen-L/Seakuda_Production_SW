@@ -18,7 +18,7 @@
 -- `COMMENT ON COLUMN x IS NULL`.
 --
 -- Run as postgres (the table owner):
---   psql -h 192.168.100.2 -U postgres -d production_db -f db/sql/comment_key_columns.sql
+--   psql -h 192.168.100.2 -U postgres -d production_db -f db/sql/migrations/comment_key_columns.sql
 
 COMMENT ON COLUMN product_unit.id IS
     'Surrogate key of the unit. part_unit, unit_subassembly and bc_assembly reference this.';

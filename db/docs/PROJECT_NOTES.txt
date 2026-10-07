@@ -252,7 +252,7 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
     同日应用侧：BC 重写为 item/composition；BS 写 item（离线队列 product_unit.csv →
     item.csv，表头 work_order_id,serial）；PC / WD 改指 item / model；Main 向导改写
     model / bom_line；schema.sql 由迁移后的库重新导出。
-    详见 db/sql/item_model_migration.sql 与 README.md §5(16)。
+    详见 db/sql/migrations/item_model_migration.sql 与 README.md §5(16)。
 
 --------------------------------------------------------------------------------
 6. 关键设计决策与理由
@@ -291,34 +291,36 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
   - 备份若一直与数据库**同盘**，建议再 rsync/scp 到另一台机器。
 
 --------------------------------------------------------------------------------
-8. 工作目录文件清单（已归类：db/docs/ db/sql/ db/ops/ db/dashboards/ backups/，见 README.md）
-   下列文件名对应仓库内路径（本文件在 db/docs/）
+8. 工作目录文件清单（已归类：db/docs/ db/sql/ db/sql/migrations/ db/ops/ db/dashboards/ backups/，见 README.md）
+   下列路径相对仓库根；本文件与 PostgreSQL.txt 在 db/docs/，历史迁移脚本已移到 db/sql/migrations/
 --------------------------------------------------------------------------------
-PostgreSQL.txt                 旧结构建表 DDL（2026-10-07 迁移前）+ Installation + V3.0 方案
-                               ⚠️ 已被 item/composition 取代，仅作历史；权威 DDL 见 schema.sql
-schema.sql                     权威纯 DDL（迁移后由库重新导出），从零部署直接导入
-production_db_migration.sql    存量库迁移（列改名/CHECK/UNIQUE）——已执行
-grant_app_privileges.sql       给 seakuda 授权                    ——已执行
-preflight_checks.sql           迁移前数据预检                    ——已执行（通过）
-create_fc_tables.sql           建 fc_result / fc_detail            ——已执行
-optimize_schema.sql            正确性+索引+BIGINT+wd_detail 约束   ——已执行
-pc_image_migration.sql         PC 图像拆表（Phase1/Phase2）        ——已执行
-fk_result_product_unit.sql     结果表→product_unit 外键            ——已执行
-backup_production_db.sh        备份脚本（deploy_ops.sh 会内嵌一份）
-deploy_ops.sh                  一键部署备份/WAL/监控（自包含）     ——已运行（第7步待补）
-ops_setup.md                   运维说明（备份/WAL/NTP/参数）
-ENGINEER_GUIDE.txt             工程师部署/备份/恢复/监控手册
-dashboards_setup.md            看板部署手册（Grafana + Metabase，装跳板机）
-dashboard_readonly_role.sql    看板只读角色 dash_ro（以 postgres 执行）
-ops_metrics.sql                趋势指标表（供 Grafana 画曲线）
-collect_ops_metrics.sh         趋势采集脚本（cron 每 5 分钟）
-grafana_datasource.yaml        Grafana 数据源 provisioning
-grafana_ops_dashboard.json     Grafana 运维看板（可导入）
-metabase_queries.sql           Metabase 业务查询（按电池/产品追踪）
-battery_model_migration.sql    拆出 battery_model（型号拆分）        ——已执行
-item_model_migration.sql       统一为 item/composition（model/bom_line/battery_spec；电池进 BOM）——已执行
-battery_model_proposal.md      该拆分的设计依据（⚠️ 已被 item/composition 取代，仅作历史）
-PROJECT_NOTES.txt              本文件
+db/docs/PostgreSQL.txt         旧结构建表 DDL（2026-10-07 迁移前）+ Installation + V3.0 方案
+                               ⚠️ 已被 item/composition 取代，仅作历史；权威 DDL 见 db/sql/schema.sql
+db/sql/schema.sql              权威纯 DDL（迁移后由库重新导出，14 张表），从零部署直接导入
+db/sql/seed_master_data.sql    主数据（model / battery_spec / bom_line / employee / work_order）
+db/sql/README.md               db/sql 布局说明 + 从零重建四步（短版）
+db/sql/grant_app_privileges.sql 给 seakuda 授权                  ——已执行
+db/sql/preflight_checks.sql    迁移前数据预检                    ——已执行（通过）
+db/sql/migrations/production_db_migration.sql  存量库迁移（列改名/CHECK/UNIQUE）——已执行
+db/sql/migrations/create_fc_tables.sql         建 fc_result / fc_detail          ——已执行
+db/sql/migrations/optimize_schema.sql          正确性+索引+BIGINT+wd_detail 约束 ——已执行
+db/sql/migrations/pc_image_migration.sql       PC 图像拆表（Phase1/Phase2）      ——已执行
+db/sql/migrations/fk_result_product_unit.sql   结果表→product_unit 外键          ——已执行
+db/sql/migrations/battery_model_migration.sql  拆出 battery_model（型号拆分）    ——已执行
+db/sql/migrations/item_model_migration.sql     统一为 item/composition（model/bom_line/battery_spec；电池进 BOM）——已执行
+db/ops/backup_production_db.sh 备份脚本（deploy_ops.sh 会内嵌一份）
+db/ops/deploy_ops.sh           一键部署备份/WAL/监控（自包含）   ——已运行（第7步待补）
+db/ops/collect_ops_metrics.sh  趋势采集脚本（cron 每 5 分钟）
+db/sql/ops_metrics.sql         趋势指标表（供 Grafana 画曲线）
+db/sql/dashboard_readonly_role.sql 看板只读角色 dash_ro（以 postgres 执行）
+db/docs/ops_setup.md           运维说明（备份/WAL/NTP/参数）
+db/docs/ENGINEER_GUIDE.txt     工程师部署/备份/恢复/监控手册
+db/docs/dashboards_setup.md    看板部署手册（Grafana + Metabase，装跳板机）
+db/dashboards/grafana_datasource.yaml     Grafana 数据源 provisioning
+db/dashboards/grafana_ops_dashboard.json  Grafana 运维看板（可导入）
+db/dashboards/metabase_queries.sql        Metabase 业务查询（按电池/产品追踪）
+db/docs/battery_model_proposal.md         该拆分的设计依据（⚠️ 已被 item/composition 取代，仅作历史）
+db/docs/PROJECT_NOTES.txt      本文件
 
 --------------------------------------------------------------------------------
 9. 待办 / 下一步

@@ -1,0 +1,78 @@
+# db/sql —— 数据库脚本
+
+## 从零重建一个库（2026-10-07 实测通过）
+
+在服务器上、以 `postgres` 身份，按这个顺序跑：
+
+```bash
+# 0) 角色（一次性；口令见 db/docs/PostgreSQL.txt 的 Installation 段）
+#    CREATE ROLE seakuda LOGIN PASSWORD '...';
+
+# 1) 建库
+sudo -u postgres createdb production_db
+
+# 2) 表结构 —— 14 张表
+sudo -u postgres psql -d production_db -f db/sql/schema.sql
+
+# 3) 主数据 —— 型号 / 电池规格 / BOM / 员工 / 工单
+sudo -u postgres psql -d production_db -f db/sql/seed_master_data.sql
+
+# 4) 给应用角色授权（五个应用一律用 seakuda）
+sudo -u postgres psql -d production_db -f db/sql/grant_app_privileges.sql
+```
+
+核对：
+
+```bash
+sudo -u postgres psql -d production_db -c \
+  "select (select count(*) from model) as models,
+          (select count(*) from bom_line) as bom_lines,
+          (select count(*) from work_order) as work_orders"
+# 期望 20 / 16 / 10（截至 2026-10-07；数量会随主数据变化）
+```
+
+**为什么是这三步**：`schema.sql` 只建表，`model` 这些目录表建出来是空的 —— 只跑它会得到
+一个能连上、但选不出工单的库。`seed_master_data.sql` 补上目录。**生产数据（item /
+composition / 各结果表）故意不在 seed 里**，重建出来就是干净的；老数据要留，就从备份
+（`backups/*.dump`）恢复，而不是"重建"。
+
+`schema.sql` 是 `pg_dump --schema-only` 导出后**去掉 psql 元命令**的纯 SQL，所以 pgAdmin
+的 Query Tool、DBeaver 这类客户端都能导入。改了结构就重新导出，不要手改它。
+
+## 文件
+
+| 文件 | 用途 | 什么时候用 |
+|---|---|---|
+| `schema.sql` | 全库结构（14 张表，权威 DDL） | 建新库 |
+| `seed_master_data.sql` | 主数据：model / battery_spec / bom_line / employee / work_order | 建新库 |
+| `grant_app_privileges.sql` | 给 `seakuda` 授权（含 `ALTER DEFAULT PRIVILEGES`） | 建新库 / 加表之后 |
+| `preflight_checks.sql` | 迁移前只读预检 | 排障 / 做迁移前 |
+| `dashboard_readonly_role.sql` | 看板只读角色 `dash_ro` | 装 Metabase / Grafana 时 |
+| `ops_metrics.sql` | 趋势指标表（供 Grafana 画曲线） | 同上 |
+| `migrations/` | **历史迁移**，全部已在 production_db 执行过 | 只读参考，别重跑 |
+
+## migrations/ 里的历史
+
+按时间顺序，每一条都记录了一次已执行的结构变更：
+
+```
+production_db_migration.sql        列改名 + CHECK + UNIQUE
+optimize_schema.sql                索引 / NOT NULL / INTEGER→BIGINT / wd_detail 约束
+pc_image_migration.sql             PC 图像拆到 pc_image
+fk_result_product_unit.sql         结果表 → product_unit 外键
+battery_model_migration.sql        拆出 battery_model
+create_fc_tables.sql               建 fc_result / fc_detail
+product_part_migration.sql         part 改为型号目录；新增 product_part(BOM)
+product_quantity_name_migration.sql  qty→quantity；product 加 name
+product_subassembly_migration.sql  新增 product_subassembly / unit_subassembly（多级装配）
+part_unit_product_unit_migration.sql  part_unit 改锚 product_unit.id
+comment_key_columns.sql            关键列注释（随 item/composition 退役）
+timestamp_timezone_fix.sql         修正存量时间戳（差一个工站时区）
+item_model_migration.sql           统一为 item / composition（model / bom_line 合并）
+```
+
+最后一条之后，`product_unit` / `bc_assembly` / `part_unit` / `unit_subassembly` /
+`part` / `battery_model` / `product` / `product_part` / `product_subassembly` 九张表
+改名为 `legacy_*` 保留（回滚用）。跑顺一段时间后整批 `DROP` 即可。
+
+变更史与决策理由见根目录 `README.md` §5 / §6；交接细节见 `db/docs/PROJECT_NOTES.txt`。

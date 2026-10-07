@@ -21,7 +21,7 @@
 --   SELECT count(*), min(produced_time), max(produced_time) FROM bs_result;
 --
 -- Run as postgres (the table owner):
---   psql -h 192.168.100.2 -U postgres -d production_db -f db/sql/timestamp_timezone_fix.sql
+--   psql -h 192.168.100.2 -U postgres -d production_db -f db/sql/migrations/timestamp_timezone_fix.sql
 
 BEGIN;
 

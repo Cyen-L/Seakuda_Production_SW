@@ -57,31 +57,28 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 【db/docs/】
   PROJECT_NOTES.txt        项目交接笔记：背景、决策、变更史、踩过的坑、命令速查
   ENGINEER_GUIDE.txt       工程师手册：从零部署、备份、恢复(PITR)、监控、FAQ
+  PostgreSQL.txt           最初那份手写建表 DDL（15 表）+ Installation + V3.0 方案
+                           ⚠️ 只作历史；权威 DDL 是 db/sql/schema.sql
   ops_setup.md             运维基建：备份三层 / WAL 归档 / chrony 对时 / 参数
   dashboards_setup.md      看板部署：Windows 装 Grafana + Metabase、连库、导入
-  battery_model_proposal.md 电池型号拆分的设计依据（**已实施**）
+  battery_model_proposal.md 电池型号拆分的设计依据（**已实施**，随后又被 item 化取代）
 
-【db/sql/】  （✅=已在 production_db 执行；⬜=未执行）
-  PostgreSQL.txt           权威建表 DDL（15 表）+ Installation + V3.0 方案
-                           ⚠️ 已被 2026-10-07 的 item/composition 结构取代，见 schema.sql
-  schema.sql               纯 DDL，从零部署直接 psql 导入
-                           （2026-10-07 由迁移并清掉 legacy_* 后的库重新导出）
-  production_db_migration.sql  存量迁移：check_time→produced_time、product CHECK、
-                               part_unit UNIQUE                                ✅
-  optimize_schema.sql      优化：produced_time 索引、NOT NULL、INTEGER→BIGINT、
-                               wd_detail 约束                                  ✅
-  pc_image_migration.sql   PC 图像拆到 pc_image（含 Phase2 删列，均已执行）      ✅
-  fk_result_product_unit.sql   结果表 battery_id → product_unit 外键            ✅
-  battery_model_migration.sql  拆出 battery_model（型号/阈值）                  ✅
-  create_fc_tables.sql     建 fc_result / fc_detail                             ✅
-  grant_app_privileges.sql 给应用角色 seakuda 授权                              ✅
-  comment_key_columns.sql  关键列的库内注释（product_unit 两种身份等）
-                           ⚠️ 随 item/composition 结构一并退役，见 item_model_migration.sql
-  timestamp_timezone_fix.sql   修正存量时间戳（差一个工站时区，见 §6）           ✅
-  item_model_migration.sql 统一为 item/composition（model/bom_line 合并，电池进 BOM）✅
+【db/sql/】  （要建/重建库看 db/sql/README.md，那里有实测过的四步）
+  README.md                脚本索引 + 从零重建步骤
+  schema.sql               全库结构（14 张表，权威 DDL；由迁移后的库导出，
+                           已去掉 psql 元命令，pgAdmin/DBeaver 都能导入）
+  seed_master_data.sql     主数据：model / battery_spec / bom_line / employee / work_order
+                           （**不含**生产数据）
+  grant_app_privileges.sql 给应用角色 seakuda 授权（ALL TABLES + 默认权限）      ✅
+  preflight_checks.sql     迁移前数据预检（只读）
   dashboard_readonly_role.sql  建看板只读角色 dash_ro                            ⬜
-  preflight_checks.sql     迁移前数据预检（只读）                                ✅
   ops_metrics.sql          趋势指标表（供 Grafana 画曲线）                        ⬜
+  migrations/              **历史迁移**，全部已在 production_db 执行过
+     production_db_migration.sql / optimize_schema.sql / pc_image_migration.sql /
+     fk_result_product_unit.sql / battery_model_migration.sql / create_fc_tables.sql /
+     product_part_migration.sql / product_quantity_name_migration.sql /
+     product_subassembly_migration.sql / part_unit_product_unit_migration.sql /
+     comment_key_columns.sql / timestamp_timezone_fix.sql / item_model_migration.sql
 
 【db/ops/】
   deploy_ops.sh            一键部署 备份/WAL归档/监控（自包含）      ✅已运行（见 §7 待补）
@@ -311,6 +308,11 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   SELECT archived_count, failed_count, last_archived_time FROM pg_stat_archiver;
 慢查询
   SELECT query, calls, mean_exec_time FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20;
-从零部署
-  psql -d production_db -f db/sql/schema.sql   # 用 db/sql/ 下的 schema.sql
+从零重建一个库（实测过的四步；详见 db/sql/README.md）
+  sudo -u postgres createdb production_db
+  sudo -u postgres psql -d production_db -f db/sql/schema.sql            # 表结构（14 张）
+  sudo -u postgres psql -d production_db -f db/sql/seed_master_data.sql  # 主数据（型号/BOM/工单）
+  sudo -u postgres psql -d production_db -f db/sql/grant_app_privileges.sql
+  # 只跑 schema.sql 会得到"能连上但选不出工单"的空库；生产数据不在 seed 里，
+  # 要留老数据就从 backups/*.dump 恢复，而不是重建。
 ================================================================================

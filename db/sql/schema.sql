@@ -13,7 +13,6 @@
 -- PostgreSQL database dump
 --
 
-\restrict YNHcMTfaAQbrrItgfh2ZOQYUuVbayM41gMBj5I6Md2lz6VndaMkARXNTMBEcHGa
 
 -- Dumped from database version 18.6 (Ubuntu 18.6-0ubuntu0.26.04.1)
 -- Dumped by pg_dump version 18.4
@@ -852,5 +851,4 @@ ALTER TABLE ONLY public.item
 -- PostgreSQL database dump complete
 --
 
-\unrestrict YNHcMTfaAQbrrItgfh2ZOQYUuVbayM41gMBj5I6Md2lz6VndaMkARXNTMBEcHGa
 

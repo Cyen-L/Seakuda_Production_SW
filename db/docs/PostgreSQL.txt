@@ -9,11 +9,11 @@
 -- The old tables now survive only as legacy_* (renamed, not dropped).
 --
 -- As of 2026-10-07 the authoritative DDL is db/sql/schema.sql; the migration
--- that made the change is db/sql/item_model_migration.sql. This file is kept
--- as history.
+-- that made the change is db/sql/migrations/item_model_migration.sql. This file
+-- is kept as history.
 --
 -- 说明（2026-10-07）：下方 DDL 是迁移前的旧结构，仅作历史；权威建表脚本现为
--- db/sql/schema.sql，迁移脚本为 db/sql/item_model_migration.sql。
+-- db/sql/schema.sql，迁移脚本为 db/sql/migrations/item_model_migration.sql。
 -- ============================================================================
 -- =========================================================
 -- 1. 基础表：employee, product, part

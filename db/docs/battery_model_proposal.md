@@ -3,7 +3,7 @@
 ================================================================================
 ⚠️ 已被取代（2026-10-07）：本方案设计的 `battery_model` 表已并入 item/composition 结构——
    型号统一为 `model`（带 `kind`），电池规格另放 `battery_spec`，电池变成 `bom_line` 的一行。
-   见 `db/sql/item_model_migration.sql`。下文仅作历史记录。
+   见 `db/sql/migrations/item_model_migration.sql`。下文仅作历史记录。
 日期：2026-10-05
 状态：**已实施（2026-10-05，脚本 battery_model_migration.sql）**；本文件保留为设计依据
       ⚠️ 后续设计已变更（2026-10-06）：product 170000/170004 已移除，battery_model 仅作型号；
