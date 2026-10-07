@@ -10,7 +10,7 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLa
 from config import load_config
 from database import (employee_status, fetch_employees, fetch_battery_model_for_serial,
                       fetch_battery_models_for_serials, find_already_passed,
-                      find_missing_station_results)
+                      find_missing_station_results, find_work_orders_without_a_battery)
 from paths import resolve_path
 from products import enabled_station_checks, get_products_dir, load_products
 from scanner import ScannerWorker
@@ -67,6 +67,11 @@ def check_parameters(cfg, serials, employee_id, products):
     if unknown:
         raise StartBlocked('these battery units were not found in the database: '
                            + ', '.join(unknown))
+
+    without_battery = find_work_orders_without_a_battery(cfg, serials)
+    if without_battery:
+        raise StartBlocked('these battery units belong to a work order that is not built '
+                           'from a battery: ' + ', '.join(without_battery))
 
     model = found[serials[0]]
     offender = next((s for s in serials if found[s] != model), None)

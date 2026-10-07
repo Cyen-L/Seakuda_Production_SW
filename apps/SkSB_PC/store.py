@@ -131,12 +131,13 @@ class DataStore(QObject):
     def unit_work_order_problem(self, battery_id):
         """
         None when the unit's work order may run the polarity check, else the
-        reason why it may not: "wrong_product", "wrong_status" or
-        "wrong_cell_count".
+        reason why it may not: "wrong_product", "no_battery_product",
+        "wrong_status" or "wrong_cell_count".
 
-        The product's battery model has to be the expected one, its work order has
-        to be in the expected state, and its cell count has to match the pattern the
-        detector checks against. Offline mode cannot verify any of it, so it accepts.
+        The product's battery model has to be the expected one, the work order's product
+        has to be built from a battery at all, that work order has to be in the expected
+        state, and the cell count has to match the pattern the detector checks against.
+        Offline mode cannot verify any of it, so it accepts.
         """
         if not self._online:
             return None
@@ -148,9 +149,14 @@ class DataStore(QObject):
             self._set_mode(False)
             return None
 
-        battery_model, status, cell_count = row if row is not None else (None, None, None)
+        if row is None:
+            battery_model, status, cell_count, has_battery = None, None, None, False
+        else:
+            battery_model, status, cell_count, has_battery = row
         if battery_model != config.EXPECTED_BATTERY_MODEL:
             return "wrong_product"
+        if not has_battery:
+            return "no_battery_product"
         if status != config.EXPECTED_WORK_ORDER_STATUS:
             return "wrong_status"
         if cell_count != config.EXPECTED_CELL_COUNT:
@@ -186,9 +192,9 @@ class DataStore(QObject):
 
         Returns None when all of them may run, or (reason, battery_id) for the
         first one that may not. `reason` is one of "not_found",
-        "wrong_product", "wrong_status", "wrong_cell_count", "no_bs_result" or
-        "already_passed"; the caller turns it into the wording shown to the
-        operator.
+        "wrong_product", "no_battery_product", "wrong_status", "wrong_cell_count",
+        "no_bs_result" or "already_passed"; the caller turns it into the wording shown
+        to the operator.
         """
         for battery_id in battery_ids:
             if not self.unit_exists(battery_id):

@@ -175,6 +175,32 @@ class UnitAlreadyPassed(Exception):
     """The unit already has pass=TRUE in wd_result, so it is never overwritten."""
 
 
+def find_work_orders_without_a_battery(cfg, serials):
+    """Return the serials whose work order's product is not built from a battery.
+
+    The station's layouts are keyed by battery model and its job is welding one, so a
+    unit whose work order is something else does not belong here.
+    """
+    if not serials:
+        return []
+
+    conn = psycopg2.connect(**build_pg_dsn(cfg))
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                'SELECT i.serial FROM item i'
+                ' JOIN work_order w ON w.id = i.work_order_id'
+                ' WHERE i.serial = ANY(%s)'
+                '   AND NOT EXISTS (SELECT 1 FROM bom_line b'
+                '                    JOIN model c ON c.id = b.component_model_id'
+                '                   WHERE b.parent_model_id = w.product_model_id'
+                "                     AND c.kind = 'battery')",
+                (list(serials),))
+            return sorted(row[0] for row in cur.fetchall())
+    finally:
+        conn.close()
+
+
 def local_moment(timestamp):
     """A wall clock reading out of the export, as the moment it really happened.
 

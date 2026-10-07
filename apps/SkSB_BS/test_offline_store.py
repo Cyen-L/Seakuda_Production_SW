@@ -52,7 +52,7 @@ class _FakeConn:
         self.fail_on = None
         self.fail_exc = _TransientError
         self.items = set()          # serials already registered as items
-        self.work_orders = []       # rows of (id, product_model_id, status)
+        self.work_orders = []       # rows of (id, product_model_id, status, has_battery)
         self.results = set()        # battery_ids that already have a bs_result row
 
     def cursor(self):
@@ -74,9 +74,10 @@ class _FakeConn:
             return [(1,)] if params[0] in self.items else []
         if sql.startswith('SELECT 1 FROM bs_result'):
             return [(1,)] if params[0] in self.results else []
-        if sql.startswith('SELECT id FROM work_order WHERE status'):
-            return [(wo[0],) for wo in self.work_orders if wo[2] in params[0]]
-        if sql.startswith('SELECT id, product_model_id, status FROM work_order'):
+        if sql.startswith('SELECT w.id FROM work_order'):
+            return [(wo[0],) for wo in self.work_orders
+                    if wo[2] in params[0] and wo[3]]
+        if sql.startswith('SELECT w.id, w.product_model_id, w.status'):
             return list(self.work_orders)
         return []
 
@@ -222,8 +223,8 @@ def test_sync_cache_mirrors_work_orders():
         store = store_mod.OfflineStore({'host': 'x'}, offline_backoff=0)
 
         conn = _FakeConn()
-        conn.work_orders = [('WO1', 'BUB1', 'PROCESSING'),
-                            ('WO2', 'BUB1', 'COMPLETED')]
+        conn.work_orders = [('WO1', 'BUB1', 'PROCESSING', True),
+                            ('WO2', 'UBB1', 'COMPLETED', False)]
         _psycopg2_stub.connect = lambda **kwargs: conn
         try:
             assert store.sync_cache() is True
@@ -233,9 +234,24 @@ def test_sync_cache_mirrors_work_orders():
         rows = {r['id']: r for r in store_mod._read_csv('work_order.csv',
                                                         store_mod.WORK_ORDER_HEADER)}
         assert rows == {
-            'WO1': {'id': 'WO1', 'product_model_id': 'BUB1', 'status': 'PROCESSING'},
-            'WO2': {'id': 'WO2', 'product_model_id': 'BUB1', 'status': 'COMPLETED'},
+            'WO1': {'id': 'WO1', 'product_model_id': 'BUB1', 'status': 'PROCESSING',
+                    'has_battery': 'True'},
+            'WO2': {'id': 'WO2', 'product_model_id': 'UBB1', 'status': 'COMPLETED',
+                    'has_battery': 'False'},
         }
+
+
+def test_work_orders_whose_product_has_no_battery_are_not_offered():
+    """BS sorts batteries, so a work order for something without one cannot run here."""
+    with _TempCsvDir():
+        store = store_mod.OfflineStore(None)
+        store_mod._write_csv_atomic(store_mod.WORK_ORDER_CSV, store_mod.WORK_ORDER_HEADER, [
+            {'id': 'WO_BUB', 'product_model_id': '905051', 'status': 'PROCESSING',
+             'has_battery': True},
+            {'id': 'WO_UPS', 'product_model_id': '901050', 'status': 'PROCESSING',
+             'has_battery': False},
+        ])
+        assert store.load_work_orders() == ['WO_BUB']
 
 
 def test_online_save_and_flush():
@@ -446,6 +462,7 @@ if __name__ == '__main__':
     test_offline_cache_and_queue()
     test_employees_without_an_active_column_still_list()
     test_sync_cache_mirrors_work_orders()
+    test_work_orders_whose_product_has_no_battery_are_not_offered()
     test_online_save_and_flush()
     test_a_permanent_save_failure_reaches_the_caller()
     test_a_transient_save_failure_still_looks_like_offline()

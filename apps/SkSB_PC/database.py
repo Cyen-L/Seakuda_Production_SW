@@ -65,14 +65,19 @@ def check_unit_exists(battery_id):
 
 def fetch_unit_work_order(battery_id):
     """
-    (battery_model_name, status, cell_count) of the battery's item, or None when
-    the serial is unknown. The model is the item's own model; cell_count is that
-    model's spec.
+    (battery_model_name, status, cell_count, has_battery) of the battery's item, or
+    None when the serial is unknown. The model is the item's own model; cell_count is
+    that model's spec; has_battery says whether the work order's product is built from
+    a battery at all - a station that only handles batteries has nothing to check on a
+    product that does not hold one.
     """
     conn = get_connection()
     cur = conn.cursor()
     cur.execute(
-        'SELECT m.name, wo.status, s.cell_count FROM item i '
+        'SELECT m.name, wo.status, s.cell_count,'
+        ' EXISTS (SELECT 1 FROM bom_line b JOIN model c ON c.id = b.component_model_id'
+        "          WHERE b.parent_model_id = wo.product_model_id AND c.kind = 'battery')"
+        ' FROM item i '
         'LEFT JOIN model m ON m.id = i.model_id '
         'LEFT JOIN battery_spec s ON s.model_id = i.model_id '
         'LEFT JOIN work_order wo ON wo.id = i.work_order_id '

@@ -50,6 +50,9 @@ START_PROBLEMS = {
                          "Serial Number {unit} belongs to a product whose cell "
                          f"count does not match the checker's "
                          f"{config.EXPECTED_CELL_COUNT} cells"),
+    "no_battery_product": ("Work order without a battery",
+                           "The work order of {unit} is not built from a battery: "
+                           "the polarity check only covers batteries"),
     "no_bs_result": ("No BS result", "No BS result for this Serial Number: {unit}"),
     "already_passed": ("Already passed", "Serial number has already passed: {unit}"),
 }

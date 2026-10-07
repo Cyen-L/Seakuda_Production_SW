@@ -349,8 +349,13 @@ class RecordTab(QWidget):
         # Load product parameters from `product` table
         self.part_data = self.load_product_params(self.part_id)
         if self.part_data is None:
-            self.activity_occurred.emit("Test start rejected", f"Product {self.part_id} not found.")
-            QMessageBox.warning(self, "Warning", f"Product {self.part_id} not found in database.")
+            # Reachable when a work order was chosen from a cache written before the station
+            # started filtering them: the parameters live on the battery model.
+            self.activity_occurred.emit("Test start rejected", f"No parameters for {self.part_id}.")
+            QMessageBox.warning(self, "Warning",
+                                f"No parameters for product {self.part_id}.\n"
+                                f"BS sorts batteries, so its work order has to be one built "
+                                f"from a battery.")
             return
 
         # Initialize test
