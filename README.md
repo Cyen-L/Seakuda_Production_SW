@@ -71,7 +71,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   seed_master_data.sql     主数据：serial_rule / model / battery_spec / bom_line /
                            employee / work_order（**不含**生产数据）
   grant_app_privileges.sql 给应用角色 seakuda 授权（ALL TABLES + 默认权限）      ✅
-  preflight_checks.sql     迁移前数据预检（只读）
+  preflight_checks.sql     只读数据预检（8 条；迁移前 / 改完主数据后都能跑）
   dashboard_readonly_role.sql  建看板只读角色 dash_ro                            ⬜
   ops_metrics.sql          趋势指标表（供 Grafana 画曲线）                        ⬜
   migrations/              **历史迁移**，全部已在 production_db 执行过

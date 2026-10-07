@@ -82,6 +82,9 @@ WHERE pc.battery_id = {{battery_id}};
 
 -- ---------------------------------------------------------------------------
 -- 5) 单个成品 —— 整链一览（成品 item → 其中的电池 → BS/PC/WD → FC 次数）
+--    电池不一定直接装在成品身上：UPS 的电池在它的 BUB 里面，所以这里顺着 composition
+--    往下递归找（只走没拆的边）。UNION 去重，所以同一个件经两条路径装进来也只算一次，
+--    BOM 有环也不会转不出来。
 --    变量：{{product_serial}}
 -- ---------------------------------------------------------------------------
 SELECT p.id AS product_item_id, bat.battery_serial AS battery_id,
@@ -93,13 +96,22 @@ SELECT p.id AS product_item_id, bat.battery_serial AS battery_id,
        (SELECT count(*) FROM fc_result f WHERE f.product_serial = p.serial) AS fc_tests
 FROM item p
 LEFT JOIN work_order wo ON wo.id = p.work_order_id
-LEFT JOIN (
-    SELECT c.parent_item_id, b.serial AS battery_serial
-    FROM composition c
-    JOIN item  b ON b.id = c.component_item_id
-    JOIN model m ON m.id = b.model_id AND m.kind = 'battery'
-    WHERE c.removed_at IS NULL
-) bat ON bat.parent_item_id = p.id
+LEFT JOIN LATERAL (
+    WITH RECURSIVE tree(component_item_id) AS (
+        SELECT c.component_item_id
+          FROM composition c
+         WHERE c.parent_item_id = p.id AND c.removed_at IS NULL
+      UNION
+        SELECT c.component_item_id
+          FROM tree t
+          JOIN composition c ON c.parent_item_id = t.component_item_id
+         WHERE c.removed_at IS NULL
+    )
+    SELECT b.serial AS battery_serial
+      FROM tree t
+      JOIN item  b ON b.id = t.component_item_id
+      JOIN model m ON m.id = b.model_id AND m.kind = 'battery'
+) bat ON TRUE
 LEFT JOIN bs_result bs ON bs.battery_id = bat.battery_serial
 LEFT JOIN pc_result pc ON pc.battery_id = bat.battery_serial
 LEFT JOIN wd_result wd ON wd.battery_id = bat.battery_serial

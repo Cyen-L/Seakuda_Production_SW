@@ -47,7 +47,7 @@ composition / 各结果表）故意不在 seed 里**，重建出来就是干净�
 | `regenerate_schema.py` | 重新生成 `schema.sql`（pg_dump 输出 → 去掉 `legacy_*` 与 psql 元命令） | 改完结构之后 |
 | `seed_master_data.sql` | 主数据：serial_rule / model / battery_spec / bom_line / employee / work_order | 建新库 |
 | `grant_app_privileges.sql` | 给 `seakuda` 授权（含 `ALTER DEFAULT PRIVILEGES`） | 建新库 / 加表之后 |
-| `preflight_checks.sql` | 迁移前只读预检 | 排障 / 做迁移前 |
+| `preflight_checks.sql` | 只读数据预检（迁移前 / 改完主数据后都能跑；第 7 条会报出库里遗留的测试行） | 排障 / 做迁移前 |
 | `dashboard_readonly_role.sql` | 看板只读角色 `dash_ro` | 装 Metabase / Grafana 时 |
 | `ops_metrics.sql` | 趋势指标表（供 Grafana 画曲线） | 同上 |
 | `migrations/` | **历史迁移**，全部已在 production_db 执行过 | 只读参考，别重跑 |

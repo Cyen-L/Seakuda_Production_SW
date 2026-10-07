@@ -15,8 +15,8 @@
 - 数据库在 192.168.100.2（Ubuntu 26.04 + PostgreSQL 18.6）。
 - 从这台 Windows 机可以直连（本机网卡 192.168.100.125 在测试内网内）。
 - 客户端用 pgAdmin 自带的 psql：C:\Program Files\pgAdmin 4\runtime\psql.exe
-- 我（agent）只有 seakuda 账号，只能做 DML（读写）；任何 DDL/建表/授权都必须
-  由用户在服务器上以 `sudo -u postgres psql` 执行。
+- 应用与日常查询用 seakuda（只能 DML）；DDL / 建表 / 授权要用 postgres。
+  postgres **可以从本机直连**（2026-10-07 实测），不必非在服务器本机跑 —— 见 §3。
 - 数据库目前 15 张表 + 1 个视图，结构已做完评审+优化，并已统一为 item/composition（2026-10-07，见 §5(14)）；
   同日又加 serial_rule（序列号规则入库）与本地生产日生成列（见 §5(15)），
   以及视图 model_battery（"某成品里有没有电池"递归化，见 §5(17)）。
@@ -70,18 +70,24 @@
 - 但**所有表、序列的 owner = postgres**（DDL 是 postgres 执行的）。
 - seakuda 原本对这些表没有任何权限（SELECT 都被拒）；
   2026-10-05 已 GRANT：SELECT/INSERT/UPDATE/DELETE + 序列 USAGE/SELECT。
-- postgres 口令未知：文档里的 '<postgres-password>' 实测登录失败（那次改密没执行过）。
-  唯一入口是**服务器本机** `sudo -u postgres psql`（peer 认证，免密）。
+- postgres 口令：**可以从本机直连**（2026-10-07 实测 `psql -h 192.168.100.2 -U postgres`
+  能登录并执行 DDL）—— 本节早先"口令未知、只能服务器本机 peer 登录"的记录已作废。
+  postgres 与 seakuda 是**两套不同的口令**；仓库里两个都只是占位符
+  （PostgreSQL.txt 第 330 / 508 行），需要时向负责人索取。
 - 结论：
-    * DDL / 建表 / ALTER / GRANT → 必须 postgres，在服务器本机执行。
+    * DDL / 建表 / ALTER / GRANT → 要用 postgres：**本机直连**，或服务器本机
+      `sudo -u postgres psql`（peer 认证，免密）。本仓库迁移脚本头里写的是本机直连的写法。
     * 应用（API/Edge Agent）用 seakuda → 只能 DML。
-    * 我（远程）用 seakuda，无法执行 DDL（不是 owner）。
 
 从本机连接（示例）
   set "PGPASSWORD=<见 PostgreSQL.txt 的 CREATE USER seakuda 行>" && ^
   "C:\Program Files\pgAdmin 4\runtime\psql.exe" -w -h 192.168.100.2 ^
     -U seakuda -d production_db
   （口令不在此重复记录，避免多一份泄露面；在 PostgreSQL.txt 的 Installation 段）
+  把 -U 换成 postgres 就是跑 DDL 用的那条 —— 迁移脚本头里写的就是它，例如：
+  "C:\Program Files\pgAdmin 4\runtime\psql.exe" -w -h 192.168.100.2 -U postgres ^
+    -d production_db -v ON_ERROR_STOP=1 -f db/sql/migrations/某个脚本.sql
+  （postgres 口令另有一套，见上面 §3；服务器上则是 `sudo -u postgres psql`，免密）
 
 在服务器上以 postgres 执行
   sudo -u postgres psql -d production_db
@@ -359,7 +365,8 @@ db/sql/schema.sql              权威纯 DDL（迁移后由库重新导出，15 
 db/sql/seed_master_data.sql    主数据（serial_rule / model / battery_spec / bom_line / employee / work_order）
 db/sql/README.md               db/sql 布局说明 + 从零重建四步（短版）
 db/sql/grant_app_privileges.sql 给 seakuda 授权                  ——已执行
-db/sql/preflight_checks.sql    迁移前数据预检                    ——已执行（通过）
+db/sql/preflight_checks.sql    只读数据预检（8 条；迁移前 / 改完主数据后都能跑）——已跑：1~6、8 为 0 行；
+                               第 7 条报出 21 条手打序列号的遗留测试行（Testing*），别当成故障
 db/sql/migrations/production_db_migration.sql  存量库迁移（列改名/CHECK/UNIQUE）——已执行
 db/sql/migrations/create_fc_tables.sql         建 fc_result / fc_detail          ——已执行
 db/sql/migrations/optimize_schema.sql          正确性+索引+BIGINT+wd_detail 约束 ——已执行
