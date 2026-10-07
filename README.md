@@ -309,6 +309,14 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
     看板/psql 是 UTC）→ 用生成列 `produced_on` / `welding_on` / `registered_on`
   - `schema.sql` 是 `pg_dump` 生成后处理出来的，**别手改**；改结构跑
     `db/sql/regenerate_schema.py`（它顺手去掉 `legacy_*` 和 psql 的 `\restrict`）
+  - **Qt：槽函数里未捕获的 Python 异常会让 PyQt 直接 abort 进程**（退出码 0xC0000409，
+    没有任何回溯）。BS 启动即崩就是这么来的：列名改了，而查旧列的那段恰好在槽里
+    （`on_work_order_changed` → `get_work_order_product_id`）。查这种静默崩溃：
+    把可疑步骤拆成脚本逐步 `print`，打印不出来的那一步就是它
+  - 本机 `offscreen` / `minimal` 两个 Qt 平台插件是坏的（`QApplication` 构造即崩）；
+    无头跑测试就用默认的 windows 插件（会闪一下窗口）
+  - 改了列名/表名之后，**按 SQL 面扫一遍全应用**（`FROM/JOIN/INTO/UPDATE <旧名>`），
+    别只测自己改过的那些函数 —— BS 那次崩溃就是这样漏过去的
   - crontab 里 % 要写 \%（如 $(date +\%F)）
   - ALTER/DROP 需要表 owner（postgres）；seakuda 不是 owner
   - CREATE TABLE IF NOT EXISTS 不更新已存在的表 → 改结构用 ALTER

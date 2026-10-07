@@ -1,7 +1,7 @@
 ================================================================================
  Seakuda 产线数据库 —— 工程师部署与运维手册 (ENGINEER_GUIDE)
 ================================================================================
-版本：1.0   日期：2026-10-05
+版本：1.1   日期：2026-10-07
 读者：负责部署 / 运维这套测试数据中台的工程师
 配套文件（见仓库根 README.md 的目录结构）：
   db/sql/schema.sql       建表 DDL（唯一权威的库结构），从零部署直接导入
@@ -135,22 +135,36 @@
   - 改结构后，重新从库导出 db/sql/schema.sql（pg_dump --schema-only），保持文档=库；
     db/docs/PostgreSQL.txt 是迁移前的旧结构，仅作历史，不再更新。
 
-示例：给 product 加约束前先预检
-  SELECT * FROM product WHERE cell_count <= 0;
-  SELECT * FROM product
+示例：给 battery_spec 加约束前先预检
+  SELECT * FROM battery_spec WHERE cell_count <= 0;
+  SELECT * FROM battery_spec
    WHERE voltage_upper_limit <= voltage_lower_limit
       OR resistance_upper_limit <= resistance_lower_limit;
 
-本仓库中的迁移脚本（**只对已有库用，新库不需要**；均在 db/sql/migrations/）：
-  production_db_migration.sql  列改名 + CHECK + UNIQUE
-  optimize_schema.sql          索引 + NOT NULL + BIGINT + wd_detail 约束
-  pc_image_migration.sql       PC 图像拆表
-  create_fc_tables.sql         fc_result / fc_detail
-  serial_rule_and_dates_migration.sql
-                               序列号规则入库（serial_rule；原先写在 BC 的 config.ini，
-                               现各站统一从该表读，不再各存一份而漂移）+ 本地生产日生成列
-                               （bs/pc/wd/fc_result.produced_on、wd_detail.welding_on、
-                                item.registered_on，均 STORED 生成列、各带索引）
+本仓库中的迁移脚本（**全部已在 production_db 执行过**，只对已有库用、新库不需要；均
+在 db/sql/migrations/）：
+  production_db_migration.sql          列改名 + CHECK + UNIQUE
+  optimize_schema.sql                  索引 / NOT NULL / INTEGER→BIGINT / wd_detail 约束
+  pc_image_migration.sql               PC 图像拆到 pc_image
+  fk_result_product_unit.sql           结果表 → product_unit 外键
+  battery_model_migration.sql          拆出 battery_model
+  create_fc_tables.sql                 建 fc_result / fc_detail
+  product_part_migration.sql           part 改为型号目录；新增 product_part(BOM)
+  product_quantity_name_migration.sql  qty→quantity；product 加 name
+  product_subassembly_migration.sql    新增 product_subassembly / unit_subassembly（多级装配）
+  part_unit_product_unit_migration.sql part_unit 改锚 product_unit.id
+  comment_key_columns.sql              关键列注释（随 item/composition 退役）
+  timestamp_timezone_fix.sql           修正存量时间戳（差一个工站时区）
+  item_model_migration.sql             统一为 item / composition（model / bom_line 合并）
+  serial_rule_and_dates_migration.sql  序列号规则入库（serial_rule）；原先写在 BC 的 config.ini，
+                                       现各站统一从该表读，不再各存一份而漂移。同时加本地生产日
+                                       生成列（bs/pc/wd/fc_result.produced_on、wd_detail.welding_on、
+                                       item.registered_on，均 STORED 生成列、各带索引）
+  bs_result_missing_cells_note.sql     bs_result 空数组的库内注释（历史遗留，别删那些行）
+
+  注：`product_unit` / `bc_assembly` / `part_unit` / `unit_subassembly` 已不再是活表 ——
+  item_model_migration.sql 把它们并入 `item` / `composition`，旧表改名为 `legacy_*` 保留
+  （回滚用；连同 product / part / battery_model / product_part / product_subassembly）。
 
   ⚠️ 按日统计（看板 / cron / 手工 SQL）请用存储的日期列 produced_on / welding_on /
      registered_on，不要用 produced_time::date —— 后者取的是会话时区的日期，看板 / psql /
