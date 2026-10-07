@@ -125,6 +125,41 @@ def test_missing_files():
             store_mod.data_dir = original
 
 
+def test_a_scan_that_is_not_a_battery_serial_is_refused():
+    """The test is judged by the battery model the serial names, so the code is checked.
+
+    The rules and the catalogue are read from the cache, so this works with the network
+    down - which is when the station is most likely to be working from the cache anyway.
+    """
+    with _TempCsvDir():
+        store = store_mod.OfflineStore(None)
+        store_mod._write_csv_atomic(store_mod.SERIAL_RULE_CSV, store_mod.SERIAL_RULE_HEADER, [
+            {'kind': 'part', 'prefix_length': 6, 'length': 16},
+            {'kind': 'battery', 'prefix_length': 6, 'length': 16},
+            {'kind': 'product', 'prefix_length': 6, 'length': 23},
+        ])
+        store_mod._write_csv_atomic(store_mod.MODEL_CSV, store_mod.MODEL_HEADER, [
+            {'id': '170000', 'name': 'BUB40-30', 'kind': 'battery'},
+            {'id': '410067', 'name': 'PCBA (BUB)', 'kind': 'part'},
+            {'id': '901050', 'name': 'UPS', 'kind': 'product'},
+        ])
+
+        assert store.serial_problem('1700000000000001') is None
+        # The hand-typed codes the production database still holds.
+        assert 'digits only' in store.serial_problem('Testing1001')
+        assert '16 digits' in store.serial_problem('1700040001')
+        # 16 digits, but the leading digits name a part, and then nothing at all.
+        assert 'not a known battery' in store.serial_problem('4100670000000001')
+        assert 'not a known battery' in store.serial_problem('9999990000000001')
+        # A product serial is the right shape for the wrong station.
+        assert '16 digits' in store.serial_problem('9010500000000000001')
+
+        # With no rules cached the station cannot judge the code, so it says so rather than
+        # accepting whatever was typed.
+        store_mod._write_csv_atomic(store_mod.SERIAL_RULE_CSV, store_mod.SERIAL_RULE_HEADER, [])
+        assert 'not loaded yet' in store.serial_problem('1700000000000001')
+
+
 def test_offline_cache_and_queue():
     """With no database, reads fall back to the cache and writes land in the queue."""
     with _TempCsvDir() as tmp:
@@ -158,7 +193,8 @@ def test_offline_cache_and_queue():
         assert not os.path.exists(os.path.join(tmp, 'employee.csv'))
 
         # The offline write above created the two queue files; the caches are still absent.
-        assert store_mod.missing_files() == ['employee.csv', 'product.csv', 'work_order.csv']
+        assert store_mod.missing_files() == ['employee.csv', 'product.csv', 'work_order.csv',
+                                             'serial_rule.csv', 'model.csv']
 
         # Every local CSV is required up front: the application never creates them itself.
         for name, header in store_mod.REQUIRED_FILES:
@@ -465,6 +501,7 @@ def test_a_transient_upload_failure_is_not_reported():
 
 if __name__ == '__main__':
     test_missing_files()
+    test_a_scan_that_is_not_a_battery_serial_is_refused()
     test_offline_cache_and_queue()
     test_employees_without_an_active_column_still_list()
     test_sync_cache_mirrors_work_orders()

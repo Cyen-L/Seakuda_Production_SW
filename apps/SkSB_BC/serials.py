@@ -1,74 +1,19 @@
-"""Serial-number rules: what a code scanned at the BC station has to look like.
+# serials.py
+"""The serial rules, which now live in shared/serials.py.
 
-An instance serial is digits only, and its length says what was scanned: a
-component serial (a raw part, or a battery) is shorter than an assembled
-product's. The leading digits name the model, and that model has to exist in the
-model catalogue before anything else looks at the code; the kind of that catalogue
-row (model.kind) says which of the three it is.
-
-The lengths come from the serial_rule table, which the station loads with the
-catalogue - not from a per-application config, so the rule cannot drift between
-stations. Pure logic, so it can be tested on its own.
+The sorting station checks the batteries it scans against the same rules, so they
+moved to the shared package and this module re-exports them. It stays because the
+rest of this station already imports them from here, and because it is the one
+place that knows how to find the shared package from a plain `python test_x.py`.
 """
+import os
+import sys
 
-KIND_PART = 'part'          # a raw component; its item is made when a unit is saved
-KIND_BATTERY = 'battery'    # a battery, built and registered by an earlier station
-KIND_PRODUCT = 'product'    # an assembled unit, registered by an earlier step too
+# The shared package lives at the monorepo root. Add it to sys.path so the import
+# works when running from source; build.bat passes the same folder via --paths so
+# PyInstaller bundles it as well.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-# Every kind the station can scan, in the order a code is offered to them.
-KINDS = (KIND_PART, KIND_BATTERY, KIND_PRODUCT)
-
-
-class SerialProblem(Exception):
-    """A code that is not a well-formed serial, carrying the reason to show."""
-
-
-class SerialRules:
-    """The configured serial lengths, and the checks that follow from them."""
-
-    def __init__(self, prefix_length, lengths):
-        """lengths: {kind: digits} for each kind in KINDS."""
-        self.prefix_length = int(prefix_length)
-        self.lengths = {kind: int(value) for kind, value in lengths.items()}
-
-    def model_of(self, code):
-        """The model id a serial starts with."""
-        return (code or '')[:self.prefix_length]
-
-    def classify(self, code, known, kinds=None):
-        """(kind, model) for a scanned code, or raise SerialProblem.
-
-        ``known`` maps each kind to the set of its catalogue ids. The length
-        narrows the code to the kinds that could carry it, and the leading digits
-        then say which one it is, so a code that names nothing is refused here
-        rather than being read as some other kind of serial. ``kinds`` restricts
-        the answer, e.g. the assembled unit's serial has to be a product.
-        """
-        code = (code or '').strip()
-        if not code.isdigit():
-            raise SerialProblem(f'{code}: a serial is digits only')
-
-        allowed = tuple(kinds) if kinds else KINDS
-        expected = [kind for kind in allowed if self.lengths[kind] == len(code)]
-        if not expected:
-            raise SerialProblem(
-                f'{code}: a {self._names(allowed)} serial has '
-                f'{self._lengths(allowed)} digits, this one has {len(code)}')
-
-        model = self.model_of(code)
-        for kind in expected:
-            if model in known.get(kind, ()):
-                return kind, model
-        for kind in allowed:
-            if kind not in expected and model in known.get(kind, ()):
-                raise SerialProblem(
-                    f'{code}: {model} is a {kind}, whose serial has '
-                    f'{self.lengths[kind]} digits')
-        raise SerialProblem(f'{code}: model {model} is not a known {self._names(expected)}')
-
-    @staticmethod
-    def _names(kinds):
-        return ' or '.join(kinds)
-
-    def _lengths(self, kinds):
-        return ' or '.join(sorted({str(self.lengths[kind]) for kind in kinds}))
+from shared.serials import (            # noqa: E402,F401
+    KIND_BATTERY, KIND_PART, KIND_PRODUCT, KINDS, SerialProblem, SerialRules,
+)

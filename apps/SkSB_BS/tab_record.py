@@ -330,6 +330,16 @@ class RecordTab(QWidget):
             QMessageBox.warning(self, "Warning", "Please enter a valid Serial Number.")
             return
 
+        # A code the station cannot place is refused here. Everything about the test - how
+        # many cells, what counts as within limits - comes from the battery model the serial
+        # names, so accepting a mistyped code would store a measurement judged against some
+        # other battery's limits.
+        serial_problem = self.store.serial_problem(self.serial_number)
+        if serial_problem is not None:
+            self.activity_occurred.emit("Test start rejected", serial_problem)
+            QMessageBox.warning(self, "Warning", serial_problem)
+            return
+
         # Verify the serial number is not already used (DB when online, local queue when offline).
         if self.store.item_exists(self.serial_number):
             self.activity_occurred.emit("Test start rejected", "Serial number already exist.")

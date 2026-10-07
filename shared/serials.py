@@ -1,0 +1,77 @@
+"""Serial-number rules: what a code scanned at a station has to look like.
+
+An instance serial is digits only, and its length says what was scanned: a
+component serial (a raw part, or a battery) is shorter than an assembled
+product's. The leading digits name the model, and that model has to exist in the
+model catalogue before anything else looks at the code; the kind of that catalogue
+row (model.kind) says which of the three it is.
+
+The lengths come from the serial_rule table, which the station loads with the
+catalogue - not from a per-application config, so the rule cannot drift between
+stations. Pure logic, so it can be tested on its own.
+
+Shared by BC (every scan) and BS (a scanned battery): both are asking the same
+question of the same table, so they ask it with the same code.
+"""
+
+KIND_PART = 'part'          # a raw component; its item is made when a unit is saved
+KIND_BATTERY = 'battery'    # a battery, built and registered by an earlier station
+KIND_PRODUCT = 'product'    # an assembled unit, registered by an earlier step too
+
+# Every kind the station can scan, in the order a code is offered to them.
+KINDS = (KIND_PART, KIND_BATTERY, KIND_PRODUCT)
+
+
+class SerialProblem(Exception):
+    """A code that is not a well-formed serial, carrying the reason to show."""
+
+
+class SerialRules:
+    """The configured serial lengths, and the checks that follow from them."""
+
+    def __init__(self, prefix_length, lengths):
+        """lengths: {kind: digits} for each kind in KINDS."""
+        self.prefix_length = int(prefix_length)
+        self.lengths = {kind: int(value) for kind, value in lengths.items()}
+
+    def model_of(self, code):
+        """The model id a serial starts with."""
+        return (code or '')[:self.prefix_length]
+
+    def classify(self, code, known, kinds=None):
+        """(kind, model) for a scanned code, or raise SerialProblem.
+
+        ``known`` maps each kind to the set of its catalogue ids. The length
+        narrows the code to the kinds that could carry it, and the leading digits
+        then say which one it is, so a code that names nothing is refused here
+        rather than being read as some other kind of serial. ``kinds`` restricts
+        the answer, e.g. the assembled unit's serial has to be a product.
+        """
+        code = (code or '').strip()
+        if not code.isdigit():
+            raise SerialProblem(f'{code}: a serial is digits only')
+
+        allowed = tuple(kinds) if kinds else KINDS
+        expected = [kind for kind in allowed if self.lengths[kind] == len(code)]
+        if not expected:
+            raise SerialProblem(
+                f'{code}: a {self._names(allowed)} serial has '
+                f'{self._lengths(allowed)} digits, this one has {len(code)}')
+
+        model = self.model_of(code)
+        for kind in expected:
+            if model in known.get(kind, ()):
+                return kind, model
+        for kind in allowed:
+            if kind not in expected and model in known.get(kind, ()):
+                raise SerialProblem(
+                    f'{code}: {model} is a {kind}, whose serial has '
+                    f'{self.lengths[kind]} digits')
+        raise SerialProblem(f'{code}: model {model} is not a known {self._names(expected)}')
+
+    @staticmethod
+    def _names(kinds):
+        return ' or '.join(kinds)
+
+    def _lengths(self, kinds):
+        return ' or '.join(sorted({str(self.lengths[kind]) for kind in kinds}))

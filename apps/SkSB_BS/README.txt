@@ -61,11 +61,14 @@ PROJECT STRUCTURE (DETAILED)
 ├── test_offline_store.py    # Offline cache / queue / upload tests (run: python test_offline_store.py)
 ├── test_test_session.py     # State machine tests (run: python test_test_session.py)
 ├── README.txt               # This file
-├── data/                    # Every local CSV file. The first five must exist before startup,
+├── data/                    # Every local CSV file. The first seven must exist before startup,
 │                            #   because nothing recreates a missing one:
 │                            #   employee.csv     – cached employees (the whole table)
 │                            #   product.csv      – cached product parameters
 │                            #   work_order.csv   – cached work orders (id / product / status)
+│                            #   serial_rule.csv  – cached serial rules (kind / prefix_length / length),
+│                            #                      used to check a scanned battery
+│                            #   model.csv        – cached model catalogue, for the same check
 │                            #   item.csv         – upload queue: items not yet in the database (header work_order_id,serial)
 │                            #   bs_result.csv    – upload queue: results not yet in the database
 │                            #   activity_log.csv – activity log written by the Log tab; created
@@ -164,6 +167,11 @@ Step 3 – Click "Start".
    - The program validates:
        * Device is connected.
        * All fields are filled (serial, employee, work order, part).
+       * The serial is a battery serial: digits only, the length `serial_rule` gives for a
+         battery, and leading digits that name a battery model. The rules and the model
+         catalogue come from `data/serial_rule.csv` and `data/model.csv`, which the cache
+         refresh keeps current, so this check works offline as well. It is the same code
+         (`shared/serials.py`) the BC station scans with.
        * The battery model's test parameters can be loaded (the selected work
          order's product holds a battery - directly, or, as with UPS, inside one
          of its sub-assemblies; view model_battery says which - and that battery
@@ -225,9 +233,9 @@ ADDITIONAL NOTES FOR OPERATORS
   which must sit next to the executable. Edit that file if your environment differs – there is no
   need to rebuild the executable. `main.py` refuses to start when `config.ini` is missing or invalid.
 - The local CSV files live in the `data` sub‑folder next to the executable: `employee.csv`,
-  `product.csv`, `work_order.csv`, `item.csv`, `bs_result.csv` and `activity_log.csv`.
-  The first five are the offline cache and the upload queue; all five must already exist before the
-  application starts, because nothing recreates a missing one.
+  `product.csv`, `work_order.csv`, `serial_rule.csv`, `model.csv`, `item.csv`, `bs_result.csv`
+  and `activity_log.csv`. The first seven are the offline cache and the upload queue; all seven
+  must already exist before the application starts, because nothing recreates a missing one.
 - The Record tab uses PostgreSQL for everything: employees, work order status, product parameters,
   battery registration in `item` and the final results in `bs_result`. When the database
   is unreachable the application keeps running: reads fall back to the cached CSVs and every finished

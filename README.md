@@ -245,6 +245,12 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
      哪颗电池，递归 CTE 只写一遍。起因：UPS 的电池在它的 BUB 里，单层 join 看不见，
      BS 因此列不出 UPS 的工单 —— 而 UPS 是要上 BS 的。BS 的四处 + PC / WD 各一处改读视图；
      (19) 那条规则随之从**直接**放宽成**递归**                                     ✅
+(21) 应用侧：**BS 也验序列号了**（原先只有 BC 验）。扫进来的必须是电池序列号：全数字、
+     16 位、前 6 位是 kind='battery' 的型号，验不过当场拒 —— 不再靠"前缀认不出就用工作单
+     那颗电池"的兜底给错号码安一个身份。规则与型号目录随缓存同步（data/serial_rule.csv、
+     data/model.csv），**断网照验**；校验代码从 BC 搬到 shared/serials.py，两边共用一份。
+     ※ 上传队列里早先排队的行仍走兜底：已经测过的数据，记在工作单那颗电池名下比拒收、
+       永远卡在队列里更有价值。库里那 21 行手打号码（Testing*）就是这道检查上线前进去的  ✅
 
 ================================================================================
 6. 关键设计决策
@@ -269,7 +275,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
     `-c timezone=Asia/Kuala_Lumpur`（应用写的是本地墙钟时间，不设就会整体偏 8 小时；
     cron/看板用服务器 now() 时尤其要对齐）
   - 规则与"哪一天"都放库里，不放各应用的 config 或查询者脑子里：序列号形状在
-    `serial_rule`（BC 不再读 config.ini）；「电池会不会装进这个成品」在视图
+    `serial_rule`（BC 不再读 config.ini；BS 与 BC 用同一段校验代码 `shared/serials.py`；
+    BS 把规则随缓存同步下来，断网照验）；「电池会不会装进这个成品」在视图
     `model_battery`（顺着子成品递归 —— 单层 join 看不见 UPS 的电池，它藏在 BUB 里）；
     按日统计用生成列 `produced_on` / `welding_on` / `registered_on`，**不要用
     `produced_time::date`** —— 后者会随查询者的会话时区给出不同的"天"（应用连的是
