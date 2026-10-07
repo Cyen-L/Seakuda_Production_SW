@@ -4,8 +4,8 @@ setlocal
 rem ===========================================================================
 rem  Seakuda production line - build the workstation apps.
 rem
-rem    build.bat                 build all four apps
-rem    build.bat main|bs|pc|wd   build a single app
+rem    build.bat                 build all five apps
+rem    build.bat main|bs|pc|wd|bc   build a single app
 rem
 rem  Each app is packaged from its own folder with its own env\ interpreter.
 rem  The monorepo root is passed to PyInstaller via --paths so the shared\
@@ -32,6 +32,7 @@ if /i "%WHICH%"=="all" (
     call :build SkSB_BS   "Seakuda Battery Sorter"
     call :build SkSB_PC   "Seakuda Polarity Checker"
     call :build SkSB_WD   "Seakuda Welding Data Tool"
+    call :build SkSB_BC   "Seakuda BC Assembly"
 ) else if /i "%WHICH%"=="main" (
     call :build SkSB_Main "Seakuda Production DB Manager"
 ) else if /i "%WHICH%"=="bs" (
@@ -40,8 +41,10 @@ if /i "%WHICH%"=="all" (
     call :build SkSB_PC   "Seakuda Polarity Checker"
 ) else if /i "%WHICH%"=="wd" (
     call :build SkSB_WD   "Seakuda Welding Data Tool"
+) else if /i "%WHICH%"=="bc" (
+    call :build SkSB_BC   "Seakuda BC Assembly"
 ) else (
-    echo Unknown app "%WHICH%". Use: build.bat [main^|bs^|pc^|wd]
+    echo Unknown app "%WHICH%". Use: build.bat [main^|bs^|pc^|wd^|bc]
     exit /b 1
 )
 
@@ -149,6 +152,10 @@ if /i "%APP_DIR%"=="SkSB_WD" (
     call :extra_wd
     if errorlevel 1 ( popd & exit /b 1 )
 )
+if /i "%APP_DIR%"=="SkSB_BC" (
+    call :extra_bc
+    if errorlevel 1 ( popd & exit /b 1 )
+)
 
 rem Remove the intermediate build folders and the generated spec file. Antivirus and
 rem the search indexer hold handles on the freshly written binaries for a moment, so
@@ -215,4 +222,14 @@ if not exist "%MODEL_DIR%\*.pt" (
 echo Copying "%MODEL_DIR%" ...
 xcopy "%MODEL_DIR%" "%RELEASE_DIR%\%MODEL_DIR%\" /e /i /y /q
 if errorlevel 2 ( echo Could not copy the model folder. & exit /b 1 )
+exit /b 0
+
+rem BC station: create the empty data\ folder and start the activity log with just
+rem its header row (read from the app so it cannot drift out of sync with the code).
+:extra_bc
+echo Creating an empty data folder...
+mkdir "%RELEASE_DIR%\data" 2>nul
+echo Resetting the activity log to its header row...
+"%PYTHON%" -c "import csv, sys; from logger import HEADERS; f=open(sys.argv[1], 'w', newline='', encoding='utf-8'); csv.writer(f).writerow(HEADERS); f.close()" "%RELEASE_DIR%\data\activity_log.csv"
+if errorlevel 1 exit /b 1
 exit /b 0

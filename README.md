@@ -19,13 +19,14 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 ├─ README.md            本文件（总纲 + 索引 + 关键信息）
 ├─ requirements.txt     应用运行依赖（从源码运行时用；打包 .exe 会内嵌）
 ├─ .gitattributes       换行规范（文本 LF / Windows 脚本 CRLF）
-├─ build.bat            一键构建四个工站应用（或单个：build.bat main|bs|pc|wd）
+├─ build.bat            一键构建五个工站应用（或单个：build.bat main|bs|pc|wd|bc）
 ├─ shared/              跨应用共享代码（目前：activity_log CSV 日志写入器）
-├─ apps/                四个工站应用（各含自己的 env/，统一由根 build.bat 打包）
-│   ├─ SkSB_Main/       全库通用 CRUD 管理界面
+├─ apps/                五个工站应用（各含自己的 env/，统一由根 build.bat 打包）
+│   ├─ SkSB_Main/       全库通用 CRUD 管理界面（含 "Create" 向导）
 │   ├─ SkSB_BS/         电池分选（Applent AT526B；旧的远端仓库名为 AT526B）
 │   ├─ SkSB_PC/         极性检查（YOLO 视觉）
-│   └─ SkSB_WD/         焊接数据（解析焊机 Excel 并上传）
+│   ├─ SkSB_WD/         焊接数据（解析焊机 Excel 并上传）
+│   └─ SkSB_BC/         BC 装配（扫条码把零部件映射起来并分配序列号）
 ├─ release/             打包产物（由根 build.bat 生成；已 gitignore）
 ├─ db/                  数据库工程资料
 │   ├─ docs/            文档（背景/手册/方案）
@@ -40,11 +41,12 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 ================================================================================
 2. 文件清单与状态
 ================================================================================
-【apps/】（四个工站应用；每个含 config.ini.example，本地 config.ini 不入库）
-  SkSB_Main/    通用 CRUD 管理（schema 无关，启动时 introspect 库结构）
+【apps/】（五个工站应用；每个含 config.ini.example，本地 config.ini 不入库）
+  SkSB_Main/    通用 CRUD 管理（schema 无关，启动时 introspect 库结构）+ 建记录向导
   SkSB_BS/      电池分选：连 AT526B，逐电芯测电压/电阻；离线队列 offline_store.py
   SkSB_PC/      极性检查：YOLO 视觉判极性；离线队列 offline.py；图像存 pc_image
   SkSB_WD/      焊接：扫焊机 Excel，按 products/*.json 布局匹配焊点后上传
+  SkSB_BC/      BC 装配：扫成品序列 + 逐件扫零部件，按 BOM 校验、一条事务落库
 
 【db/docs/】
   PROJECT_NOTES.txt        项目交接笔记：背景、决策、变更史、踩过的坑、命令速查
