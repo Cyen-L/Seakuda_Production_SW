@@ -108,20 +108,20 @@ if errorlevel 1 (
     exit /b 1
 )
 
-rem Move the packaged app out of dist into release\. A same-named release from an
-rem earlier build has to be gone first, and it cannot be deleted while the app still
-rem runs from it or a shell / Explorer window sits inside it - so retry, then stop
-rem with a clear message instead of letting the move fail with a bare "Access is denied".
+rem Replace the previous release in an order that cannot leave the station without one:
+rem the old folder is renamed aside (a rename succeeds even while a shell or the app
+rem itself sits inside it - only deleting is blocked), the new build takes its place,
+rem and the old one is deleted afterwards. Deleting first - what this used to do - meant
+rem that a locked folder left neither the old release nor the new one, which is exactly
+rem what happened when the app under test was still running.
 if not exist "%ROOT%\release" mkdir "%ROOT%\release"
 if exist "%RELEASE_DIR%" (
-    echo Removing the previous "%RELEASE_DIR%"...
-    for /l %%n in (1,1,5) do if exist "%RELEASE_DIR%" (
-        rmdir /s /q "%RELEASE_DIR%" 2>nul
-        if exist "%RELEASE_DIR%" ping -n 3 127.0.0.1 >nul
-    )
+    echo Moving the previous release aside...
+    rmdir /s /q "%RELEASE_DIR%.old" 2>nul
+    move "%RELEASE_DIR%" "%RELEASE_DIR%.old" >nul 2>&1
 )
 if exist "%RELEASE_DIR%" (
-    echo ERROR: "%RELEASE_DIR%" could not be deleted - close the app and any Explorer/terminal open inside it, then retry.
+    echo ERROR: "%RELEASE_DIR%" could not be moved aside - close the app and any Explorer/terminal open inside it, then retry.
     popd
     exit /b 1
 )
@@ -130,9 +130,11 @@ echo Moving "dist\%APPNAME%" to "%RELEASE_DIR%"...
 move "dist\%APPNAME%" "%RELEASE_DIR%"
 if errorlevel 1 (
     echo ERROR: could not move "dist\%APPNAME%" to "%RELEASE_DIR%" - a file may be locked.
+    if exist "%RELEASE_DIR%.old" move "%RELEASE_DIR%.old" "%RELEASE_DIR%" >nul 2>&1
     popd
     exit /b 1
 )
+rmdir /s /q "%RELEASE_DIR%.old" 2>nul
 
 rem config.ini holds the station's database connection and is edited in the field,
 rem so it has to stay beside the exe - which is where each app looks once frozen.
