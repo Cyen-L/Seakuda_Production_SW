@@ -19,6 +19,8 @@
   由用户在服务器上以 `sudo -u postgres psql` 执行。
 - 数据库目前 15 张表，结构已做完评审+优化，并已统一为 item/composition（2026-10-07，见 §5(14)）；
   同日又加 serial_rule（序列号规则入库）与本地生产日生成列（见 §5(15)）。
+  **流程与限制的单一出处是 db/docs/production_flow.md** —— 这条线怎么跑、有哪些
+  不能破的规矩，看那一份；本文件是背景与变更史。
 - 应用代码已改造完成（pc_image / produced_time 2026-10-05；item/composition 2026-10-07），
   2026-10-06 起合入 monorepo。
 

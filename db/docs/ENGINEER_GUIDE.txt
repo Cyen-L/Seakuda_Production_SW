@@ -11,6 +11,7 @@
   db/ops/deploy_ops.sh    一键部署 备份/WAL归档/监控
   db/docs/ops_setup.md    运维要点（备份/NTP/参数）
   db/docs/PROJECT_NOTES.txt 项目背景与决策（给接手的人）
+  db/docs/production_flow.md 产线流程与限制（流程的单一出处，先看这份）
   db/sql/migrations/*.sql 各次结构变更脚本（仅对存量库用）
 ================================================================================
 

@@ -55,6 +55,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                 无电池的成品由 BC 新建 product_unit 行
 
 【db/docs/】
+  production_flow.md       **产线流程与限制**（先看这份：各工站做什么、有哪些不能破的规矩）
   PROJECT_NOTES.txt        项目交接笔记：背景、决策、变更史、踩过的坑、命令速查
   ENGINEER_GUIDE.txt       工程师手册：从零部署、备份、恢复(PITR)、监控、FAQ
   PostgreSQL.txt           最初那份手写建表 DDL（15 表）+ Installation + V3.0 方案
