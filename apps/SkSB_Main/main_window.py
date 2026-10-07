@@ -3,6 +3,7 @@ from PyQt5.QtWidgets import QMainWindow, QTabWidget, QMessageBox
 from database import get_user_tables
 from tab_data import DataTab
 from tab_log import LogTab
+from wizards import WizardsTab
 
 class MainWindow(QMainWindow):
     def __init__(self):
@@ -16,6 +17,11 @@ class MainWindow(QMainWindow):
         # Create Log tab (add first, place at the end)
         self.log_tab = LogTab()
         self.tab_widget.addTab(self.log_tab, "Log")
+
+        # Guided forms for ordinary users come first; the raw tables follow.
+        self.wizards_tab = WizardsTab()
+        self.wizards_tab.log_signal.connect(self.log_tab.add_entry)
+        self.tab_widget.insertTab(0, self.wizards_tab, "Create")
 
         # Load data table tabs (place before the Log tab, here we load first and then insert at position 0)
         self.load_tables()

@@ -181,3 +181,84 @@ def delete_row(table_name, key_conditions):
     cur.close()
     conn.close()
     return affected
+
+
+def get_foreign_keys(table_name):
+    """{column: (ref_table, ref_column)} for the table's single-column foreign keys.
+
+    These columns are shown as dropdowns. A composite key cannot be a single
+    dropdown and is left as plain text.
+    """
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT a.attname, cl2.relname, a2.attname
+            FROM pg_constraint c
+            JOIN pg_class cl  ON cl.oid  = c.conrelid
+            JOIN pg_namespace n ON n.oid = cl.relnamespace
+            JOIN pg_class cl2 ON cl2.oid = c.confrelid
+            JOIN pg_attribute a  ON a.attrelid  = c.conrelid  AND a.attnum  = c.conkey[1]
+            JOIN pg_attribute a2 ON a2.attrelid = c.confrelid AND a2.attnum = c.confkey[1]
+            WHERE c.contype = 'f'
+              AND array_length(c.conkey, 1) = 1
+              AND n.nspname = 'public' AND cl.relname = %s
+        """, (table_name,))
+        return {row[0]: (row[1], row[2]) for row in cur.fetchall()}
+    finally:
+        conn.close()
+
+
+def _label_column(cur, table_name):
+    """A readable column for a dropdown ('name' when the table has one)."""
+    cur.execute("SELECT 1 FROM information_schema.columns "
+                "WHERE table_name = %s AND column_name = 'name'", (table_name,))
+    return 'name' if cur.fetchone() else None
+
+
+def fetch_fk_options(ref_table, ref_column):
+    """[(value, display)] for a foreign-key dropdown, capped at 1000 rows."""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        label = _label_column(cur, ref_table)
+        key = f'"{ref_column}"'
+        if label:
+            cur.execute(f'SELECT {key}, "{label}" FROM "{ref_table}" '
+                        f'ORDER BY "{label}" NULLS LAST, {key} LIMIT 1000')
+        else:
+            cur.execute(f'SELECT {key} FROM "{ref_table}" ORDER BY {key} LIMIT 1000')
+        options = []
+        for row in cur.fetchall():
+            value = row[0]
+            text = row[1] if label else None
+            options.append((value, f'{value}  ({text})' if text else str(value)))
+        return options
+    finally:
+        conn.close()
+
+
+def save_product(product_id, name, battery_model_id, parts, units):
+    """Insert one product and its whole BOM in a single transaction.
+
+    parts / units: [(model_id, quantity)] for product_part / product_subassembly.
+    Returns nothing; raises when the database rejects any row, so a product is
+    never left half-built.
+    """
+    conn = get_connection()
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    'INSERT INTO product (id, name, battery_model_id) VALUES (%s, %s, %s)',
+                    (product_id, name or None, battery_model_id or None))
+                for part_id, quantity in parts:
+                    cur.execute(
+                        'INSERT INTO product_part (product_id, part_id, quantity)'
+                        ' VALUES (%s, %s, %s)', (product_id, part_id, int(quantity)))
+                for child_id, quantity in units:
+                    cur.execute(
+                        'INSERT INTO product_subassembly (parent_product_id, child_product_id, quantity)'
+                        ' VALUES (%s, %s, %s)', (product_id, child_id, int(quantity)))
+    finally:
+        conn.close()

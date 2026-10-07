@@ -2,10 +2,11 @@
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget,
                              QTableWidgetItem, QPushButton, QHeaderView,
                              QMessageBox, QDialog, QFormLayout, QLineEdit,
-                             QDialogButtonBox)
+                             QComboBox, QDialogButtonBox)
 from PyQt5.QtCore import Qt, pyqtSignal
 from database import (fetch_table_data, get_column_info, get_primary_keys,
-                      insert_row, update_row, delete_row)
+                      get_foreign_keys, fetch_fk_options, insert_row, update_row,
+                      delete_row)
 
 
 def format_cell(value, kind):
@@ -71,14 +72,27 @@ def statement_values(columns, texts):
     return col_names, values
 
 
+def identity_columns(columns):
+    return [col['name'] for col in columns if col['identity']]
+
+
 class InsertEditDialog(QDialog):
-    """Dialog for inserting or editing a row"""
-    def __init__(self, table_name, columns, row_data=None, identity_cols=(), parent=None):
+    """Dialog for inserting or editing a row.
+
+    A foreign-key column is a dropdown of the parent rows instead of a free text
+    box, so an ordinary user cannot type an id that does not exist. The "+ New"
+    button beside it creates a missing parent row without leaving the form.
+    """
+
+    def __init__(self, table_name, columns, row_data=None, identity_cols=(),
+                 parent=None, fk_map=None):
         super().__init__(parent)
         self.table_name = table_name
         self.columns = columns
         self.row_data = row_data
         self.identity_cols = identity_cols or set()
+        self.fk_map = fk_map or {}          # column -> (ref_table, ref_column)
+        self.combos = {}                    # column -> QComboBox for the foreign keys
         self.setWindowTitle("Edit Row" if row_data else "Insert Row")
         self.init_ui()
 
@@ -88,12 +102,22 @@ class InsertEditDialog(QDialog):
         self.inputs = []
         for i, col in enumerate(self.columns):
             name = col['name']
-            edit = QLineEdit()
+            current = None
             if self.row_data is not None and i < len(self.row_data):
-                edit.setText(str(self.row_data[i]))
+                current = self.row_data[i]
+
+            if name in self.fk_map:
+                ref_table, ref_column = self.fk_map[name]
+                widget, combo = self._foreign_key_row(ref_table, ref_column, current)
+                self.combos[name] = combo
+                form.addRow(name + ":", widget)
+                self.inputs.append(combo)
+                continue
+
+            edit = QLineEdit()
+            if current is not None:
+                edit.setText(str(current))
             if col['kind'] == 'binary':
-                # Bytes cannot round-trip through a text field, so this cell stays
-                # read-only and the stored value is left alone when saving.
                 edit.setReadOnly(True)
                 edit.setPlaceholderText("(binary, read-only)")
             elif col['kind'] == 'array':
@@ -110,8 +134,72 @@ class InsertEditDialog(QDialog):
         layout.addWidget(btn_box)
         self.setLayout(layout)
 
+    def _foreign_key_row(self, ref_table, ref_column, current):
+        """(widget, combo) for one foreign-key column: a dropdown plus "+ New"."""
+        combo = QComboBox()
+        self._fill_combo(combo, ref_table, ref_column, current)
+
+        new_btn = QPushButton("+ New")
+        new_btn.setToolTip(f"Create a new {ref_table} row")
+        new_btn.clicked.connect(
+            lambda: self._create_parent(ref_table, ref_column, combo))
+
+        row = QWidget()
+        h = QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(combo, 1)
+        h.addWidget(new_btn)
+        return row, combo
+
+    @staticmethod
+    def _fill_combo(combo, ref_table, ref_column, current):
+        combo.clear()
+        combo.addItem("(none)", None)
+        for value, text in fetch_fk_options(ref_table, ref_column):
+            combo.addItem(text, value)
+        if current is not None and str(current) != "":
+            index = combo.findData(current)
+            if index < 0:
+                index = combo.findData(str(current))
+            if index < 0:
+                combo.addItem(f"{current}  (not found)", current)
+                index = combo.count() - 1
+            combo.setCurrentIndex(index)
+
+    def _create_parent(self, ref_table, ref_column, combo):
+        """Open an insert form for the parent table and select the new row."""
+        try:
+            parent_columns = get_column_info(ref_table)
+            parent_fks = get_foreign_keys(ref_table)
+        except Exception as e:
+            QMessageBox.critical(self, "Error", f"Could not read {ref_table}: {e}")
+            return
+        dialog = InsertEditDialog(ref_table, parent_columns,
+                                  identity_cols=identity_columns(parent_columns),
+                                  parent=self, fk_map=parent_fks)
+        if not dialog.exec_():
+            return
+        try:
+            col_names, values = statement_values(parent_columns, dialog.get_values())
+            insert_row(ref_table, col_names, values)
+        except Exception as e:
+            QMessageBox.critical(self, "Error", f"Could not create the {ref_table} row: {e}")
+            return
+
+        new_value = values[col_names.index(ref_column)] if ref_column in col_names else None
+        self._fill_combo(combo, ref_table, ref_column, new_value)
+        QMessageBox.information(self, "Created", f"New {ref_table} row created")
+
     def get_values(self):
-        return [edit.text().strip() for edit in self.inputs]
+        """One text per column, in the order the dialog laid them out."""
+        values = []
+        for widget in self.inputs:
+            if isinstance(widget, QComboBox):
+                data = widget.currentData()
+                values.append("" if data is None else str(data))
+            else:
+                values.append(widget.text().strip())
+        return values
 
 
 class DataTab(QWidget):
@@ -126,10 +214,10 @@ class DataTab(QWidget):
         self.kinds = {}
         self.pk_cols = []
         self.identity_cols = []
+        self.fk_map = {}
         self.rows = []
         self.init_ui()
         self.refresh()
-        # Log table load operation
         self.log_signal.emit("Table", "Loaded", f"Table '{table_name}' loaded")
 
     def init_ui(self):
@@ -171,6 +259,7 @@ class DataTab(QWidget):
             self.kinds = {col['name']: col['kind'] for col in self.columns}
             self.identity_cols = [col['name'] for col in self.columns if col['identity']]
             self.pk_cols = get_primary_keys(self.table_name)
+            self.fk_map = get_foreign_keys(self.table_name)
             self.col_names, self.rows = fetch_table_data(self.table_name, limit=1000)
         except Exception as e:
             error_msg = f"Failed to load data from table '{self.table_name}': {e}"
@@ -208,7 +297,8 @@ class DataTab(QWidget):
         if not self.col_names:
             return
         dialog = InsertEditDialog(self.table_name, self.columns,
-                                  identity_cols=self.identity_cols, parent=self)
+                                  identity_cols=self.identity_cols, parent=self,
+                                  fk_map=self.fk_map)
         if not dialog.exec_():
             return
         try:
@@ -236,7 +326,8 @@ class DataTab(QWidget):
 
         key = self.row_key(selected)
         row_data = [self.table.item(selected, c).text() for c in range(len(self.col_names))]
-        dialog = InsertEditDialog(self.table_name, self.columns, row_data, parent=self)
+        dialog = InsertEditDialog(self.table_name, self.columns, row_data, parent=self,
+                                  fk_map=self.fk_map)
         if not dialog.exec_():
             return
         try:
@@ -252,8 +343,6 @@ class DataTab(QWidget):
 
         key_text = self.describe_key(key)
         if affected != 1:
-            # The primary key is supposed to name exactly one row. update_row leaves
-            # the data untouched when it does not, so this is a report, not a change.
             error_msg = f"Key {key_text} matched {affected} rows, expected 1, nothing was changed"
             self.log_signal.emit("Error", "Update rejected", error_msg)
             QMessageBox.critical(self, "Error", error_msg)
