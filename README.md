@@ -65,8 +65,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 
 【db/sql/】  （要建/重建库看 db/sql/README.md，那里有实测过的四步）
   README.md                脚本索引 + 从零重建步骤
-  schema.sql               全库结构（15 张表，权威 DDL；由迁移后的库导出，
-                           已去掉 psql 元命令，pgAdmin/DBeaver 都能导入）
+  schema.sql               全库结构（15 张表，权威 DDL；**生成的，别手改**）
+  regenerate_schema.py     重新生成 schema.sql（pg_dump 输出 → 去掉 legacy_* 与 psql 元命令）
   seed_master_data.sql     主数据：serial_rule / model / battery_spec / bom_line /
                            employee / work_order（**不含**生产数据）
   grant_app_privileges.sql 给应用角色 seakuda 授权（ALL TABLES + 默认权限）      ✅
@@ -79,7 +79,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
      product_part_migration.sql / product_quantity_name_migration.sql /
      product_subassembly_migration.sql / part_unit_product_unit_migration.sql /
      comment_key_columns.sql / timestamp_timezone_fix.sql / item_model_migration.sql /
-     serial_rule_and_dates_migration.sql
+     serial_rule_and_dates_migration.sql / bs_result_missing_cells_note.sql
 
 【db/ops/】
   deploy_ops.sh            一键部署 备份/WAL归档/监控（自包含）      ✅已运行（见 §7 待补）
@@ -225,6 +225,10 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                                  config.ini）+ 按日统计的时间戳加**生成列**
                                  produced_on / welding_on / registered_on（本地生产日，
                                  不随查询者的会话时区变）                            ✅
+(18) bs_result_missing_cells_note.sql  给 bs_result.voltage / resistance 写库内注释：
+                                 空数组 = 那一行没有逐电芯数据（20 行历史遗留），
+                                 **不要删**——BS 无判定，这一行就是"过了 BS"的证据，
+                                 其中 4 行还挂着 PC 结果。只加注释，不动数据          ✅
 
 ================================================================================
 6. 关键设计决策
@@ -252,6 +256,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
     `welding_on` / `registered_on`，**不要用 `produced_time::date`** —— 后者会随
     查询者的会话时区给出不同的"天"（应用连的是本地时区，看板/psql 连的是 UTC）
   - 不做的：审计列、employee 停用标记之外的可选项、阈值版本化
+  - 图片**留在库里**（`pc_image.image_bytes`，2026-10-07 决定）：省掉文件系统与库两份
+    存储的同步成本。代价是备份/恢复体积随图片长（约 49 kB/张），到量了再谈出库或归档
 
 ================================================================================
 7. 运维基建现状
@@ -296,6 +302,13 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 9. 常见坑 / 经验（都踩过）
 ================================================================================
   - 贴 SQL 到 psql 时，别把 shell 命令（sudo ...）一起贴进去
+  - `bs_result.voltage/resistance` 有 20 行是 **NULL**（历史遗留，没有逐电芯数据）——
+    这行仍然表示"这颗电池过了 BS"（BS 无判定），**别删**（其中 4 行挂着 PC 结果）。
+    库内注释已写明。数组本身能逐电芯查：`unnest(voltage) WITH ORDINALITY`
+  - 按日统计别用 `<时间戳>::date`：会话时区不同会算出不同的"天"（应用是本地时区、
+    看板/psql 是 UTC）→ 用生成列 `produced_on` / `welding_on` / `registered_on`
+  - `schema.sql` 是 `pg_dump` 生成后处理出来的，**别手改**；改结构跑
+    `db/sql/regenerate_schema.py`（它顺手去掉 `legacy_*` 和 psql 的 `\restrict`）
   - crontab 里 % 要写 \%（如 $(date +\%F)）
   - ALTER/DROP 需要表 owner（postgres）；seakuda 不是 owner
   - CREATE TABLE IF NOT EXISTS 不更新已存在的表 → 改结构用 ALTER

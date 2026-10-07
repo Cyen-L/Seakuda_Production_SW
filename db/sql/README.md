@@ -43,7 +43,8 @@ composition / 各结果表）故意不在 seed 里**，重建出来就是干净�
 
 | 文件 | 用途 | 什么时候用 |
 |---|---|---|
-| `schema.sql` | 全库结构（15 张表，权威 DDL） | 建新库 |
+| `schema.sql` | 全库结构（15 张表，权威 DDL，**生成的，别手改**） | 建新库 |
+| `regenerate_schema.py` | 重新生成 `schema.sql`（pg_dump 输出 → 去掉 `legacy_*` 与 psql 元命令） | 改完结构之后 |
 | `seed_master_data.sql` | 主数据：serial_rule / model / battery_spec / bom_line / employee / work_order | 建新库 |
 | `grant_app_privileges.sql` | 给 `seakuda` 授权（含 `ALTER DEFAULT PRIVILEGES`） | 建新库 / 加表之后 |
 | `preflight_checks.sql` | 迁移前只读预检 | 排障 / 做迁移前 |
@@ -70,6 +71,16 @@ comment_key_columns.sql            关键列注释（随 item/composition 退役
 timestamp_timezone_fix.sql         修正存量时间戳（差一个工站时区）
 item_model_migration.sql           统一为 item / composition（model / bom_line 合并）
 serial_rule_and_dates_migration.sql  序列号规则入库（serial_rule）+ 本地生产日生成列
+bs_result_missing_cells_note.sql    bs_result 空数组的库内注释（历史遗留，别删那些行）
+```
+
+**改了结构之后**：跑一遍 `regenerate_schema.py` 把 `schema.sql` 重新导出来，和迁移脚本一起提交 ——
+别手改 `schema.sql`（它是 `pg_dump` 生成的，手改下次导出就没了）：
+
+```bash
+pg_dump -h 192.168.100.2 -U postgres -d production_db --schema-only \
+        --no-owner --no-privileges -f /tmp/schema_dump.sql
+python db/sql/regenerate_schema.py /tmp/schema_dump.sql
 ```
 
 最后一条之后，`product_unit` / `bc_assembly` / `part_unit` / `unit_subassembly` /

@@ -1,15 +1,17 @@
--- schema.sql - the whole production schema as it stands after item_model_migration.sql
--- and serial_rule_and_dates_migration.sql (2026-10-07).
+-- schema.sql - the whole production schema, generated from the live database.
 --
--- Taken with `pg_dump --schema-only` from a database that has been migrated and has had
--- the legacy_* tables dropped, so this is the shape to build a fresh database from:
+-- DO NOT EDIT BY HAND. Regenerate it with db/sql/regenerate_schema.py after a migration
+-- changes the structure, and commit it with that migration.
+--
+-- It is the shape to build a fresh database from:
 --
 --   psql -d production_db -f db/sql/schema.sql
 --   psql -d production_db -f db/sql/seed_master_data.sql     (the catalogue it needs)
 --   psql -d production_db -f db/sql/grant_app_privileges.sql
 --
--- Owner and privileges are deliberately absent. README.md section 4 explains each table,
--- db/sql/README.md has the short version of the rebuild.
+-- Owner and privileges are deliberately absent, and the legacy_* tables are left out: they
+-- only exist in production so the item/composition migration can be undone. README.md
+-- section 4 explains each table; db/sql/README.md has the short version of the rebuild.
 
 --
 -- PostgreSQL database dump
@@ -112,6 +114,24 @@ CREATE TABLE public.bs_result (
 --
 
 COMMENT ON COLUMN public.bs_result.battery_id IS 'item.serial of the battery that was sorted.';
+
+
+--
+-- Name: COLUMN bs_result.voltage; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bs_result.voltage IS 'Per-cell voltages, one per cell (see battery_spec.cell_count). NULL means this row
+     carries no per-cell data - 20 historical rows as of 2026-10-07. The row still means the
+     battery went through BS: BS has no verdict, the row itself is the evidence, and PC
+     checks for its existence. Do not delete such a row.';
+
+
+--
+-- Name: COLUMN bs_result.resistance; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bs_result.resistance IS 'Per-cell resistances. NULL exactly when voltage is NULL, and for the same reason: the
+     row records that the battery passed BS without per-cell values.';
 
 
 --
@@ -316,7 +336,7 @@ CREATE TABLE public.model (
     id character varying(255) NOT NULL,
     name character varying(255) NOT NULL,
     kind character varying(16) NOT NULL,
-    CONSTRAINT ck_model_kind CHECK (((kind)::text = ANY (ARRAY[('part'::character varying)::text, ('battery'::character varying)::text, ('product'::character varying)::text])))
+    CONSTRAINT ck_model_kind CHECK (((kind)::text = ANY ((ARRAY['part'::character varying, 'battery'::character varying, 'product'::character varying])::text[])))
 );
 
 
@@ -426,7 +446,7 @@ CREATE TABLE public.wd_detail (
     pressure_2_n numeric(10,4),
     result character varying(255),
     welding_on date GENERATED ALWAYS AS (((welding_time AT TIME ZONE 'Asia/Kuala_Lumpur'::text))::date) STORED,
-    CONSTRAINT ck_wd_detail_result CHECK (((result)::text = ANY (ARRAY[('OK'::character varying)::text, ('NG'::character varying)::text])))
+    CONSTRAINT ck_wd_detail_result CHECK (((result)::text = ANY ((ARRAY['OK'::character varying, 'NG'::character varying])::text[])))
 );
 
 
@@ -487,7 +507,7 @@ CREATE TABLE public.work_order (
     id character varying(255) CONSTRAINT work_order_id_not_null1 NOT NULL,
     product_model_id character varying(255),
     status character varying(255),
-    CONSTRAINT work_order_status_check1 CHECK (((status)::text = ANY (ARRAY[('PENDING'::character varying)::text, ('PROCESSING'::character varying)::text, ('COMPLETED'::character varying)::text, ('CANCELLED'::character varying)::text])))
+    CONSTRAINT work_order_status_check1 CHECK (((status)::text = ANY ((ARRAY['PENDING'::character varying, 'PROCESSING'::character varying, 'COMPLETED'::character varying, 'CANCELLED'::character varying])::text[])))
 );
 
 
@@ -976,7 +996,3 @@ ALTER TABLE ONLY public.item
 
 
 --
--- PostgreSQL database dump complete
---
-
-
