@@ -14,6 +14,12 @@ BYTESIZES = [5, 6, 7, 8]
 PARITIES = ['NONE', 'EVEN', 'ODD', 'MARK', 'SPACE']
 STOPBITS = [1, 1.5, 2]
 
+# The stations write local wall-clock timestamps and the columns are timestamptz,
+# so the session has to be told which zone that is. The server itself runs on UTC,
+# which would read '2026-10-07 11:21:23' as 11:21 UTC and put every reading eight
+# hours away from when it was taken.
+STATION_TIMEZONE = 'Asia/Kuala_Lumpur'
+
 # Define constants for measurement intervals and chart duration for data visualization
 MEASURE_INTERVAL = 0.5
 CHART_DURATION = 60
@@ -61,6 +67,7 @@ def load_db_config():
             'database': config.get('database', 'database'),
             'user': config.get('database', 'user'),
             'password': config.get('database', 'password'),
+            'options': f'-c timezone={STATION_TIMEZONE}',
         }
     except (configparser.Error, ValueError):
         return None

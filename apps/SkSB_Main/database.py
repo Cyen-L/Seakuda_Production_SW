@@ -1,6 +1,13 @@
 import psycopg2
 from config import load_config
 
+# The stations write local wall-clock timestamps and the columns are timestamptz,
+# so the session has to be told which zone that is. The server itself runs on UTC,
+# which would read '2026-10-07 11:21:23' as 11:21 UTC and put every reading eight
+# hours away from when it was taken. It also decides how a stored timestamp is
+# shown here.
+STATION_TIMEZONE = 'Asia/Kuala_Lumpur'
+
 def get_connection():
     cfg = load_config()
     return psycopg2.connect(
@@ -8,7 +15,8 @@ def get_connection():
         port=int(cfg['port']),
         dbname=cfg['dbname'],
         user=cfg['user'],
-        password=cfg['password']
+        password=cfg['password'],
+        options=f'-c timezone={STATION_TIMEZONE}'
     )
 
 def get_user_tables():

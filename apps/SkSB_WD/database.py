@@ -8,6 +8,13 @@ from psycopg2.extras import execute_values
 # export file in place for these, so the next start retries it.
 TRANSIENT_DB_ERRORS = (psycopg2.OperationalError, psycopg2.InterfaceError)
 
+# The stations write local wall-clock timestamps and the columns are timestamptz,
+# so the session has to be told which zone that is. The server itself runs on UTC,
+# which would read '2026-10-07 11:21:23' as 11:21 UTC and put every reading eight
+# hours away from when it was taken. This matters most here: the welding times
+# come out of an export that carries no offset at all.
+STATION_TIMEZONE = 'Asia/Kuala_Lumpur'
+
 WD_DETAIL_COLUMNS = (
     'wd_result_id, wd_num, welding_location, x_coordinate, y_coordinate, z_coordinate,'
     ' r_coordinate, welding_time, data_type, standard_number, power_code,'
@@ -25,6 +32,7 @@ def build_pg_dsn(cfg):
         password=cfg.get('PostgreSQL', 'password', fallback=''),
         dbname=cfg.get('PostgreSQL', 'database', fallback='production_db'),
         connect_timeout=5,
+        options=f'-c timezone={STATION_TIMEZONE}',
     )
 
 

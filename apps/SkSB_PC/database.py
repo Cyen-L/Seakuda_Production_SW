@@ -5,8 +5,14 @@ from config import load_config
 # Bound how long an unreachable database can block the application.
 CONNECT_TIMEOUT = 5
 
+# The stations write local wall-clock timestamps and the columns are timestamptz,
+# so the session has to be told which zone that is. The server itself runs on UTC,
+# which would read '2026-10-07 11:21:23' as 11:21 UTC and put every reading eight
+# hours away from when it was taken.
+STATION_TIMEZONE = 'Asia/Kuala_Lumpur'
+
 def get_connection(timeout=CONNECT_TIMEOUT):
-    """创建并返回数据库连接"""
+    """Open a database connection."""
     cfg = load_config()
     return psycopg2.connect(
         host=cfg['host'],
@@ -14,11 +20,12 @@ def get_connection(timeout=CONNECT_TIMEOUT):
         dbname=cfg['dbname'],
         user=cfg['user'],
         password=cfg['password'],
-        connect_timeout=timeout
+        connect_timeout=timeout,
+        options=f'-c timezone={STATION_TIMEZONE}'
     )
 
 def ping(timeout=3):
-    """尝试连接数据库，能连上返回 True。"""
+    """True when the database answers."""
     try:
         conn = get_connection(timeout)
         conn.close()
@@ -27,13 +34,13 @@ def ping(timeout=3):
         return False
 
 def is_connection_error(exc):
-    """判断异常是否代表数据库连不上（而非 SQL/逻辑错误）。"""
+    """True for trouble with the link itself, not SQL or logic."""
     return isinstance(exc, (psycopg2.OperationalError, psycopg2.InterfaceError))
 
 def fetch_all_employees():
     """
-    查询全部员工，返回 (id, name, bs_access, pc_access, wd_access, active) 列表。
-    按姓名排序。
+    Every employee as (id, name, bs_access, pc_access, wd_access, active), ordered
+    by name.
     """
     conn = get_connection()
     cur = conn.cursor()

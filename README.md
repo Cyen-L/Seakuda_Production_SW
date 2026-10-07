@@ -46,7 +46,12 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   SkSB_BS/      电池分选：连 AT526B，逐电芯测电压/电阻；离线队列 offline_store.py
   SkSB_PC/      极性检查：YOLO 视觉判极性；离线队列 offline.py；图像存 pc_image
   SkSB_WD/      焊接：扫焊机 Excel，按 products/*.json 布局匹配焊点后上传
-  SkSB_BC/      BC 装配：扫成品序列 + 逐件扫零部件，按 BOM 校验、一条事务落库
+  SkSB_BC/      BC 装配：扫成品序列 + 电池 + 逐件扫零部件，按 BOM 校验、一条事务落库
+                序列号规则在 config.ini 的 [serial] 段：零件/电池实例 16 位、
+                成品实例 23 位，前 6 位须是库中已有 part / battery_model / product
+                带电池的成品（product.battery_model_id 非空）必须扫电池：该行由 BS
+                登记在 product_unit.battery_id，BC 只把印刷序列号挂上去（bc_assembly）；
+                无电池的成品由 BC 新建 product_unit 行
 
 【db/docs/】
   PROJECT_NOTES.txt        项目交接笔记：背景、决策、变更史、踩过的坑、命令速查
@@ -67,6 +72,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   battery_model_migration.sql  拆出 battery_model（型号/阈值）                  ✅
   create_fc_tables.sql     建 fc_result / fc_detail                             ✅
   grant_app_privileges.sql 给应用角色 seakuda 授权                              ✅
+  comment_key_columns.sql  关键列的库内注释（product_unit 两种身份等）           ✅
+  timestamp_timezone_fix.sql   修正存量时间戳（差一个工站时区，见 §6）           ✅
   dashboard_readonly_role.sql  建看板只读角色 dash_ro                            ⬜
   preflight_checks.sql     迁移前数据预检（只读）                                ✅
   ops_metrics.sql          趋势指标表（供 Grafana 画曲线）                        ⬜
@@ -184,6 +191,11 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 (12) product_subassembly_migration.sql  新增 product_subassembly(BOM 含子产品) 与
                                         unit_subassembly(装配含子 unit)，支持多级装配
 (13) part_unit_product_unit_migration.sql  part_unit 改锚 product_unit.id（不再锚 bc_assembly.product_serial）
+(14) comment_key_columns.sql     给 product_unit.id / battery_id、bc_assembly.*、
+                                 bs/pc/wd_result.battery_id 加库内注释（只加注释，不改数据）
+    ※ 同日应用侧：五个应用连接时显式设 `timezone=Asia/Kuala_Lumpur`（修时间戳整体偏 8 小时）
+(15) timestamp_timezone_fix.sql  按上面的规则修正**存量**时间戳（1200 行：bs 53、
+                                 pc 17、wd_result 10、wd_detail 1120）              ✅
 
 ================================================================================
 6. 关键设计决策
@@ -198,6 +210,13 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   - battery_model（170000=BUB40-30、170004=BAT360-8）只作**型号/规格**，**不再作 product**；成品是装配出来的东西（905051 BUB、905021 48V Battery、901050 UPS…）
   - FC 挂 bc_assembly（按 product_serial）；FC 总在 BC 之后
   - part = 零件型号目录(id+name)；product_part = BOM(成品↔型号,含 qty)；part_unit = 零件实例(条码)，锚 product_unit.id
+  - 一个 unit 两种身份：`product_unit.id`（零件/子装配/bc_assembly 用）与
+    `product_unit.battery_id`（结果表用；电池由 BS 建行登记，BC 只挂印刷序列号）。
+    这两列的语义已用 `COMMENT ON COLUMN` 写进库里（db/sql/comment_key_columns.sql），
+    不再只靠记忆
+  - 时间戳：列一律 timestamptz；**服务器保持 Etc/UTC**，五个应用都在连接时显式
+    `-c timezone=Asia/Kuala_Lumpur`（应用写的是本地墙钟时间，不设就会整体偏 8 小时；
+    cron/看板用服务器 now() 时尤其要对齐）
   - 不做的：审计列、employee 停用标记之外的可选项、阈值版本化
 
 ================================================================================
@@ -220,11 +239,14 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 ================================================================================
 [已解决] 应用代码改造：PC 已读写 pc_image、BS/PC/WD 均已使用 produced_time
          （2026-10-05 三个 app 仓库的 "DB schema update" 提交完成；2026-10-06 合并入 monorepo）
+[已解决] 时间戳时区：五个应用连接时显式设 Asia/Kuala_Lumpur；存量 1200 行已按同一
+         规则修正（2026-10-07，改动前备份 backups/backup_pre_timezone_fix.dump）
 
 [高] 🔐 轮换 postgres 口令（迁移时临时设过，且与 seakuda 相同）
      —— 明文口令仍留在 git 历史与旧的四个 GitHub 仓库中，唯一真解是轮换
 [中] 运维：补跑首次备份；配 NTP；确认归档计数增长
 [中] 看板：跑 dashboard_readonly_role.sql + ops_metrics.sql；装 Grafana/Metabase
+[中] 时间戳偏移对齐后，再核对一次看板/运维指标的取值窗口
 [低] fc_detail 补测量字段；约束/序列名 "1" 后缀清理；FC 工站尚无对应应用
 
 ================================================================================
