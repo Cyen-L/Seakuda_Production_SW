@@ -12,7 +12,7 @@
 BEGIN;
 
 -- serial_rule: 3 row(s) - how a serial is shaped, per kind of model
-INSERT INTO "serial_rule" (kind, prefix_length, length) VALUES ('battery', 6, 16);
+INSERT INTO "serial_rule" (kind, prefix_length, length) VALUES ('battery', 6, 14);
 INSERT INTO "serial_rule" (kind, prefix_length, length) VALUES ('part', 6, 16);
 INSERT INTO "serial_rule" (kind, prefix_length, length) VALUES ('product', 6, 20);
 

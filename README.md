@@ -135,8 +135,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 目录（型号）—— 一个表装下零件 / 电池 / 成品
   serial_rule  kind(part|battery|product), prefix_length, length
                —— **序列号规则**：前 prefix_length 位是型号 id，整体 length 位。
-                  现 part 6/16、battery 6/16、product 6/20；**length = 0 表示"用默认"**
-                  （默认值写在 shared/serials.py：16 / 16 / 20），非 0 就用写的那个数。
+                  现 part 6/16、battery 6/14、product 6/20；**length = 0 表示"用默认"**
+                  （默认值写在 shared/serials.py：16 / 14 / 20），非 0 就用写的那个数。
                   放库里而不是各应用 config，规则不会在六个应用之间漂移；某工站若确有
                   本地差异，可在它自己的 config.ini [serial] 里覆盖（同样的 0 规则）
   model        id, name, kind∈(part,battery,product)
@@ -284,6 +284,14 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
      ※ 应用侧：BC 的 config.ini **[serial] 从"死设置"变回**可用的**覆盖**（非 0 才生效，
        0 或不写就用库里的规则）—— 合并逻辑同样在 shared/serials.py 的 from_settings()，
        所以 BC / BS / HP 六站对"0"的回答完全一致。                          ✅
+(24) battery_serial_14_migration.sql  **电池序列号是 14 位**（`<型号><9999><4 位序号>`），
+     原本写着 16 是错的 —— 库里 10-01 及以前的电池本来就是 14 位那个形状。同时把 10 行
+     多打了字符的记录改回来（id 55~64，`1700000026100008` → `17000099990008`，正好 14 位）。
+     ※ 改 `item.serial` 会撞上 5 个 NO ACTION 外键（父子谁先改都不行），迁移里把它们
+       临时设为 DEFERRABLE、改完恢复原样，schema 不变。
+     ※ id 54（`1700040026100000`）是同一批的第 11 行，未在要求范围内，**仍是唯一的 16 位行**。
+     ※ 应用侧：默认值 shared/serials.py 的 battery 同步改成 14；BS / HP 的 serial_rule.csv
+       缓存已刷新。                                                                  ✅
 
 ================================================================================
 6. 关键设计决策
@@ -312,14 +320,15 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
     `-c timezone=Asia/Kuala_Lumpur`（应用写的是本地墙钟时间，不设就会整体偏 8 小时；
     cron/看板用服务器 now() 时尤其要对齐）
   - 规则与"哪一天"都放库里，不放各应用的 config 或查询者脑子里：序列号形状在
-    `serial_rule`（part 6/16、battery 6/16、product 6/20；**length = 0 表示"用默认"**，
-    默认值写在 shared/serials.py），六个工站跑同一段校验代码，BS / HP 还把规则随缓存
-    同步下来、断网照验。**只有某工站确实需要不同长度时**才在它自己的 config.ini
-    `[serial]` 里覆盖（非 0 生效、0 或不写表示不覆盖）。「电池会不会装进这个成品」在视图
-    `model_battery`（顺着子成品递归 —— 单层 join 看不见 UPS 的电池，它藏在 BUB 里）；
-    按日统计用生成列 `produced_on` / `welding_on` / `registered_on`，**不要用
-    `produced_time::date`** —— 后者会随查询者的会话时区给出不同的"天"（应用连的是
-    本地时区，看板/psql 连的是 UTC）
+    `serial_rule`（part 6/16、battery 6/14、product 6/20；**length = 0 表示"用默认"**，
+    默认值写在 shared/serials.py：16 / 14 / 20），六个工站跑同一段校验代码，BS / HP 还把
+    规则随缓存同步下来、断网照验；**只有某工站确实需要不同长度时**才在它自己的
+    config.ini `[serial]` 里覆盖（非 0 生效，0 或不写 = 不覆盖）。
+    「电池会不会装进这个成品」在视图 `model_battery`（顺着子成品递归 —— 单层 join 看不见
+    UPS 的电池，它藏在 BUB 里）。
+    「哪一天」用生成列 `produced_on` / `welding_on` / `registered_on`，**不要用
+    `produced_time::date`** —— 后者会随查询者的会话时区给出不同的"天"（应用连的是本地
+    时区，看板/psql 连的是 UTC）
   - 不做的：审计列、employee 停用标记之外的可选项、阈值版本化
   - 图片**留在库里**（`pc_image.image_bytes`，2026-10-07 决定）：省掉文件系统与库两份
     存储的同步成本。代价是备份/恢复体积随图片长（约 49 kB/张），到量了再谈出库或归档

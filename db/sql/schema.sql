@@ -576,7 +576,7 @@ COMMENT ON COLUMN public.serial_rule.prefix_length IS 'Leading digits that name 
 -- Name: COLUMN serial_rule.length; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.serial_rule.length IS 'How many digits a serial of this kind has. 0 means "use the default" - part 16, battery 16, product 20, as shared/serials.py resolves it; any other value is used as it stands.';
+COMMENT ON COLUMN public.serial_rule.length IS 'How many digits a serial of this kind has. 0 means "use the default" - part 16, battery 14, product 20, as shared/serials.py resolves it; any other value is used as it stands.';
 
 
 --

@@ -6,14 +6,13 @@ Pure logic - the rules take their lengths as arguments - so they run with a bare
 from serials import (SerialRules, SerialProblem, from_settings,
                      KIND_PART, KIND_BATTERY, KIND_PRODUCT)
 
-# The lengths the line uses: a component (part or battery) is shorter than an
-# assembled product.
-RULES = SerialRules(6, {KIND_PART: 16, KIND_BATTERY: 16, KIND_PRODUCT: 20})
+# The lengths the line uses: a part, a battery and an assembled product all read differently.
+RULES = SerialRules(6, {KIND_PART: 16, KIND_BATTERY: 14, KIND_PRODUCT: 20})
 
 KNOWN = {KIND_PART: {'410025'}, KIND_BATTERY: {'170000'}, KIND_PRODUCT: {'905051'}}
 
 PART = '410025' + '1' * 10          # 16 digits, model 410025
-BATTERY = '170000' + '2' * 10       # 16 digits, model 170000
+BATTERY = '170000' + '2' * 8        # 14 digits, model 170000
 PRODUCT = '905051' + '3' * 14       # 20 digits, model 905051
 
 
@@ -30,7 +29,7 @@ def test_a_16_digit_part_serial_is_a_part():
     assert RULES.classify(PART, KNOWN) == (KIND_PART, '410025')
 
 
-def test_a_16_digit_battery_serial_is_a_battery():
+def test_a_14_digit_battery_serial_is_a_battery():
     assert RULES.classify(BATTERY, KNOWN) == (KIND_BATTERY, '170000')
 
 
@@ -54,8 +53,8 @@ def test_a_part_serial_of_the_wrong_length_is_refused():
 
 
 def test_a_model_in_no_catalogue_is_refused():
-    reason = _refused('999999' + '1' * 10)
-    assert '999999' in reason and 'part or battery' in reason
+    reason = _refused('999999' + '1' * 8)           # 14 digits: a battery, but not a known one
+    assert '999999' in reason and 'not a known battery' in reason
 
 
 def test_a_code_that_is_not_digits_is_refused():
@@ -71,7 +70,7 @@ def test_a_part_is_refused_where_a_product_is_expected():
 def test_a_length_of_zero_uses_the_default():
     """0 means "do not pin this kind" - the line's own shape stands in for it."""
     unset = SerialRules(0, {KIND_PART: 0, KIND_BATTERY: 0, KIND_PRODUCT: 0})
-    assert unset.lengths == {KIND_PART: 16, KIND_BATTERY: 16, KIND_PRODUCT: 20}
+    assert unset.lengths == {KIND_PART: 16, KIND_BATTERY: 14, KIND_PRODUCT: 20}
     assert unset.prefix_length == 6
     assert unset.classify(PRODUCT, KNOWN) == (KIND_PRODUCT, '905051')
     assert unset.model_of(PRODUCT) == '905051'
@@ -81,9 +80,9 @@ def test_a_station_pins_only_the_lengths_it_sets():
     """Anything the station leaves at 0 - or leaves out - comes from the shared rule."""
     prefix, lengths = from_settings(
         {'part_length': '18', 'battery_length': '0', 'product_length': ''},
-        6, {KIND_PART: 16, KIND_BATTERY: 16, KIND_PRODUCT: 20})
+        6, {KIND_PART: 16, KIND_BATTERY: 14, KIND_PRODUCT: 20})
     assert prefix == 6
-    assert lengths == {KIND_PART: 18, KIND_BATTERY: 16, KIND_PRODUCT: 20}
+    assert lengths == {KIND_PART: 18, KIND_BATTERY: 14, KIND_PRODUCT: 20}
 
     prefix, lengths = from_settings({'model_prefix_length': '4'}, 6, {KIND_PART: 16})
     assert prefix == 4 and lengths == {KIND_PART: 16}
@@ -94,7 +93,7 @@ def test_a_station_pins_only_the_lengths_it_sets():
 
 if __name__ == '__main__':
     test_a_16_digit_part_serial_is_a_part()
-    test_a_16_digit_battery_serial_is_a_battery()
+    test_a_14_digit_battery_serial_is_a_battery()
     test_a_20_digit_product_serial_is_a_product()
     test_the_model_is_the_first_configured_digits()
     test_a_product_serial_of_the_wrong_length_is_refused()

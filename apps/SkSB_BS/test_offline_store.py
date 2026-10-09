@@ -135,7 +135,7 @@ def test_a_scan_that_is_not_this_work_orders_battery_is_refused():
         store = store_mod.OfflineStore(None)
         store_mod._write_csv_atomic(store_mod.SERIAL_RULE_CSV, store_mod.SERIAL_RULE_HEADER, [
             {'kind': 'part', 'prefix_length': 6, 'length': 16},
-            {'kind': 'battery', 'prefix_length': 6, 'length': 16},
+            {'kind': 'battery', 'prefix_length': 6, 'length': 14},
             {'kind': 'product', 'prefix_length': 6, 'length': 20},
         ])
         store_mod._write_csv_atomic(store_mod.MODEL_CSV, store_mod.MODEL_HEADER, [
@@ -145,27 +145,28 @@ def test_a_scan_that_is_not_this_work_orders_battery_is_refused():
             {'id': '901050', 'name': 'UPS', 'kind': 'product'},
         ])
 
-        assert store.serial_problem('1700000000000001', '170000') is None
+        assert store.serial_problem('17000099990001', '170000') is None
 
         # The hand-typed codes the production database still holds.
         assert 'digits only' in store.serial_problem('Testing1001', '170000')
-        assert '16 digits' in store.serial_problem('1700040001', '170000')
-        # 16 digits, but the leading digits name a part, and then nothing at all.
-        assert 'not a known battery' in store.serial_problem('4100670000000001', '170000')
-        assert 'not a known battery' in store.serial_problem('9999990000000001', '170000')
+        assert '14 digits' in store.serial_problem('1700040001', '170000')        # 10 digits
+        assert '14 digits' in store.serial_problem('4100670000000001', '170000')  # a 16-digit part
+        # 14 digits, but the leading digits name a part, and then nothing at all.
+        assert 'not a known battery' in store.serial_problem('41006700000000', '170000')
+        assert 'not a known battery' in store.serial_problem('99999900000000', '170000')
         # A product serial is the right shape for the wrong station.
-        assert '16 digits' in store.serial_problem('9010500000000000001', '170000')
+        assert '14 digits' in store.serial_problem('90105000000000000001', '170000')
         # A real battery - just not the one this work order is built from.
-        problem = store.serial_problem('1700040000000002', '170000')
+        problem = store.serial_problem('17000499990001', '170000')
         assert 'BUB40-30' in problem and 'BAT360-8' in problem, problem
 
         # A station that cannot say which battery the work order uses refuses rather than
         # accepting any of them.
-        assert 'cannot tell which battery' in store.serial_problem('1700000000000001', '')
+        assert 'cannot tell which battery' in store.serial_problem('17000099990001', '')
 
         # With no rules cached the station cannot judge the code either, and says so.
         store_mod._write_csv_atomic(store_mod.SERIAL_RULE_CSV, store_mod.SERIAL_RULE_HEADER, [])
-        assert 'not loaded yet' in store.serial_problem('1700000000000001', '170000')
+        assert 'not loaded yet' in store.serial_problem('17000099990001', '170000')
 
 
 def test_offline_cache_and_queue():

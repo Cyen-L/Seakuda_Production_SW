@@ -9,7 +9,7 @@ password = <seakuda-password>
 ; serial_rule) and every station reads the same row. This section only overrides what
 ; THIS station needs, and a value of 0 - or a key left out - means "use the shared rule".
 ; So a station pins what it must and inherits the rest. The defaults, for a value of 0,
-; are 6 / 16 / 16 / 20.
+; are 6 / 16 / 14 / 20 (prefix / part / battery / product).
 [serial]
 model_prefix_length = 0
 part_length = 0

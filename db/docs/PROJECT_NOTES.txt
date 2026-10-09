@@ -117,9 +117,9 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
                     （不再挂在 product 的特例列上）
   serial_rule    kind(PK, CHECK∈part/battery/product), prefix_length(CHECK 1..16),
                  length(CHECK length = 0 OR prefix_length..64)
-                 —— **序列号规则**：每类 kind 一行（现 part 6/16、battery 6/16、
+                 —— **序列号规则**：每类 kind 一行（现 part 6/16、battery 6/14、
                     product 6/20）——前 prefix_length 位是型号 id，整串 length 位。
-                    **length = 0 表示"用默认"**（part 16 / battery 16 / product 20，
+                    **length = 0 表示"用默认"**（part 16 / battery 14 / product 20，
                     值在 shared/serials.py），非 0 就用写的那个数。
                     BC 站原先把它写在自己的 config.ini，现改从本表读（随型号目录一起），
                     多站共用同一条规则、不会各存一份而漂移。
@@ -337,6 +337,19 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
     所以 BC / BS / HP 对"0"的回答完全一致）。
     迁移前备份 backups/backup_pre_serial_length_default.dump。
     详见 db/sql/migrations/serial_length_default_migration.sql、README.md §5(23)。
+(20) battery_serial_14_migration.sql（以 postgres 执行，已生效，2026-10-09）：
+    **电池序列号是 14 位**，不是 16 位；形状 `<6 位型号><9999><4 位序号>`（例
+    17000099990008）。原来写 16 是错的 —— 库里 2026-10-01 及以前登记的电池
+    （17000426100001…、17000026090001…）本来就是 14 位那个形状。
+    - 公式改了 serial_rule：battery 16 → 14。
+    - 同时改了 10 行多打字符的记录：item.id 55~64，
+      `1700000026100008` → `17000099990008`（正好 14 位），连带它们的 bs_result /
+      wd_result 一起改。**id 54（1700040026100000）是同一批的第 11 行、不在要求范围内，
+      改完后是全库唯一的 16 位行**，要改随时可改（新值 17000499990000 无冲突）。
+    - 坑：`item.serial` 上 5 个外键都是 NO ACTION（即时按行检查），父子谁先改都不行 ——
+      迁移里把它们临时设成 DEFERRABLE，在 COMMIT 时统一校验，改完恢复原样（schema 不变）。
+    迁移前备份 backups/backup_pre_battery_14.dump。
+    详见 db/sql/migrations/battery_serial_14_migration.sql、README.md §5(24)。
 
 --------------------------------------------------------------------------------
 6. 关键设计决策与理由
