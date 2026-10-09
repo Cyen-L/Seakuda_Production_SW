@@ -10,8 +10,13 @@ The lengths come from the serial_rule table, which the station loads with the
 catalogue - not from a per-application config, so the rule cannot drift between
 stations. Pure logic, so it can be tested on its own.
 
-Shared by BC (every scan) and BS (a scanned battery): both are asking the same
-question of the same table, so they ask it with the same code.
+A length of 0 means "do not pin this kind" and resolves to the default below. Both
+serial_rule and a station's own config.ini may say it, and resolving it here is why
+every station answers the same way: they all build their rules through this class.
+
+Shared by BC (every scan), BS (a scanned battery) and HP (a scanned product): all
+three are asking the same question of the same table, so they ask it with the same
+code.
 """
 
 KIND_PART = 'part'          # a raw component; its item is made when a unit is saved
@@ -20,6 +25,56 @@ KIND_PRODUCT = 'product'    # an assembled unit, registered by an earlier step t
 
 # Every kind the station can scan, in the order a code is offered to them.
 KINDS = (KIND_PART, KIND_BATTERY, KIND_PRODUCT)
+
+# What a length of 0 resolves to: the line's own shape. Here rather than in each reader,
+# so a station that says 0 and a station that copies the number cannot disagree.
+DEFAULT_PREFIX_LENGTH = 6
+DEFAULT_LENGTHS = {
+    KIND_PART: 16,
+    KIND_BATTERY: 16,
+    KIND_PRODUCT: 20,
+}
+
+
+def _digits(value):
+    """The number a settings field holds; 0 when it is blank or not a number at all."""
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return 0
+
+
+def _resolve_length(kind, configured):
+    """A configured serial length, or the kind's default when it is unset."""
+    return _digits(configured) or DEFAULT_LENGTHS.get(kind, 0)
+
+
+# The name each setting goes by in a station's config.ini, under [serial].
+CONFIG_KEYS = {
+    'prefix_length': 'model_prefix_length',
+    KIND_PART: 'part_length',
+    KIND_BATTERY: 'battery_length',
+    KIND_PRODUCT: 'product_length',
+}
+
+
+def from_settings(settings, prefix_length, lengths):
+    """(prefix_length, lengths) with a station's own settings laid over the shared rule.
+
+    settings is a station's config.ini [serial] section. A key it does not carry - or a
+    value of 0 - leaves the shared rule alone; that is the whole point of the 0: a station
+    pins the lengths it must and inherits the rest, and pinning one to the number it
+    already had changes nothing.
+    """
+    def pinned(name):
+        return _digits(settings.get(name, 0)) if settings else 0
+
+    merged = dict(lengths)
+    for kind in KINDS:
+        value = pinned(CONFIG_KEYS[kind])
+        if value:
+            merged[kind] = value
+    return pinned(CONFIG_KEYS['prefix_length']) or prefix_length, merged
 
 
 class SerialProblem(Exception):
@@ -30,9 +85,10 @@ class SerialRules:
     """The configured serial lengths, and the checks that follow from them."""
 
     def __init__(self, prefix_length, lengths):
-        """lengths: {kind: digits} for each kind in KINDS."""
-        self.prefix_length = int(prefix_length)
-        self.lengths = {kind: int(value) for kind, value in lengths.items()}
+        """lengths: {kind: digits} for each kind in KINDS; 0 means "use the default"."""
+        self.prefix_length = _digits(prefix_length) or DEFAULT_PREFIX_LENGTH
+        self.lengths = {kind: _resolve_length(kind, value)
+                        for kind, value in lengths.items()}
 
     def model_of(self, code):
         """The model id a serial starts with."""

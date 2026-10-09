@@ -72,8 +72,10 @@
   2026-10-05 已 GRANT：SELECT/INSERT/UPDATE/DELETE + 序列 USAGE/SELECT。
 - postgres 口令：**可以从本机直连**（2026-10-07 实测 `psql -h 192.168.100.2 -U postgres`
   能登录并执行 DDL）—— 本节早先"口令未知、只能服务器本机 peer 登录"的记录已作废。
-  postgres 与 seakuda 是**两套不同的口令**；仓库里两个都只是占位符
-  （PostgreSQL.txt 第 330 / 508 行），需要时向负责人索取。
+  它与 seakuda 用的是**同一个口令**（同一个字符串两边都能登录；README §9 那条轮换提醒
+  也是这么写的）。仓库里两处都只是占位符（PostgreSQL.txt 第 330 / 508 行）。
+  ⚠️ 别拿 `pg_authid.rolpassword` 去比"是否同一个口令"：哈希是加盐的，同一个口令也会
+  得出不同的值（这里差点据此写错）。
 - 结论：
     * DDL / 建表 / ALTER / GRANT → 要用 postgres：**本机直连**，或服务器本机
       `sudo -u postgres psql`（peer 认证，免密）。本仓库迁移脚本头里写的是本机直连的写法。
@@ -114,9 +116,11 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
                  —— **规格 BOM**：某型号由哪些型号、各几个组成。**电池也是一行**
                     （不再挂在 product 的特例列上）
   serial_rule    kind(PK, CHECK∈part/battery/product), prefix_length(CHECK 1..16),
-                 length(CHECK prefix_length..64)
+                 length(CHECK length = 0 OR prefix_length..64)
                  —— **序列号规则**：每类 kind 一行（现 part 6/16、battery 6/16、
-                    product 6/23）——前 prefix_length 位是型号 id，整串 length 位。
+                    product 6/20）——前 prefix_length 位是型号 id，整串 length 位。
+                    **length = 0 表示"用默认"**（part 16 / battery 16 / product 20，
+                    值在 shared/serials.py），非 0 就用写的那个数。
                     BC 站原先把它写在自己的 config.ini，现改从本表读（随型号目录一起），
                     多站共用同一条规则、不会各存一份而漂移。
 
@@ -316,6 +320,23 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
     "直接有电池"放宽成"有电池（含子成品）"。一个成品只装一颗电池，所以每个型号
     最多一行；迁移脚本里有 RAISE EXCEPTION 守这条。
     详见 db/sql/migrations/model_battery_view_migration.sql、production_flow.md §4。
+(18) hipot_tables_migration.sql（以 postgres 执行，已生效，2026-10-09）：
+    新增 HiPot 站（apps/SkSB_HP）的两张结果表 hp_result / hp_detail，employee 加
+    hp_access 列。成品电气安全测试按成品序列号挂 item.serial；**允许复测**
+    （UNIQUE(product_serial, produced_time)），与 BS/PC/WD 的"一测定终身"相反。
+    详见 db/sql/migrations/hipot_tables_migration.sql、README.md §5(22)。
+(19) serial_length_default_migration.sql（以 postgres 执行，已生效，2026-10-09）：
+    serial_rule.length 的语义两处改动：
+    - **product 由 23 位改成 20 位** —— 印刷的成品条码是 20 位。改时库里一条成品 item
+      都没有（64 条全是电池），所以没有存量要对齐。
+    - **length = 0 表示"用默认"** —— part 16 / battery 16 / product 20，默认值写在
+      shared/serials.py（DEFAULT_LENGTHS），CHECK 相应放行 0（serial_rule_length_check）。
+    背景：BC 的 config.ini 里 [serial] 段是 2026-10-07 规则入库时留下的死设置，改它一直
+    没作用（当时的注释也写着"不在这里配"），实测才发现。现在它是**活的覆盖**：非 0 才
+    生效、0 或不写就用库里的规则（合并逻辑 = shared/serials.py 的 from_settings()，
+    所以 BC / BS / HP 对"0"的回答完全一致）。
+    迁移前备份 backups/backup_pre_serial_length_default.dump。
+    详见 db/sql/migrations/serial_length_default_migration.sql、README.md §5(23)。
 
 --------------------------------------------------------------------------------
 6. 关键设计决策与理由

@@ -14,7 +14,7 @@ BEGIN;
 -- serial_rule: 3 row(s) - how a serial is shaped, per kind of model
 INSERT INTO "serial_rule" (kind, prefix_length, length) VALUES ('battery', 6, 16);
 INSERT INTO "serial_rule" (kind, prefix_length, length) VALUES ('part', 6, 16);
-INSERT INTO "serial_rule" (kind, prefix_length, length) VALUES ('product', 6, 23);
+INSERT INTO "serial_rule" (kind, prefix_length, length) VALUES ('product', 6, 20);
 
 -- employee: 1 row(s)
 INSERT INTO "employee" (id, name, bs_access, pc_access, wd_access, bc_access, fc_access, hp_access, active) VALUES ('LOCAL', 'Local', true, true, true, true, true, true, true);

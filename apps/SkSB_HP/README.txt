@@ -3,7 +3,7 @@ Seakuda HiPot Station V1.0 - README
 
 WHAT THIS STATION DOES
 ----------------------
-Electrically safety-tests a **finished product** (the 23-digit serial BC assigns).
+Electrically safety-tests a **finished product** (the 20-digit serial BC assigns).
 
 The test programs live ON THE TESTER, in its MANU memory: the voltage, the
 current limit and the duration are set up on the instrument. This station does
@@ -110,7 +110,7 @@ OPERATION
    whose reply names a GPT-9804. The port is never chosen by hand; Start needs
    that search to have succeeded.
 4. Scan the finished-product serial and press Start (or Enter). The station
-   checks the serial's shape (23 digits, product prefix) and that the product is
+   checks the serial's shape (20 digits, product prefix) and that the product is
    already registered, then runs the station program from config.ini. The ground
    station pauses once, for the setup change.
 5. Each step's measured value and verdict appear as it finishes; the overall

@@ -136,7 +136,7 @@ def test_a_scan_that_is_not_this_work_orders_battery_is_refused():
         store_mod._write_csv_atomic(store_mod.SERIAL_RULE_CSV, store_mod.SERIAL_RULE_HEADER, [
             {'kind': 'part', 'prefix_length': 6, 'length': 16},
             {'kind': 'battery', 'prefix_length': 6, 'length': 16},
-            {'kind': 'product', 'prefix_length': 6, 'length': 23},
+            {'kind': 'product', 'prefix_length': 6, 'length': 20},
         ])
         store_mod._write_csv_atomic(store_mod.MODEL_CSV, store_mod.MODEL_HEADER, [
             {'id': '170000', 'name': 'BUB40-30', 'kind': 'battery'},

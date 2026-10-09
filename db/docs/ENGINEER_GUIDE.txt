@@ -71,7 +71,7 @@
   并跳过第 4 步授权。
 
 1.4 从零部署四步（2026-10-07 实测通过）
-  db/sql/schema.sql 是唯一权威的建表 DDL（15 张表 + 1 个视图）。在服务器上以 postgres 身份，
+  db/sql/schema.sql 是唯一权威的建表 DDL（17 张表 + 1 个视图）。在服务器上以 postgres 身份，
   按这个顺序跑：
 
     sudo -u postgres createdb production_db
@@ -84,7 +84,7 @@
   工单的库。生产数据（item / composition / 各结果表）故意不在 seed 里；要保留老数据
   请从备份（backups/*.dump）恢复，而不是"重建"。短版说明见 db/sql/README.md。
 
-  schema.sql 由迁移后的库 `pg_dump --schema-only` 导出（15 张表 + 视图 model_battery，
+  schema.sql 由迁移后的库 `pg_dump --schema-only` 导出（17 张表 + 视图 model_battery，
   已去掉 psql 专用的 \restrict / \unrestrict 元命令，pgAdmin / DBeaver 也能导入）；
   改了结构就重新导出，不要手改。db/docs/PostgreSQL.txt 是迁移前的旧结构，仅作历史，
   不再与库同步。
@@ -121,7 +121,7 @@
     - 应用连接串用 seakuda；连接池建议设上限，别打满 max_connections。
 
 1.9 部署后验证清单
-    sudo -u postgres psql -d production_db -c "\dt"                 # 15 张表
+    sudo -u postgres psql -d production_db -c "\dt"                 # 17 张表
     sudo -u postgres psql -d production_db -c "\dv"                 # 1 个视图 model_battery
     sudo -u postgres psql -d production_db -c "SELECT version();"   # PostgreSQL 18.x
     psql -h 127.0.0.1 -U seakuda -d production_db -c "SELECT count(*) FROM employee;"
@@ -169,6 +169,13 @@
                                        起因：UPS 的电池在它的 BUB 里，单层 join 看不见，
                                        BS 因此列不出 UPS 的工单 —— 而 UPS 要上 BS。
                                        BS / PC / WD 共六处原本各写一份单层 join，现统一读视图
+  hipot_tables_migration.sql           新增 HiPot 站（SkSB_HP）的 hp_result / hp_detail 两张
+                                       结果表，employee 加 hp_access 列；成品电气安全测试按
+                                       成品序列号挂 item.serial，**允许复测**
+  serial_length_default_migration.sql  serial_rule.length：product 23 → 20 位（印刷条码是 20 位），
+                                       并允许 0 = "用默认"（part 16 / battery 16 / product 20，
+                                       默认值在 shared/serials.py）。BC 的 config.ini [serial]
+                                       随之从死设置变成可用的本工站覆盖（非 0 才生效）
 
   注：`product_unit` / `bc_assembly` / `part_unit` / `unit_subassembly` 已不再是活表 ——
   item_model_migration.sql 把它们并入 `item` / `composition`，旧表改名为 `legacy_*` 保留

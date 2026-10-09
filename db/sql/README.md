@@ -17,7 +17,7 @@ sudo -u postgres psql -d production_db -f db/sql/schema.sql
 # 3) 主数据 —— 序列号规则 / 型号 / 电池规格 / BOM / 员工 / 工单
 sudo -u postgres psql -d production_db -f db/sql/seed_master_data.sql
 
-# 4) 给应用角色授权（五个应用一律用 seakuda）
+# 4) 给应用角色授权（六个应用一律用 seakuda）
 sudo -u postgres psql -d production_db -f db/sql/grant_app_privileges.sql
 ```
 
@@ -74,6 +74,7 @@ serial_rule_and_dates_migration.sql  序列号规则入库（serial_rule）+ 本
 bs_result_missing_cells_note.sql    bs_result 空数组的库内注释（历史遗留，别删那些行）
 model_battery_view_migration.sql  视图 model_battery：某型号（含子成品）最终用哪颗电池
 hipot_tables_migration.sql        HiPot 站（SkSB_HP）：hp_result / hp_detail + employee.hp_access
+serial_length_default_migration.sql  product 23→20 位；length = 0 表示"用默认"（16/16/20）
 ```
 
 **改了结构之后**：跑一遍 `regenerate_schema.py` 把 `schema.sql` 重新导出来，和迁移脚本一起提交 ——

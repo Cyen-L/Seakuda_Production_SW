@@ -35,3 +35,15 @@ def _read_config():
 def load_config():
     """Database connection settings."""
     return _read_config()['database']
+
+
+def serial_settings():
+    """This station's own serial lengths, from config.ini's [serial] section.
+
+    The shape of a serial is a rule of the line and lives in the database (serial_rule);
+    this section only overrides it. A value of 0 - or a key that is not there at all -
+    means "do not override, use the shared rule", so a station pins what it must and
+    inherits the rest. See shared/serials.py for the keys and the merge.
+    """
+    config = _read_config()
+    return dict(config['serial']) if 'serial' in config else {}

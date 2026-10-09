@@ -48,11 +48,12 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   SkSB_BS/      电池分选：连 AT526B，逐电芯测电压/电阻；离线队列 offline_store.py
   SkSB_PC/      极性检查：YOLO 视觉判极性；离线队列 offline.py；图像存 pc_image
   SkSB_WD/      焊接：扫焊机 Excel，按 products/*.json 布局匹配焊点后上传
-  SkSB_BC/      BC 装配：扫**印刷成品序列号**(23 位，前缀是 product 型号且未被用过)
+  SkSB_BC/      BC 装配：扫**印刷成品序列号**(20 位，前缀是 product 型号且未被用过)
                 → 按成品 BOM（bom_line）逐件扫 → **一条事务**建成品 item + 每装一件
                 一行 composition。电池/子产品必须**已是 item**（BS / 更早的 BC 登记）；
                 零件条码首次扫到时顺带建 item。序列号规则在库里（serial_rule），
-                BC 不再读 config.ini；"成品用哪颗电池"由视图 model_battery 递归回答
+                本工站的 config.ini [serial] 只做**覆盖**（非 0 才生效，0 = 用规则）；
+                "成品用哪颗电池"由视图 model_battery 递归回答
   SkSB_HP/      HiPot：扫成品序列，串口把测试仪切 MANU 选存好的 step（同一 app 上两站：
                 hipot 一步 / ground 同一步两次），写 hp_result + hp_detail。**不建 item**：
                 只认同已注册的成品（BC 先跑）。**离线优先**：缓存 + 上传队列，断网照跑并入库
@@ -134,7 +135,10 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 目录（型号）—— 一个表装下零件 / 电池 / 成品
   serial_rule  kind(part|battery|product), prefix_length, length
                —— **序列号规则**：前 prefix_length 位是型号 id，整体 length 位。
-                  放库里而不是各应用 config，规则不会在六个应用之间漂移
+                  现 part 6/16、battery 6/16、product 6/20；**length = 0 表示"用默认"**
+                  （默认值写在 shared/serials.py：16 / 16 / 20），非 0 就用写的那个数。
+                  放库里而不是各应用 config，规则不会在六个应用之间漂移；某工站若确有
+                  本地差异，可在它自己的 config.ini [serial] 里覆盖（同样的 0 规则）
   model        id, name, kind∈(part,battery,product)
                —— **型号目录**。id 就是序列号前 6 位，kind 决定它属于哪一类。
                   零件 410067 PCBA(BUB)…｜电池 170000 BUB40-30、170004 BAT360-8
@@ -273,6 +277,13 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
        `GB,PASS,30.00A,050.2m ohm,T=001.0S`；**测量值在第 4 段**）。**同一份 app 上两站**，
        config.ini `[test] station` 选 `hipot`（一步 ACW）或 `ground`（同一步跑两次，中间
        提示操作员换 Setup）；端口也不配，开机枚举 COM 口发 `*IDN?`，认到 GPT-9804 就连它。 ⬜
+(23) serial_length_default_migration.sql  serial_rule.length 的语义改了两点：
+     ① product 从 **23 位改成 20 位**（印刷条码是 20 位；库里当时一条成品 item 都还没有，
+        所以没有存量要对齐）；② **length = 0 表示"用默认"**（part 16 / battery 16 /
+        product 20，值写在 shared/serials.py），CHECK 相应放行 0。
+     ※ 应用侧：BC 的 config.ini **[serial] 从"死设置"变回**可用的**覆盖**（非 0 才生效，
+       0 或不写就用库里的规则）—— 合并逻辑同样在 shared/serials.py 的 from_settings()，
+       所以 BC / BS / HP 六站对"0"的回答完全一致。                          ✅
 
 ================================================================================
 6. 关键设计决策
@@ -301,8 +312,10 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
     `-c timezone=Asia/Kuala_Lumpur`（应用写的是本地墙钟时间，不设就会整体偏 8 小时；
     cron/看板用服务器 now() 时尤其要对齐）
   - 规则与"哪一天"都放库里，不放各应用的 config 或查询者脑子里：序列号形状在
-    `serial_rule`（BC 不再读 config.ini；BS 与 BC 用同一段校验代码 `shared/serials.py`；
-    BS 把规则随缓存同步下来，断网照验）；「电池会不会装进这个成品」在视图
+    `serial_rule`（part 6/16、battery 6/16、product 6/20；**length = 0 表示"用默认"**，
+    默认值写在 shared/serials.py），六个工站跑同一段校验代码，BS / HP 还把规则随缓存
+    同步下来、断网照验。**只有某工站确实需要不同长度时**才在它自己的 config.ini
+    `[serial]` 里覆盖（非 0 生效、0 或不写表示不覆盖）。「电池会不会装进这个成品」在视图
     `model_battery`（顺着子成品递归 —— 单层 join 看不见 UPS 的电池，它藏在 BUB 里）；
     按日统计用生成列 `produced_on` / `welding_on` / `registered_on`，**不要用
     `produced_time::date`** —— 后者会随查询者的会话时区给出不同的"天"（应用连的是

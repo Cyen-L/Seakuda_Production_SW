@@ -370,7 +370,7 @@ COMMENT ON TABLE public.hp_result IS 'One HiPot test run on a finished product: 
 -- Name: COLUMN hp_result.product_serial; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.hp_result.product_serial IS 'item.serial of the product under test (23 digits, assigned by BC).';
+COMMENT ON COLUMN public.hp_result.product_serial IS 'item.serial of the product under test (20 digits, assigned by BC).';
 
 
 --
@@ -553,7 +553,7 @@ CREATE TABLE public.serial_rule (
     prefix_length integer NOT NULL,
     length integer NOT NULL,
     CONSTRAINT ck_serial_rule_kind CHECK (((kind)::text = ANY ((ARRAY['part'::character varying, 'battery'::character varying, 'product'::character varying])::text[]))),
-    CONSTRAINT serial_rule_check CHECK (((length >= prefix_length) AND (length <= 64))),
+    CONSTRAINT serial_rule_length_check CHECK (((length = 0) OR ((length >= prefix_length) AND (length <= 64)))),
     CONSTRAINT serial_rule_prefix_length_check CHECK (((prefix_length >= 1) AND (prefix_length <= 16)))
 );
 
@@ -570,6 +570,13 @@ COMMENT ON TABLE public.serial_rule IS 'How a serial is shaped: the leading pref
 --
 
 COMMENT ON COLUMN public.serial_rule.prefix_length IS 'Leading digits that name a model - the model id, so all three kinds use 6.';
+
+
+--
+-- Name: COLUMN serial_rule.length; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.serial_rule.length IS 'How many digits a serial of this kind has. 0 means "use the default" - part 16, battery 16, product 20, as shared/serials.py resolves it; any other value is used as it stands.';
 
 
 --
