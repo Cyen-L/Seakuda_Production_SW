@@ -112,18 +112,23 @@ def fetch_open_work_orders():
 
 
 def fetch_product_bom(product_model_id):
-    """{(kind, model_id): quantity} - the product's BOM, battery included.
+    """The product's BOM: ({(kind, model_id): quantity}, {model_id: name}).
 
     What a product uses is a bom_line row, and a battery is a line like any other;
-    there is no separate battery column to read.
+    there is no separate battery column to read. The component names travel with the
+    lines so the operator sees "410025  PCBA (UPS)" rather than a bare id.
     """
     conn = get_connection()
     try:
         cur = conn.cursor()
-        cur.execute('SELECT m.kind, b.component_model_id, b.quantity '
+        cur.execute('SELECT m.kind, b.component_model_id, b.quantity, m.name '
                     'FROM bom_line b JOIN model m ON m.id = b.component_model_id '
                     'WHERE b.parent_model_id = %s', (product_model_id,))
-        return {(kind, model): qty for kind, model, qty in cur.fetchall()}
+        lines, names = {}, {}
+        for kind, model, quantity, name in cur.fetchall():
+            lines[(kind, model)] = quantity
+            names[model] = name or ''
+        return lines, names
     finally:
         conn.close()
 

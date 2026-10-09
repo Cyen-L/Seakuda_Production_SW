@@ -107,10 +107,10 @@ class DataStore(QObject):
                 'serial_rules': self._guarded(database.fetch_serial_rules)}
 
     def load_product_context(self, product_model_id):
-        """The product's BOM lines and its full sub-assembly tree."""
-        lines = self._guarded(database.fetch_product_bom, product_model_id)
+        """The product's BOM lines, the component names, and its sub-assembly tree."""
+        lines, names = self._guarded(database.fetch_product_bom, product_model_id)
         tree = self._guarded(database.fetch_subassembly_products, product_model_id)
-        return {'lines': lines, 'tree': tree}
+        return {'lines': lines, 'names': names, 'tree': tree}
 
     def resolve_items(self, serials):
         """{serial: item id} for the serials already registered as items."""

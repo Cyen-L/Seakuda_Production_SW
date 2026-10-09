@@ -44,6 +44,7 @@ class RunTab(QWidget):
         self.product_id = None     # the product model the work order builds
         self.wo_id = None
         self.bom_lines = {}        # {(kind, model id): quantity}
+        self.model_names = {}      # {model id: catalogue name} for the BOM display
         self.tree = set()          # product models reachable from the product's BOM
         self.serials = None        # built from serial_rule once the rules are loaded
         self.known = {}            # {kind: {model id}} read from the model catalogue
@@ -75,14 +76,14 @@ class RunTab(QWidget):
         self.bom_group = QGroupBox("Bill of materials")
         bom_layout = QVBoxLayout()
         self.bom_table = QTableWidget()
-        self.bom_table.setColumnCount(4)
-        self.bom_table.setHorizontalHeaderLabels(["Kind", "Model", "Scanned", "Needed"])
+        self.bom_table.setColumnCount(5)
+        self.bom_table.setHorizontalHeaderLabels(["Kind", "Model", "Name", "Scanned", "Needed"])
         self.bom_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.bom_table.setSelectionMode(QAbstractItemView.NoSelection)
         self.bom_table.verticalHeader().setVisible(False)
-        for col in range(3):
+        for col in range(4):
             self.bom_table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeToContents)
-        self.bom_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
+        self.bom_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.Stretch)
         bom_layout.addWidget(self.bom_table)
         self.bom_group.setLayout(bom_layout)
         root.addWidget(self.bom_group, 1)
@@ -149,6 +150,7 @@ class RunTab(QWidget):
         if not data:
             self.product_id = None
             self.wo_id = None
+            self.model_names = {}
             self.product_label.setText("No work order selected")
             self.bom_table.setRowCount(0)
             self._set_state(STATE_IDLE)
@@ -162,6 +164,7 @@ class RunTab(QWidget):
     def _context_loaded(self, ctx):
         self.tree = ctx['tree']
         self.bom_lines = ctx['lines']
+        self.model_names = ctx['names']
         self.session = AssemblySession(self.product_id, self.bom_lines)
         self.product_label.setText(
             f"Product: {self.product_id}   -   {len(self.bom_lines)} BOM line(s) to scan")
@@ -309,7 +312,8 @@ class RunTab(QWidget):
         rows = self.session.summary() if self.session else []
         self.bom_table.setRowCount(len(rows))
         for r, (kind, model, scanned, expected) in enumerate(rows):
-            for c, value in enumerate((kind, model, str(scanned), str(expected))):
+            name = self.model_names.get(model, '')
+            for c, value in enumerate((kind, model, name, str(scanned), str(expected))):
                 self.bom_table.setItem(r, c, QTableWidgetItem(value))
 
     def _warn(self, message):
