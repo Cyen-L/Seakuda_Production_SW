@@ -1,16 +1,16 @@
 ================================================================================
  Seakuda 产线数据中台 —— 总纲 / 索引 (README)
 ================================================================================
-最后更新：2026-10-07
+最后更新：2026-10-09
 本仓库是「电池组装产线自动化测试数据中台」的 monorepo：
-  apps/  五个工站桌面应用（各自独立打包发布）
+  apps/  六个工站桌面应用（各自独立打包发布）
   db/    数据库工程资料（文档 / 建表与迁移脚本 / 运维 / 看板）
 本文件是总纲与索引；细节见 db/docs/ 下各文档。
 
 一句话现状：
   生产库 production_db（PostgreSQL 18）结构已完成评审、优化，并于 2026-10-07 统一为
   **item + composition**（一个实物一条 item；"谁在谁里面"带时间、只增不改，返修可追溯）；
-  五个应用已改造以匹配（含 BC 装配站与电池扫码规则）。
+  六个应用已改造以匹配（含 BC 装配站、电池扫码规则与 HiPot 站）。
   剩下的主要是「上线（重新打包部署 + BS 离线队列改名）」与「运维收尾 / 看板落地」。
 
 ================================================================================
@@ -18,16 +18,17 @@
 ================================================================================
 Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 ├─ README.md            本文件（总纲 + 索引 + 关键信息）
-├─ requirements.txt     统一环境依赖（五个应用共用；build.bat 打包与源码运行都用它）
+├─ requirements.txt     统一环境依赖（六个应用共用；build.bat 打包与源码运行都用它）
 ├─ .gitattributes       换行规范（文本 LF / Windows 脚本 CRLF）
-├─ build.bat            一键构建五个工站应用（或单个：build.bat main|bs|pc|wd|bc）
+├─ build.bat            一键构建六个工站应用（或单个：build.bat main|bs|pc|wd|bc|hp）
 ├─ shared/              跨应用共享代码（目前：activity_log CSV 日志写入器）
-├─ apps/                五个工站应用（统一用根目录 env/ 构建，见 build.bat 与 requirements.txt）
+├─ apps/                六个工站应用（统一用根目录 env/ 构建，见 build.bat 与 requirements.txt）
 │   ├─ SkSB_Main/       全库通用 CRUD 管理界面（含 "Create" 向导）
 │   ├─ SkSB_BS/         电池分选（Applent AT526B；旧的远端仓库名为 AT526B）
 │   ├─ SkSB_PC/         极性检查（YOLO 视觉）
 │   ├─ SkSB_WD/         焊接数据（解析焊机 Excel 并上传）
-│   └─ SkSB_BC/         BC 装配（扫条码把零部件映射起来并分配序列号）
+│   ├─ SkSB_BC/         BC 装配（扫条码把零部件映射起来并分配序列号）
+│   └─ SkSB_HP/         HiPot 电气安全测试（两站 hipot/ground；程序在测试仪上；离线可跑）
 ├─ release/             打包产物（由根 build.bat 生成；已 gitignore）
 ├─ db/                  数据库工程资料
 │   ├─ docs/            文档（背景/手册/方案）
@@ -42,17 +43,19 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 ================================================================================
 2. 文件清单与状态
 ================================================================================
-【apps/】（五个工站应用；每个含 config.ini.example，本地 config.ini 不入库）
+【apps/】（六个工站应用；每个含 config.ini.example，本地 config.ini 不入库）
   SkSB_Main/    通用 CRUD 管理（schema 无关，启动时 introspect 库结构）+ 建记录向导
   SkSB_BS/      电池分选：连 AT526B，逐电芯测电压/电阻；离线队列 offline_store.py
   SkSB_PC/      极性检查：YOLO 视觉判极性；离线队列 offline.py；图像存 pc_image
   SkSB_WD/      焊接：扫焊机 Excel，按 products/*.json 布局匹配焊点后上传
-  SkSB_BC/      BC 装配：扫成品序列 + 电池 + 逐件扫零部件，按 BOM 校验、一条事务落库
-                序列号规则在 config.ini 的 [serial] 段：零件/电池实例 16 位、
-                成品实例 23 位，前 6 位须是库中已有 part / battery_model / product
-                带电池的成品（product.battery_model_id 非空）必须扫电池：该行由 BS
-                登记在 product_unit.battery_id，BC 只把印刷序列号挂上去（bc_assembly）；
-                无电池的成品由 BC 新建 product_unit 行
+  SkSB_BC/      BC 装配：扫**印刷成品序列号**(23 位，前缀是 product 型号且未被用过)
+                → 按成品 BOM（bom_line）逐件扫 → **一条事务**建成品 item + 每装一件
+                一行 composition。电池/子产品必须**已是 item**（BS / 更早的 BC 登记）；
+                零件条码首次扫到时顺带建 item。序列号规则在库里（serial_rule），
+                BC 不再读 config.ini；"成品用哪颗电池"由视图 model_battery 递归回答
+  SkSB_HP/      HiPot：扫成品序列，串口把测试仪切 MANU 选存好的 step（同一 app 上两站：
+                hipot 一步 / ground 同一步两次），写 hp_result + hp_detail。**不建 item**：
+                只认同已注册的成品（BC 先跑）。**离线优先**：缓存 + 上传队列，断网照跑并入库
 
 【db/docs/】
   production_flow.md       **产线流程与限制**（先看这份：各工站做什么、有哪些不能破的规矩）
@@ -66,7 +69,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 
 【db/sql/】  （要建/重建库看 db/sql/README.md，那里有实测过的四步）
   README.md                脚本索引 + 从零重建步骤
-  schema.sql               全库结构（15 张表 + 1 个视图，权威 DDL；**生成的，别手改**）
+  schema.sql               全库结构（17 张表 + 1 个视图，权威 DDL；**生成的，别手改**）
   regenerate_schema.py     重新生成 schema.sql（pg_dump 输出 → 去掉 legacy_* 与 psql 元命令）
   seed_master_data.sql     主数据：serial_rule / model / battery_spec / bom_line /
                            employee / work_order（**不含**生产数据）
@@ -126,12 +129,12 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
     sudo -u postgres psql -d production_db < xxx.sql
 
 ================================================================================
-4. 当前库结构（15 张表 + 1 个视图）
+4. 当前库结构（17 张表 + 1 个视图）
 ================================================================================
 目录（型号）—— 一个表装下零件 / 电池 / 成品
   serial_rule  kind(part|battery|product), prefix_length, length
                —— **序列号规则**：前 prefix_length 位是型号 id，整体 length 位。
-                  放库里而不是各应用 config，规则不会在五个应用之间漂移
+                  放库里而不是各应用 config，规则不会在六个应用之间漂移
   model        id, name, kind∈(part,battery,product)
                —— **型号目录**。id 就是序列号前 6 位，kind 决定它属于哪一类。
                   零件 410067 PCBA(BUB)…｜电池 170000 BUB40-30、170004 BAT360-8
@@ -152,7 +155,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                   BS 的四处 + PC/WD 各一处都读它 —— **"电池在不在"这条规则只写一遍**
 
 组织
-  employee     id, name, bs_access, pc_access, wd_access, bc_access, fc_access, active
+  employee     id, name, bs_access, pc_access, wd_access, bc_access, fc_access, hp_access, active
   work_order   id, product_model_id(→model), status
 
 实物 —— 一切有条码的东西都是 item
@@ -180,15 +183,21 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   fc_result    id, employee_id, product_serial(FK→item.serial), produced_time, pass
                —— 允许同一序列号多次；幂等键 UNIQUE(product_serial, produced_time)
   fc_detail    fc_result_id + step(PK), device, action, result
+  hp_result    id, employee_id, product_serial(FK→item.serial), produced_time, pass
+               —— 成品 HiPot 电气安全测试（SkSB_HP）；整机判定；允许同一序列号多次
+  hp_detail    hp_result_id + step(PK：第几次 run), test_kind∈(ACW,GB), set_value,
+               measured_value, test_time, pass；high_limit 留 NULL（测试仪不回显限值）
+               —— 每次 run 一行，取自 `MEASure?` 回复（ACW 漏电流 / GB 接地电阻）
 
 关键约束/索引（摘要）
   uq_composition_live      (component_item_id) WHERE removed_at IS NULL
                            —— 一个件同一时刻只能装在一个成品里
   fk_bs/pc/wd_result_item  battery_id → item.serial（结果挂"那件实物"）
   fk_fc_result_item        product_serial → item.serial
+  fk_hp_result_item        product_serial → item.serial；uq_hp_result_serial_time(序列号,时间)
   ck_model_kind、fk_battery_spec_model（规格只能挂电池型号）、ck_bom_line_not_self
   ck_composition_window（removed_at ≥ installed_at）、ck_composition_not_self
-  uq_fc_result_serial_time、ck_wd_detail_result、ck_battery_spec_*
+  uq_fc_result_serial_time、ck_hp_detail_test_kind（ACW/GB）、ck_wd_detail_result、ck_battery_spec_*
   idx_*_produced_time（bs/pc/wd）、idx_*_employee、idx_wd_detail_welding_time、
   idx_item_model、idx_item_wo、idx_composition_parent/component
 
@@ -254,6 +263,16 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
      shared/serials.py，两边共用一份。
      ※ 上传队列里早先排队的行仍走兜底：已经测过的数据，记在工作单那颗电池名下比拒收、
        永远卡在队列里更有价值。库里那 21 行手打号码（Testing*）就是这道检查上线前进去的  ✅
+(22) hipot_tables_migration.sql  新增 HiPot 站（SkSB_HP）的两张结果表：hp_result（整机判定）
+     + hp_detail（每步一行：ACW 漏电流 / GB 接地电阻），并给 employee 加 hp_access 列。
+     成品电气安全测试按成品序列号挂 item.serial；**允许复测**（同 FC，UNIQUE 是
+     (product_serial, produced_time)），与 BS/PC/WD 的"一测定终身"相反。
+     ※ 应用侧：测试参数**不写在 app** —— 测试程序存在测试仪的 MANU 内存，app 只发
+       `MAIN:FUNCtion MANU` / `MANU:STEP n` / `FUNCtion:TEST ON`，再从 `MEASure?` 回复取
+       `<function>,<judgment>,<test voltage/current>,<measured>,<time>`（例
+       `GB,PASS,30.00A,050.2m ohm,T=001.0S`；**测量值在第 4 段**）。**同一份 app 上两站**，
+       config.ini `[test] station` 选 `hipot`（一步 ACW）或 `ground`（同一步跑两次，中间
+       提示操作员换 Setup）；端口也不配，开机枚举 COM 口发 `*IDN?`，认到 GPT-9804 就连它。 ⬜
 
 ================================================================================
 6. 关键设计决策
@@ -269,12 +288,16 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
     **不是 product**；成品是装配出来的东西（905051 BUB、905021 48V Battery、901050 UPS…）
   - 一个型号要用什么，写在 `bom_line`（零件、电池、子产品都是它的一行）
   - FC 按成品序列号挂 `item.serial`；FC 总在 BC 之后
+  - HP = HiPot 成品电气安全测试，结果写 `hp_result` / `hp_detail`；**允许复测**（同 FC，
+    键是 (product_serial, produced_time)）；不建 item，只认同已注册成品。**参数在测试仪上**：
+    app 只切 MANU、按 `[test] station`（hipot / ground）选 step、开测、读判定。**离线优先**：
+    缓存（员工 / 规则 / 型号 / 已注册成品清单）+ 上传队列，断网照跑、结果先入队后上传
   - 一个实物一条 `item` 行：零件实例、电池、成品**同一种东西**（BS 登记电池、
     BC 分配成品序列号）；"谁在谁里面"是 `composition`，**带时间、只增不改**——
     拆下来填 `removed_at`，履历保留，同一个件可以再装进别的成品
   - 电池不再是特例：它是 `bom_line` 里的一行（`model.kind='battery'`），
     `product.battery_model_id` 已退役；**返修**（拆件、换件、修好再用）由此成立
-  - 时间戳：列一律 timestamptz；**服务器保持 Etc/UTC**，五个应用都在连接时显式
+  - 时间戳：列一律 timestamptz；**服务器保持 Etc/UTC**，六个应用都在连接时显式
     `-c timezone=Asia/Kuala_Lumpur`（应用写的是本地墙钟时间，不设就会整体偏 8 小时；
     cron/看板用服务器 now() 时尤其要对齐）
   - 规则与"哪一天"都放库里，不放各应用的 config 或查询者脑子里：序列号形状在
@@ -313,11 +336,15 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 [已解决] 结构统一为 item/composition（2026-10-07，备份 backups/backup_pre_item_model.dump）
 
 [高] 🚀 上线这套改动要一起做（库与应用必须同窗口）：
-     1) 五个应用重新打包（build.bat），重新部署到各工站
+     1) 六个应用重新打包（build.bat），重新部署到各工站
      2) **BS 工站的 data/ 目录**：product_unit.csv 已不再使用，改成 item.csv，
         表头 `work_order_id,serial`；里面若有待上传的行，把表头改掉即可
         （列顺序不变，只是名字换了）
      3) 现场核对一次：BS 扫一颗电池能写进去、BC 能扫成品序列 + 电池 + 零件
+     4) **HiPot 站上线**：跑 db/sql/migrations/hipot_tables_migration.sql（建 hp_result /
+        hp_detail + employee.hp_access），给操作员 hp_access=TRUE，再跑
+        db/sql/regenerate_schema.py 重导 schema.sql。HP 的测试仪端口**不用配**——开机
+        自动枚举 COM 口发 `*IDN?`，认到 GPT-9804 就连它（config.ini 只需按需改 idn_match）
 [高] 🔐 轮换 postgres 口令（迁移时临时设过，且与 seakuda 相同）
      —— 明文口令仍留在 git 历史与旧的四个 GitHub 仓库中，唯一真解是轮换
 [中] 运维：补跑首次备份；配 NTP；确认归档计数增长

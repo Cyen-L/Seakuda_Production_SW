@@ -1,0 +1,25 @@
+[database]
+host = 192.168.100.2
+port = 5432
+dbname = production_db
+user = seakuda
+password = <seakuda-password>
+
+; The shape of a serial is NOT configured here: it lives in the database
+; (table serial_rule), so every station reads the same rule and it cannot drift.
+
+[serial]
+; The tester is found automatically: every COM port is asked *IDN? and the one
+; whose reply contains `idn_match` is used. `port` is only an optional hint -
+; set it to try that port first; leave it empty to scan every COM port.
+port =
+baudrate = 115200
+timeout = 0.2
+idn_match = GPT-9804
+
+[test]
+; Which station this app runs at ('hipot' or 'ground'), and how long to wait for
+; a run's result. The test programs live on the tester; this only names the
+; station whose MANU program to run.
+station = hipot
+result_timeout = 60

@@ -1,0 +1,465 @@
+"""Offline-first data layer for the HiPot station: a local CSV cache plus an upload queue.
+
+The station has to be able to run and record a pass with the database unreachable,
+so everything it needs lives in local CSVs under data/:
+
+  employee.csv / serial_rule.csv / model.csv / product_item.csv
+      cache copies (database -> local). product_item.csv holds the serials of the
+      finished products, so "this serial was built" can still be checked offline.
+  hp_result.csv / hp_detail.csv
+      upload queues (local -> database), removed as they upload.
+
+Reads use the database when reachable and fall back to the cache otherwise. A
+finished pass goes straight to the database when it answers, and is queued
+locally when it does not; store.py refreshes the cache and drains the queue on a
+timer.
+
+hp_result.csv holds one row per pass (who, which product, when, verdict);
+hp_detail.csv holds one row per run, linked back to its header by
+(product_serial, produced_time) - the same pair that is unique in hp_result. They
+upload in that order, because a detail row needs its header's id.
+"""
+import csv
+import os
+import tempfile
+import time
+
+import psycopg2
+
+import paths
+from serials import KIND_PRODUCT
+
+# The stations write local wall-clock timestamps and the columns are timestamptz,
+# so the session has to be told which zone that is (the server runs on UTC).
+STATION_TIMEZONE = 'Asia/Kuala_Lumpur'
+
+# Seconds to wait for a TCP connection before treating the database as unreachable,
+# and how long to skip further attempts after one fails (so an unreachable database
+# does not stall every read/write for the full connect timeout).
+CONNECT_TIMEOUT = 3
+OFFLINE_BACKOFF = 5
+
+# --- local CSV files ---
+EMPLOYEE_CSV = 'employee.csv'
+SERIAL_RULE_CSV = 'serial_rule.csv'
+MODEL_CSV = 'model.csv'
+PRODUCT_ITEM_CSV = 'product_item.csv'
+HP_RESULT_CSV = 'hp_result.csv'
+HP_DETAIL_CSV = 'hp_detail.csv'
+
+# The employee row is cached whole, mirroring the table; the station only acts on
+# hp_access and active.
+EMPLOYEE_HEADER = ['id', 'name', 'bs_access', 'pc_access', 'wd_access', 'bc_access',
+                   'fc_access', 'hp_access', 'active']
+SERIAL_RULE_HEADER = ['kind', 'prefix_length', 'length']
+MODEL_HEADER = ['id', 'name', 'kind']
+PRODUCT_ITEM_HEADER = ['serial']
+HP_RESULT_HEADER = ['employee_id', 'product_serial', 'produced_time', 'pass']
+# A run is linked to its header by (product_serial, produced_time); `step` is the
+# run's ordinal, `test_kind` is ACW or GB, `set_value` the applied voltage (kV) or
+# current (A), `measured_value` the leakage current (mA) or ground resistance (mΩ),
+# `test_time` the run's duration in seconds.
+HP_DETAIL_HEADER = ['product_serial', 'produced_time', 'step', 'test_kind',
+                    'set_value', 'measured_value', 'test_time', 'pass']
+
+# psycopg2 raises these when the link itself is the problem, so a later retry can
+# succeed. Every other failure - a constraint, a missing column, a permission - keeps
+# failing, and must not be mistaken for "the database is unreachable".
+TRANSIENT_ERRORS = tuple(
+    error for error in (getattr(psycopg2, name, None)
+                        for name in ('OperationalError', 'InterfaceError'))
+    if error is not None
+) or (ConnectionError, OSError)
+
+
+def _csv_path(name):
+    return str(paths.data_dir() / name)
+
+
+def _read_csv(name, header):
+    """Read a CSV into a list of dicts; [] when the file is missing or unreadable."""
+    try:
+        with open(_csv_path(name), 'r', newline='', encoding='utf-8') as f:
+            return [dict(row) for row in csv.DictReader(f)]
+    except (OSError, csv.Error):
+        return []
+
+
+def _write_csv_atomic(name, header, rows):
+    """Rewrite a CSV through a temp file plus an atomic replace."""
+    path = _csv_path(name)
+    fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(path), suffix='.tmp')
+    try:
+        with os.fdopen(fd, 'w', newline='', encoding='utf-8') as f:
+            writer = csv.DictWriter(f, fieldnames=header)
+            writer.writeheader()
+            for row in rows:
+                writer.writerow({key: row.get(key, '') for key in header})
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+def _append_csv(name, header, row):
+    """Append a single row, writing the header when the file is new."""
+    path = _csv_path(name)
+    is_new = not os.path.exists(path)
+    with open(path, 'a', newline='', encoding='utf-8') as f:
+        writer = csv.DictWriter(f, fieldnames=header)
+        if is_new:
+            writer.writeheader()
+        writer.writerow({key: row.get(key, '') for key in header})
+
+
+def _to_int(value, default=0):
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return default
+
+
+def _to_float(value, default=None):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _to_bool(value, default=False):
+    """Parse a CSV flag; blank or unrecognised values fall back to `default`."""
+    text = str(value).strip().lower()
+    if text in ('true', 't', '1', 'yes'):
+        return True
+    if text in ('false', 'f', '0', 'no'):
+        return False
+    return default
+
+
+def _cell(value):
+    """A value as a CSV field: an absent number is written as an empty field."""
+    return '' if value is None else value
+
+
+class OfflineStore:
+    """Offline-first access layer: PostgreSQL when reachable, local CSVs otherwise."""
+
+    def __init__(self, db_config, offline_backoff=OFFLINE_BACKOFF):
+        self.db_config = db_config or {}
+        self.offline_backoff = offline_backoff
+        self._offline_until = 0.0
+        # Permanent upload failures awaiting a log entry, and everything reported once.
+        self._pending_alerts = []
+        self._alerted = set()
+
+    # ------------------------------ alerting -------------------------------
+    def pop_alerts(self):
+        """Return and clear the permanent failures recorded since the last call."""
+        alerts, self._pending_alerts = self._pending_alerts, []
+        return alerts
+
+    def _note_permanent(self, detail):
+        """Record a failure a retry cannot fix, once (it would otherwise repeat forever)."""
+        if detail not in self._alerted:
+            self._alerted.add(detail)
+            self._pending_alerts.append(detail)
+
+    def _note_row_failure(self, table, row, exc):
+        """Record a failed upload unless it was only the connection that broke."""
+        if isinstance(exc, TRANSIENT_ERRORS):
+            return
+        self._note_permanent(
+            f"{table} row {row.get('product_serial') or row.get('serial') or '?'}: "
+            f"{type(exc).__name__}: {exc}")
+
+    # ------------------------------ connection ------------------------------
+    def _kwargs(self):
+        cfg = self.db_config
+        return dict(host=cfg['host'], port=int(cfg['port']), dbname=cfg['dbname'],
+                    user=cfg['user'], password=cfg['password'],
+                    options=f'-c timezone={STATION_TIMEZONE}')
+
+    def connect(self):
+        """Return a new connection, or None when the database is unreachable."""
+        if not self.db_config:
+            return None
+        if time.monotonic() < self._offline_until:
+            return None
+        try:
+            conn = psycopg2.connect(connect_timeout=CONNECT_TIMEOUT, **self._kwargs())
+            self._offline_until = 0.0
+            return conn
+        except Exception:
+            self._offline_until = time.monotonic() + self.offline_backoff
+            return None
+
+    def is_online(self):
+        """True when a connection can be established right now."""
+        conn = self.connect()
+        if conn is None:
+            return False
+        conn.close()
+        return True
+
+    # --------------------------- cache sync (DB) ----------------------------
+    def sync_cache(self):
+        """Refresh the employee / serial-rule / model / product caches. True when it ran."""
+        conn = self.connect()
+        if conn is None:
+            return False
+        try:
+            cur = conn.cursor()
+            self._sync_employees(cur)
+            self._sync_serial_rules(cur)
+            self._sync_models(cur)
+            self._sync_product_items(cur)
+            cur.close()
+            return True
+        except Exception as exc:
+            # A refresh can fail for a reason a retry never fixes (a renamed column
+            # say); reporting that as "offline" hides it and leaves the cache stale.
+            if not isinstance(exc, TRANSIENT_ERRORS):
+                self._note_permanent(f'cache refresh failed: {type(exc).__name__}: {exc}')
+            return False
+        finally:
+            conn.close()
+
+    def _sync_employees(self, cur):
+        cur.execute('SELECT ' + ', '.join(EMPLOYEE_HEADER) + ' FROM employee')
+        rows = [dict(zip(EMPLOYEE_HEADER, row)) for row in cur.fetchall()]
+        _write_csv_atomic(EMPLOYEE_CSV, EMPLOYEE_HEADER, rows)
+
+    def _sync_serial_rules(self, cur):
+        cur.execute('SELECT ' + ', '.join(SERIAL_RULE_HEADER) + ' FROM serial_rule')
+        rows = [dict(zip(SERIAL_RULE_HEADER, row)) for row in cur.fetchall()]
+        _write_csv_atomic(SERIAL_RULE_CSV, SERIAL_RULE_HEADER, rows)
+
+    def _sync_models(self, cur):
+        cur.execute('SELECT ' + ', '.join(MODEL_HEADER) + ' FROM model')
+        rows = [dict(zip(MODEL_HEADER, row)) for row in cur.fetchall()]
+        _write_csv_atomic(MODEL_CSV, MODEL_HEADER, rows)
+
+    def _sync_product_items(self, cur):
+        # Only the finished products: those are what this station scans.
+        cur.execute('SELECT i.serial FROM item i JOIN model m ON m.id = i.model_id'
+                    ' WHERE m.kind = %s', (KIND_PRODUCT,))
+        rows = [{'serial': row[0]} for row in cur.fetchall()]
+        _write_csv_atomic(PRODUCT_ITEM_CSV, PRODUCT_ITEM_HEADER, rows)
+
+    # -------------------------------- reads --------------------------------
+    def load_employees(self):
+        """[(id, name)] for the hp_access employees who are still active."""
+        conn = self.connect()
+        if conn is not None:
+            try:
+                cur = conn.cursor()
+                cur.execute('SELECT id, name FROM employee '
+                            'WHERE hp_access = TRUE AND active = TRUE ORDER BY name')
+                rows = cur.fetchall()
+                cur.close()
+                return rows
+            finally:
+                conn.close()
+        # An unreadable active flag counts as active: only an explicit FALSE disables.
+        return [(row.get('id'), row.get('name'))
+                for row in _read_csv(EMPLOYEE_CSV, EMPLOYEE_HEADER)
+                if _to_bool(row.get('hp_access')) and _to_bool(row.get('active'), default=True)]
+
+    def serial_rules(self):
+        """(prefix_length, {kind: length}) from the cache, or (None, {}) when it holds none."""
+        prefix_length, lengths = None, {}
+        for row in _read_csv(SERIAL_RULE_CSV, SERIAL_RULE_HEADER):
+            kind = (row.get('kind') or '').strip()
+            length = _to_int(row.get('length'), None)
+            if kind and length:
+                lengths[kind] = length
+                if prefix_length is None:
+                    prefix_length = _to_int(row.get('prefix_length'), None)
+        return prefix_length, lengths
+
+    def known_models(self):
+        """{kind: {model id}} from the cache, which a scanned code's prefix is checked against."""
+        known = {}
+        for row in _read_csv(MODEL_CSV, MODEL_HEADER):
+            kind = (row.get('kind') or '').strip()
+            model_id = (row.get('id') or '').strip()
+            if kind and model_id:
+                known.setdefault(kind, set()).add(model_id)
+        return known
+
+    def product_exists(self, serial):
+        """True/False when it can be told; None when offline and the cache is not filled.
+
+        Online the database answers. Offline the cached product list answers, but only
+        once it has been synced at least once - a station whose cache is not there yet
+        says so (None) rather than pretending the serial is fine.
+        """
+        conn = self.connect()
+        if conn is not None:
+            try:
+                cur = conn.cursor()
+                cur.execute('SELECT 1 FROM item WHERE serial = %s', (serial,))
+                found = cur.fetchone() is not None
+                cur.close()
+                return found
+            finally:
+                conn.close()
+        if not os.path.exists(_csv_path(PRODUCT_ITEM_CSV)):
+            return None
+        return any(row.get('serial') == serial
+                   for row in _read_csv(PRODUCT_ITEM_CSV, PRODUCT_ITEM_HEADER))
+
+    # -------------------------------- writes -------------------------------
+    def save_result(self, employee_id, product_serial, produced_time, passed, steps):
+        """Persist one pass (header + one detail row per run) as a single transaction.
+
+        steps: StepOutcome-like rows with attributes kind, step, measured, passed.
+
+        Returns (mode, detail):
+          ('db', None)      the rows are in the database
+          ('queue', None)   buffered locally, the database was unreachable
+          ('queue', detail) buffered locally, but the write failed for a permanent
+                            reason (schema mismatch, constraint, permission) a retry
+                            cannot fix; the caller has to tell the operator.
+        """
+        detail = None
+        conn = self.connect()
+        if conn is not None:
+            try:
+                with conn:                          # one transaction
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            'INSERT INTO hp_result (employee_id, product_serial,'
+                            ' produced_time, pass) VALUES (%s, %s, %s, %s)'
+                            ' ON CONFLICT (product_serial, produced_time) DO NOTHING'
+                            ' RETURNING id',
+                            (employee_id, product_serial, produced_time, passed))
+                        row = cur.fetchone()
+                        if row is None:             # already there - re-running is idempotent
+                            cur.execute(
+                                'SELECT id FROM hp_result WHERE product_serial = %s'
+                                ' AND produced_time = %s', (product_serial, produced_time))
+                            row = cur.fetchone()
+                        result_id = row[0]
+                        for ordinal, step in enumerate(steps, start=1):
+                            cur.execute(
+                                'INSERT INTO hp_detail (hp_result_id, step, test_kind,'
+                                ' set_value, measured_value, test_time, pass)'
+                                ' VALUES (%s, %s, %s, %s, %s, %s, %s)'
+                                ' ON CONFLICT (hp_result_id, step) DO NOTHING',
+                                (result_id, ordinal, step.kind, step.set_value,
+                                 step.measured, step.test_time, step.passed))
+                return ('db', None)
+            except Exception as exc:
+                if not isinstance(exc, TRANSIENT_ERRORS):
+                    detail = f'{type(exc).__name__}: {exc}'
+            finally:
+                conn.close()
+
+        # Offline, or the online write failed: buffer it locally instead of losing it.
+        self._queue_result(employee_id, product_serial, produced_time, passed, steps)
+        return ('queue', detail)
+
+    def _queue_result(self, employee_id, product_serial, produced_time, passed, steps):
+        _append_csv(HP_RESULT_CSV, HP_RESULT_HEADER, {
+            'employee_id': employee_id or '',
+            'product_serial': product_serial,
+            'produced_time': produced_time,
+            'pass': passed,
+        })
+        for ordinal, step in enumerate(steps, start=1):
+            _append_csv(HP_DETAIL_CSV, HP_DETAIL_HEADER, {
+                'product_serial': product_serial,
+                'produced_time': produced_time,
+                'step': ordinal,
+                'test_kind': step.kind,
+                'set_value': _cell(step.set_value),
+                'measured_value': _cell(step.measured),
+                'test_time': _cell(step.test_time),
+                'pass': step.passed,
+            })
+
+    # ---------------------------- upload queue ----------------------------
+    def flush_queue(self):
+        """Upload buffered rows (headers, then their details).
+
+        Rows that upload are removed from their CSV; rows that fail stay for the next
+        round. Returns True when the database was reachable.
+        """
+        conn = self.connect()
+        if conn is None:
+            return False
+        try:
+            self._flush_results(conn)
+            self._flush_details(conn)
+            return True
+        finally:
+            conn.close()
+
+    def _flush_results(self, conn):
+        rows = _read_csv(HP_RESULT_CSV, HP_RESULT_HEADER)
+        if not rows:
+            return
+        pending = []
+        for row in rows:
+            try:
+                cur = conn.cursor()
+                # (product_serial, produced_time) is unique, so a row the server already
+                # holds drains from the queue instead of failing forever on the constraint.
+                cur.execute(
+                    'INSERT INTO hp_result (employee_id, product_serial, produced_time, pass)'
+                    ' VALUES (%s, %s, %s, %s)'
+                    ' ON CONFLICT (product_serial, produced_time) DO NOTHING',
+                    (row.get('employee_id') or None, row.get('product_serial'),
+                     row.get('produced_time'), _to_bool(row.get('pass'))))
+                conn.commit()
+                cur.close()
+            except Exception as exc:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                self._note_row_failure('hp_result', row, exc)
+                pending.append(row)
+        if len(pending) != len(rows):
+            _write_csv_atomic(HP_RESULT_CSV, HP_RESULT_HEADER, pending)
+
+    def _flush_details(self, conn):
+        rows = _read_csv(HP_DETAIL_CSV, HP_DETAIL_HEADER)
+        if not rows:
+            return
+        pending = []
+        for row in rows:
+            try:
+                cur = conn.cursor()
+                cur.execute('SELECT id FROM hp_result WHERE product_serial = %s'
+                            ' AND produced_time = %s',
+                            (row.get('product_serial'), row.get('produced_time')))
+                found = cur.fetchone()
+                if found is None:
+                    # Its header has not uploaded yet; try again next round.
+                    cur.close()
+                    pending.append(row)
+                    continue
+                cur.execute(
+                    'INSERT INTO hp_detail (hp_result_id, step, test_kind, set_value,'
+                    ' measured_value, test_time, pass)'
+                    ' VALUES (%s, %s, %s, %s, %s, %s, %s)'
+                    ' ON CONFLICT (hp_result_id, step) DO NOTHING',
+                    (found[0], _to_int(row.get('step')), row.get('test_kind'),
+                     _to_float(row.get('set_value')), _to_float(row.get('measured_value')),
+                     _to_float(row.get('test_time')), _to_bool(row.get('pass'))))
+                conn.commit()
+                cur.close()
+            except Exception as exc:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                self._note_row_failure('hp_detail', row, exc)
+                pending.append(row)
+        if len(pending) != len(rows):
+            _write_csv_atomic(HP_DETAIL_CSV, HP_DETAIL_HEADER, pending)

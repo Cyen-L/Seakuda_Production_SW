@@ -1,0 +1,118 @@
+Seakuda HiPot Station V1.0 - README
+===================================
+
+WHAT THIS STATION DOES
+----------------------
+Electrically safety-tests a **finished product** (the 23-digit serial BC assigns).
+
+The test programs live ON THE TESTER, in its MANU memory: the voltage, the
+current limit and the duration are set up on the instrument. This station does
+not send any of that - it switches the tester to MANU, selects each stored step,
+starts it and reads the verdict. The steps run in order; the first failure stops
+the pass.
+
+Two kinds of step are recorded, so a result can be labelled:
+
+    ACW  AC withstand - a high AC voltage across the insulation; leakage current
+    GB   ground bond  - a high current through the earth path; ground resistance
+
+The SAME application runs at two stations; config.ini's [test] station picks which
+(see hipot.STATION_PROGRAMS):
+
+    hipot    one MANU step (the withstand program stored on the tester)
+    ground   the same MANU step twice, with the operator changing the physical
+             setup (the leads) in between - the station pauses and waits for OK
+
+RESULTS GO TO THE DATABASE
+--------------------------
+One pass writes one `hp_result` row (who, which product, when, overall verdict)
+and one `hp_detail` row per run: the run's ordinal, the kind (ACW or GB), the
+applied setpoint, the measured value, the duration and its verdict - all read from
+the tester's `MEASure?` reply. Only the high limit stays NULL: the tester does not
+echo it (it is the program's own limit). The reply format is
+
+    <function>, <judgment>, <test voltage/current>, <measured>, <time>
+    ACW,PASS,1.500kV,0.005 mA ,T=002.0S
+    GB,PASS,30.00A,050.2m ohm,T=001.0S
+    ACW,FAIL,1.500kV,0.010 mA ,R=000.5S
+
+so the measured value is the fourth field (the third is the setpoint). A product
+may be tested again (a failed unit is repaired and re-run), so the serial is not
+unique; the key is (product_serial, produced_time). This is not the "measure once"
+rule that BS / PC / WD follow for batteries.
+
+The scanned serial must already be an item: BC registers the finished product, and
+this station never creates one. The station is offline-first: with the database
+unreachable it checks the serial against a cached list of products, runs the test,
+and queues the result locally, uploading it once the database is back.
+
+OFFLINE
+-------
+Under data/ next to the executable:
+    employee.csv / serial_rule.csv / model.csv / product_item.csv
+        cache copies (database -> local), refreshed every 5 minutes while online.
+        product_item.csv holds the product serials, so "this serial was built" can
+        still be checked with the network down.
+    hp_result.csv / hp_detail.csv
+        upload queues, drained every minute while online and emptied as they upload.
+        hp_result.csv is one row per pass; hp_detail.csv one row per run, linked by
+        (product_serial, produced_time).
+
+A pass taken offline is stored in those queues; the status line says "Saved locally
+- it will upload when the database is back". A row the database refuses for a
+permanent reason stays in the queue and is reported in the Log ("Upload rejected").
+A station that has never synced has no product cache, so it cannot verify a serial
+offline and says so - connect once to fill the cache.
+
+FILES
+-----
+    main.py             Entry point: builds QApplication and MainWindow
+    main_window.py      Window: Run + Log tabs, Online/Offline mode, activity log
+    tab_run.py          "Run" tab: employee, product serial, Start/Stop, step table, verdict
+    tab_log.py          "Log" tab: the activity log (up to 2000 entries), clear button
+    tester.py           QThread that runs the station's MANU runs, plus detect(),
+                        which finds the tester by asking every COM port *IDN?
+    hipot.py            MANU commands, the station programs, the MEASURE? reply
+                        parser and the *IDN? match (pure logic)
+    offline_store.py    Offline-first data layer: local CSV cache + upload queue
+    store.py            Online/Offline mode, cache/queue timers, background calls
+    serials.py          Re-exports the shared serial rules (shared/serials.py)
+    config.py           Reads config.ini ([database], [serial] and [test])
+    paths.py            Locates config.ini and data/ next to the exe when frozen
+    tasks.py            Runs blocking calls on a background thread
+    logger.py           Activity log backed by shared/activity_log.py
+    test_hipot.py       Unit tests for hipot.py (run: python test_hipot.py)
+    config.ini.example  Template; copy to config.ini and edit
+    data/               activity_log.csv lives here
+
+CONFIGURATION (config.ini, next to the executable)
+--------------------------------------------------
+    [database]
+    host / port / dbname / user / password   PostgreSQL connection (role seakuda)
+
+    [serial]
+    idn_match  substring the tester's *IDN? reply must contain (default GPT-9804)
+    baudrate   115200
+    timeout    0.2
+    port       optional hint: a port to try first; leave empty to scan all ports
+
+    [test]
+    station         which station this copy runs at: "hipot" or "ground"
+    result_timeout  seconds to wait for a run's result before giving up
+
+OPERATION
+---------
+1. The window shows Online when the database answers, Offline otherwise. This
+   station cannot test while Offline.
+2. Pick the operator (only employees with hp_access = TRUE and active appear).
+3. The tester is found automatically: on startup - and whenever "Find Instrument"
+   is pressed - the station asks every COM port *IDN? and connects to the one
+   whose reply names a GPT-9804. The port is never chosen by hand; Start needs
+   that search to have succeeded.
+4. Scan the finished-product serial and press Start (or Enter). The station
+   checks the serial's shape (23 digits, product prefix) and that the product is
+   already registered, then runs the station program from config.ini. The ground
+   station pauses once, for the setup change.
+5. Each step's measured value and verdict appear as it finishes; the overall
+   PASS / FAIL is shown and saved. Press Stop to abort - an aborted pass is not
+   saved.

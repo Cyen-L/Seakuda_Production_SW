@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Virtual environment
+/env/
+
+# Build outputs
+/build/
+/dist/
+/release/
+*.spec
+
+# Runtime data & logs (not source)
+/data/
+/scan/
+activity_log.csv
+app.log
+
+# Local instance config (copy config.ini.example to config.ini)
+#config.ini
+
+# Notebook scratch
+.ipynb_checkpoints/

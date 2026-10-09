@@ -18,7 +18,7 @@ PyQt5-Qt5==5.15.2           # the Qt runtime PyQt5 loads
 psycopg2-binary==2.9.13     # PostgreSQL driver
 numpy==2.5.3                # SkSB_BS / SkSB_PC / SkSB_WD
 matplotlib==3.11.2          # SkSB_BS charts
-pyserial==3.5               # SkSB_BS talks to the AT526B over a serial port
+pyserial==3.5               # SkSB_BS (AT526B) and SkSB_HP (HiPot tester) over a serial port
 opencv-python==5.0.0.93     # SkSB_PC camera frames
 torch==2.8.0                # SkSB_PC - verified set, do not bump blindly
 torchvision==0.23.0         # SkSB_PC - verified set, do not bump blindly
