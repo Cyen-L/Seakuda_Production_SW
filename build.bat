@@ -4,13 +4,14 @@ setlocal
 rem ===========================================================================
 rem  Seakuda production line - build the workstation apps.
 rem
-rem    build.bat                 build all five apps
-rem    build.bat main|bs|pc|wd|bc   build a single app
-rem
+rem    build.bat                 build all six apps
+rem    build.bat main|bs|pc|wd|bc|hp   build a single app
+
 rem  Each app is packaged from its own folder with the repository's env\ interpreter,
-rem  so all five bundles carry the same library versions (see requirements.txt).
+rem  so all six bundles carry the same library versions (see requirements.txt).
 rem  The monorepo root is passed to PyInstaller via --paths so the shared\
-rem  package is bundled. Releases land in release\<Name - YYMMDD>\ at the repo root.
+rem  package is bundled. A release lands in release\<Name>\ at the repo root, with a
+rem  version.txt beside the exe recording its version and build date.
 rem ===========================================================================
 
 rem Always run from the repository root so every relative path resolves.
@@ -21,31 +22,34 @@ if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"
 set "WHICH=%~1"
 if "%WHICH%"=="" set "WHICH=all"
 
-rem Build name carries the build date so each release keeps its own folder.
-for /f "delims=" %%i in ('powershell -NoProfile -Command "Get-Date -Format yyMMdd"') do set "DATESTAMP=%%i"
-if "%DATESTAMP%"=="" (
+rem The build date goes into version.txt beside each release.
+for /f "delims=" %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyy-MM-dd"') do set "BUILD_DATE=%%i"
+if "%BUILD_DATE%"=="" (
     echo Could not determine the build date. Exiting.
     exit /b 1
 )
 
 if /i "%WHICH%"=="all" (
-    call :build SkSB_Main "Seakuda Production DB Manager"
-    call :build SkSB_BS   "Seakuda Battery Sorter"
-    call :build SkSB_PC   "Seakuda Polarity Checker"
-    call :build SkSB_WD   "Seakuda Welding Data Tool"
-    call :build SkSB_BC   "Seakuda BC Assembly"
+    call :build SkSB_Main "Seakuda Production DB Manager" 1.0
+    call :build SkSB_BS   "Seakuda Battery Sorter"        1.1
+    call :build SkSB_PC   "Seakuda Polarity Checker"      1.0
+    call :build SkSB_WD   "Seakuda Welding Data Tool"     1.0
+    call :build SkSB_BC   "Seakuda BC Assembly"           1.0
+    call :build SkSB_HP   "Seakuda HiPot Station"         1.0
 ) else if /i "%WHICH%"=="main" (
-    call :build SkSB_Main "Seakuda Production DB Manager"
+    call :build SkSB_Main "Seakuda Production DB Manager" 1.0
 ) else if /i "%WHICH%"=="bs" (
-    call :build SkSB_BS   "Seakuda Battery Sorter"
+    call :build SkSB_BS   "Seakuda Battery Sorter"        1.1
 ) else if /i "%WHICH%"=="pc" (
-    call :build SkSB_PC   "Seakuda Polarity Checker"
+    call :build SkSB_PC   "Seakuda Polarity Checker"      1.0
 ) else if /i "%WHICH%"=="wd" (
-    call :build SkSB_WD   "Seakuda Welding Data Tool"
+    call :build SkSB_WD   "Seakuda Welding Data Tool"     1.0
 ) else if /i "%WHICH%"=="bc" (
-    call :build SkSB_BC   "Seakuda BC Assembly"
+    call :build SkSB_BC   "Seakuda BC Assembly"           1.0
+) else if /i "%WHICH%"=="hp" (
+    call :build SkSB_HP   "Seakuda HiPot Station"         1.0
 ) else (
-    echo Unknown app "%WHICH%". Use: build.bat [main^|bs^|pc^|wd^|bc]
+    echo Unknown app "%WHICH%". Use: build.bat [main^|bs^|pc^|wd^|bc^|hp]
     exit /b 1
 )
 
@@ -56,13 +60,17 @@ exit /b 0
 
 
 rem ===========================================================================
-rem  :build <AppFolder> <PrettyName>
+rem  :build <AppFolder> <PrettyName> <Version>
 rem ===========================================================================
 :build
 setlocal
 set "APP_DIR=%~1"
 set "PRETTY=%~2"
-set "APPNAME=%PRETTY% - %DATESTAMP%"
+set "VERSION=%~3"
+rem The release folder is the app name alone - no date. Rebuilding an app replaces the
+rem same folder, and version.txt inside it records the version and build date, so the
+rem station always runs release\<Name>\ instead of hunting for the newest dated one.
+set "APPNAME=%PRETTY%"
 set "RELEASE_DIR=%ROOT%\release\%APPNAME%"
 
 pushd "apps\%APP_DIR%"
@@ -98,6 +106,20 @@ rem which PyInstaller's static analysis cannot follow).
 set "EXTRA="
 if /i "%APP_DIR%"=="SkSB_WD" set "EXTRA=--hidden-import xlrd"
 
+rem Delete this app's previous release before packaging, so the new build starts from a
+rem clean folder. If it cannot be removed - the app is still running, or a shell/Explorer
+rem is sitting inside it - stop here rather than build on top of a folder about to be
+rem replaced.
+if exist "%RELEASE_DIR%" (
+    echo Removing the previous release of %PRETTY%...
+    rmdir /s /q "%RELEASE_DIR%" 2>nul
+    if exist "%RELEASE_DIR%" (
+        echo ERROR: could not delete "%RELEASE_DIR%" - close the app and any Explorer/terminal open inside it, then retry.
+        popd
+        exit /b 1
+    )
+)
+
 echo.
 echo ===== %APPNAME% =====
 echo Packaging with PyInstaller...
@@ -108,33 +130,24 @@ if errorlevel 1 (
     exit /b 1
 )
 
-rem Replace the previous release in an order that cannot leave the station without one:
-rem the old folder is renamed aside (a rename succeeds even while a shell or the app
-rem itself sits inside it - only deleting is blocked), the new build takes its place,
-rem and the old one is deleted afterwards. Deleting first - what this used to do - meant
-rem that a locked folder left neither the old release nor the new one, which is exactly
-rem what happened when the app under test was still running.
+rem This app's previous release was deleted before packaging, so there is nothing to
+rem move aside: the new build simply takes its place.
 if not exist "%ROOT%\release" mkdir "%ROOT%\release"
-if exist "%RELEASE_DIR%" (
-    echo Moving the previous release aside...
-    rmdir /s /q "%RELEASE_DIR%.old" 2>nul
-    move "%RELEASE_DIR%" "%RELEASE_DIR%.old" >nul 2>&1
-)
-if exist "%RELEASE_DIR%" (
-    echo ERROR: "%RELEASE_DIR%" could not be moved aside - close the app and any Explorer/terminal open inside it, then retry.
-    popd
-    exit /b 1
-)
-
 echo Moving "dist\%APPNAME%" to "%RELEASE_DIR%"...
 move "dist\%APPNAME%" "%RELEASE_DIR%"
 if errorlevel 1 (
     echo ERROR: could not move "dist\%APPNAME%" to "%RELEASE_DIR%" - a file may be locked.
-    if exist "%RELEASE_DIR%.old" move "%RELEASE_DIR%.old" "%RELEASE_DIR%" >nul 2>&1
     popd
     exit /b 1
 )
-rmdir /s /q "%RELEASE_DIR%.old" 2>nul
+
+rem Record what this release is, beside the exe: name, version and build date.
+echo Writing version.txt...
+> "%RELEASE_DIR%\version.txt" (
+    echo %PRETTY%
+    echo V%VERSION%
+    echo Built %BUILD_DATE%
+)
 
 rem config.ini holds the station's database connection and is edited in the field,
 rem so it has to stay beside the exe - which is where each app looks once frozen.
@@ -167,6 +180,10 @@ if /i "%APP_DIR%"=="SkSB_WD" (
 )
 if /i "%APP_DIR%"=="SkSB_BC" (
     call :extra_bc
+    if errorlevel 1 ( popd & exit /b 1 )
+)
+if /i "%APP_DIR%"=="SkSB_HP" (
+    call :extra_hp
     if errorlevel 1 ( popd & exit /b 1 )
 )
 
@@ -240,6 +257,16 @@ exit /b 0
 rem BC station: create the empty data\ folder and start the activity log with just
 rem its header row (read from the app so it cannot drift out of sync with the code).
 :extra_bc
+echo Creating an empty data folder...
+mkdir "%RELEASE_DIR%\data" 2>nul
+echo Resetting the activity log to its header row...
+"%PYTHON%" -c "import csv, sys; from logger import HEADERS; f=open(sys.argv[1], 'w', newline='', encoding='utf-8'); csv.writer(f).writerow(HEADERS); f.close()" "%RELEASE_DIR%\data\activity_log.csv"
+if errorlevel 1 exit /b 1
+exit /b 0
+
+rem HiPot station: create the empty data\ folder and start the activity log with
+rem just its header row (read from the app so it cannot drift out of sync with the code).
+:extra_hp
 echo Creating an empty data folder...
 mkdir "%RELEASE_DIR%\data" 2>nul
 echo Resetting the activity log to its header row...
