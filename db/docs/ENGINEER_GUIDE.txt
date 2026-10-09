@@ -180,6 +180,7 @@
                                        原来写 16 是错的；同时改回 10 行多打字符的记录。
                                        坑：item.serial 上的外键是 NO ACTION，父子谁先改
                                        都不行 → 迁移里临时 DEFERRABLE、改完恢复原状
+  battery_serial_14_id54_migration.sql  补改上一批漏下的那一行（id 54）；此后全库无 16 位
 
   注：`product_unit` / `bc_assembly` / `part_unit` / `unit_subassembly` 已不再是活表 ——
   item_model_migration.sql 把它们并入 `item` / `composition`，旧表改名为 `legacy_*` 保留

@@ -344,12 +344,18 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
     - 公式改了 serial_rule：battery 16 → 14。
     - 同时改了 10 行多打字符的记录：item.id 55~64，
       `1700000026100008` → `17000099990008`（正好 14 位），连带它们的 bs_result /
-      wd_result 一起改。**id 54（1700040026100000）是同一批的第 11 行、不在要求范围内，
-      改完后是全库唯一的 16 位行**，要改随时可改（新值 17000499990000 无冲突）。
+      wd_result 一起改。id 54（1700040026100000）是同一批的第 11 行、当时不在要求范围内，
+      随后按确认补改（见 (21)）。
     - 坑：`item.serial` 上 5 个外键都是 NO ACTION（即时按行检查），父子谁先改都不行 ——
       迁移里把它们临时设成 DEFERRABLE，在 COMMIT 时统一校验，改完恢复原样（schema 不变）。
     迁移前备份 backups/backup_pre_battery_14.dump。
     详见 db/sql/migrations/battery_serial_14_migration.sql、README.md §5(24)。
+(21) battery_serial_14_id54_migration.sql（以 postgres 执行，已生效，2026-10-09）：
+    补改上一批漏下的那一行：item.id 54 `1700040026100000` → `17000499990000`
+    （连带 bs / pc / wd_result 各 1 行）。改完后**全库没有 16 位序列号**了 —— 剩下的
+    异常长度只有 9 月那批手打的试机数据（7 位 2 行、11 位 19 行）。
+    迁移前备份 backups/backup_pre_battery_14_id54.dump。
+    详见 db/sql/migrations/battery_serial_14_id54_migration.sql、README.md §5(25)。
 
 --------------------------------------------------------------------------------
 6. 关键设计决策与理由

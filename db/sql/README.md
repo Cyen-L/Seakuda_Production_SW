@@ -76,6 +76,7 @@ model_battery_view_migration.sql  视图 model_battery：某型号（含子成�
 hipot_tables_migration.sql        HiPot 站（SkSB_HP）：hp_result / hp_detail + employee.hp_access
 serial_length_default_migration.sql  product 23→20 位；length = 0 表示"用默认"（16/16/20）
 battery_serial_14_migration.sql     电池 16→14 位；10 行多打字符的记录改回 14 位
+battery_serial_14_id54_migration.sql  补改上一批漏下的那一行（id 54）；此后全库无 16 位
 ```
 
 **改了结构之后**：跑一遍 `regenerate_schema.py` 把 `schema.sql` 重新导出来，和迁移脚本一起提交 ——
