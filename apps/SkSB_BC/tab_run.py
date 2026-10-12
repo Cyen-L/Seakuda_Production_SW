@@ -13,8 +13,8 @@ from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
                              QLabel, QLineEdit, QComboBox, QPushButton, QGroupBox,
-                             QTableWidget, QTableWidgetItem, QHeaderView,
-                             QMessageBox, QAbstractItemView)
+                             QTableWidget, QTableWidgetItem, QHeaderView, QPlainTextEdit,
+                             QSplitter, QMessageBox, QAbstractItemView)
 
 import config
 import serials
@@ -61,25 +61,12 @@ class RunTab(QWidget):
 
     # ------------------------------ UI ------------------------------
     def init_ui(self):
-        root = QVBoxLayout()
+        """Two panels: the BOM on the left, and on the right the input above the scan.
 
-        head = QFormLayout()
-        self.employee_combo = QComboBox()
-        self.wo_combo = QComboBox()
-        self.wo_combo.currentIndexChanged.connect(self.on_work_order_changed)
-        self.refresh_btn = QPushButton("Refresh work orders")
-        self.refresh_btn.clicked.connect(self.load_work_orders)
-        wo_row = QHBoxLayout()
-        wo_row.addWidget(self.wo_combo, 1)
-        wo_row.addWidget(self.refresh_btn)
-        head.addRow("Employee:", self.employee_combo)
-        head.addRow("Work order:", wo_row)
-        root.addLayout(head)
-
-        self.product_label = QLabel("No work order selected")
-        self.product_label.setStyleSheet("font-weight: bold;")
-        root.addWidget(self.product_label)
-
+        The right-hand panel splits in two - who is working and on what, then the scan field,
+        the buttons that drive it and the box that says what happened.
+        """
+        # --- left: what has to go on the unit -----------------------------------------
         self.bom_group = QGroupBox("Bill of materials")
         bom_layout = QVBoxLayout()
         self.bom_table = QTableWidget()
@@ -93,18 +80,59 @@ class RunTab(QWidget):
         self.bom_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
         bom_layout.addWidget(self.bom_table)
         self.bom_group.setLayout(bom_layout)
-        root.addWidget(self.bom_group, 1)
 
+        # --- right, above: the operator and the work order they are running ------------
+        input_group = QGroupBox("Input")
+        input_layout = QFormLayout()
+        self.employee_combo = QComboBox()
+        self.wo_combo = QComboBox()
+        self.wo_combo.currentIndexChanged.connect(self.on_work_order_changed)
+        self.refresh_btn = QPushButton("Refresh work orders")
+        self.refresh_btn.clicked.connect(self.load_work_orders)
+        wo_row = QHBoxLayout()
+        wo_row.addWidget(self.wo_combo, 1)
+        wo_row.addWidget(self.refresh_btn)
+        input_layout.addRow("Employee:", self.employee_combo)
+        input_layout.addRow("Work order:", wo_row)
+        self.product_label = QLabel("No work order selected")
+        self.product_label.setStyleSheet("font-weight: bold;")
+        input_layout.addRow(self.product_label)
+        input_group.setLayout(input_layout)
+
+        # --- right, below: the scan, the buttons, and what the station has to say ------
+        scan_group = QGroupBox("Scan")
+        scan_layout = QVBoxLayout()
         self.scan_edit = QLineEdit()
-        self.scan_edit.returnPressed.connect(self.on_scan)
+        self.scan_edit.returnPressed.connect(self.on_scan)     # Enter and OK do the same thing
         self.scan_edit.setPlaceholderText(_SCAN_PROMPTS[STATE_IDLE])
         self.scan_edit.setEnabled(False)
-        root.addWidget(self.scan_edit)
+        scan_layout.addWidget(self.scan_edit)
+        self.ok_btn = QPushButton("OK")
+        self.ok_btn.clicked.connect(self.on_scan)
+        self.cancel_btn = QPushButton("Cancel")
+        self.cancel_btn.clicked.connect(self.on_cancel)
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.ok_btn)
+        buttons.addWidget(self.cancel_btn)
+        scan_layout.addLayout(buttons)
+        self.message_box = QPlainTextEdit()
+        self.message_box.setReadOnly(True)
+        scan_layout.addWidget(self.message_box, 1)
+        scan_group.setLayout(scan_layout)
 
-        self.status_label = QLabel(_SCAN_PROMPTS[STATE_IDLE])
-        self.status_label.setStyleSheet("font-size: 13pt;")
-        root.addWidget(self.status_label)
+        right = QSplitter(Qt.Vertical)
+        right.addWidget(input_group)
+        right.addWidget(scan_group)
+        right.setStretchFactor(1, 1)          # the messages get the room, not the form
 
+        panels = QSplitter(Qt.Horizontal)
+        panels.addWidget(self.bom_group)
+        panels.addWidget(right)
+        panels.setStretchFactor(0, 3)         # the BOM is the wider half
+        panels.setStretchFactor(1, 2)
+
+        root = QVBoxLayout()
+        root.addWidget(panels)
         self.setLayout(root)
         self._set_state(STATE_IDLE)
 
@@ -317,7 +345,7 @@ class RunTab(QWidget):
     def _submitted(self, item_id):
         self.log_signal.emit("Write", "Assembly saved",
                              f"serial={self.serial} item={item_id}")
-        self.status_label.setText(f"Saved unit {self.serial} (item {item_id})")
+        self._say(f"Saved unit {self.serial} (item {item_id})")
         self._reset_unit()
         # A fresh unit starts where the first one did: with its own printed serial. Staying in
         # the component state skipped that, and the save then failed on a null serial.
@@ -335,16 +363,27 @@ class RunTab(QWidget):
         self._refresh_bom_table()
 
     # ------------------------------ helpers ------------------------------
+    def _say(self, message):
+        """Add a line to the message box, which keeps the last one in view."""
+        self.message_box.appendPlainText(message)
+
     def _set_state(self, state):
         self.state = state
         ready = state in (STATE_ASSEMBLY, STATE_COMPONENT)
         self.scan_edit.setEnabled(ready)
         self.scan_edit.setPlaceholderText(_SCAN_PROMPTS[state])
+        self.ok_btn.setEnabled(ready)
+        self.cancel_btn.setEnabled(ready)
+        self._say(_SCAN_PROMPTS[state])
         if ready:
-            self.status_label.setText(_SCAN_PROMPTS[state])
             self.scan_edit.setFocus()
-        else:
-            self.status_label.setText(_SCAN_PROMPTS[state])
+
+    def on_cancel(self):
+        """Drop what has been scanned for this unit and start again from a unit serial."""
+        self.scan_edit.clear()
+        self._reset_unit()
+        self._set_state(STATE_ASSEMBLY if self.session else STATE_IDLE)
+        self._say("Unit cancelled - scan the unit serial to start again")
 
     def _refresh_bom_table(self):
         """The unit on the first row, then one row per component the BOM asks for.
@@ -370,7 +409,7 @@ class RunTab(QWidget):
                 self.bom_table.setItem(r, c, item)
 
     def _warn(self, message):
-        self.status_label.setText(message)
+        self._say(message)
         self.log_signal.emit("Warning", "Scan rejected", message)
         self.scan_edit.setFocus()
 
