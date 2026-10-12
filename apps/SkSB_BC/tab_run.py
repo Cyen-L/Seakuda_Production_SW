@@ -35,9 +35,9 @@ _SCAN_PROMPTS = {
     STATE_IDLE: "Select a work order first",
 }
 
-# The BOM is laid out as columns: the unit being built, then one column per component the
-# BOM asks for. The unit's serial is yellow so the operator sees which one they are building,
-# a slot that has its serial is green, and one still waiting is red.
+# One row per BOM line. The first column is the serial of the unit being built (yellow), so
+# the operator sees which one they are working on; then one column per component the line
+# needs (green once its serial is in, red while it is still waiting); then what the line is.
 _UNIT_COLOUR = QColor(255, 250, 205)          # light yellow: the unit being built
 _DONE_COLOUR = QColor(210, 240, 210)          # light green: this slot has its serial
 _PENDING_COLOUR = QColor(255, 214, 214)       # light red: this slot is still waiting
@@ -324,37 +324,41 @@ class RunTab(QWidget):
             self.status_label.setText(_SCAN_PROMPTS[state])
 
     def _refresh_bom_table(self):
-        """The unit being built, then a column per component slot the BOM asks for.
+        """One row per BOM line, one serial column per component that line needs.
 
-        One column per slot is what makes a component needed three times three columns, each
-        carrying its own serial - and what tells the operator which component a serial belongs
-        to is the heading over it. The colour says the state of each: the unit's serial is
-        yellow, a slot with a serial is green, one still waiting is red.
+        The first column carries the serial of the unit being built - the same value down the
+        whole column, because the table is that one unit - so the operator can see which one
+        they are on. Then come as many serial columns as the longest line needs: a line asking
+        for three of something gets three of them, each holding its own code, and a cell a line
+        does not need is left empty. That is what took the place of the "needed" count.
         """
         rows = self.session.summary() if self.session else []
-        slots = []
-        for kind, model, codes, expected in rows:
-            slots.extend((kind, model, code)
-                         for code in codes[:expected] + [''] * max(0, expected - len(codes)))
+        slots = max([expected for _, _, _, expected in rows] or [0])
+        labels = ['Serial Number'] if slots == 1 else [f'Serial {n}' for n in range(1, slots + 1)]
 
         self.bom_table.clear()
-        self.bom_table.setColumnCount(1 + len(slots))
-        self.bom_table.setHorizontalHeaderLabels(
-            ['Unit Serial'] + [f'{model}\n{self.model_names.get(model, "")}'.strip()
-                               for _, model, _ in slots])
+        self.bom_table.setColumnCount(1 + slots + 3)
+        self.bom_table.setHorizontalHeaderLabels(['Unit Serial'] + labels
+                                                 + ['Kind', 'Model', 'Name'])
+        self.bom_table.setRowCount(len(rows))
         header = self.bom_table.horizontalHeader()
         for col in range(self.bom_table.columnCount() - 1):
             header.setSectionResizeMode(col, QHeaderView.ResizeToContents)
         if self.bom_table.columnCount():
             header.setSectionResizeMode(self.bom_table.columnCount() - 1, QHeaderView.Stretch)
 
-        unit = QTableWidgetItem(self.serial or '')
-        unit.setBackground(_UNIT_COLOUR)
-        self.bom_table.setItem(0, 0, unit)
-        for col, (_, _, code) in enumerate(slots, start=1):
-            item = QTableWidgetItem(code)
-            item.setBackground(_DONE_COLOUR if code else _PENDING_COLOUR)
-            self.bom_table.setItem(0, col, item)
+        for r, (kind, model, codes, expected) in enumerate(rows):
+            unit = QTableWidgetItem(self.serial or '')
+            unit.setBackground(_UNIT_COLOUR)
+            self.bom_table.setItem(r, 0, unit)
+            for i in range(expected):
+                code = codes[i] if i < len(codes) else ''
+                item = QTableWidgetItem(code)
+                item.setBackground(_DONE_COLOUR if code else _PENDING_COLOUR)
+                self.bom_table.setItem(r, 1 + i, item)
+            for c, value in enumerate((kind, model, self.model_names.get(model, '')),
+                                      start=1 + slots):
+                self.bom_table.setItem(r, c, QTableWidgetItem(value))
 
     def _warn(self, message):
         self.status_label.setText(message)
