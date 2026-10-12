@@ -128,6 +128,11 @@ def fetch_product_bom(product_model_id):
         for kind, model, quantity, name in cur.fetchall():
             lines[(kind, model)] = quantity
             names[model] = name or ''
+        # The product's own name as well: the BOM table's first row is the unit being built.
+        cur.execute('SELECT name FROM model WHERE id = %s', (product_model_id,))
+        row = cur.fetchone()
+        if row is not None:
+            names[product_model_id] = row[0] or ''
         return lines, names
     finally:
         conn.close()
@@ -172,17 +177,6 @@ def fetch_item_ids(serials):
         conn.close()
 
 
-def serial_in_use(product_serial):
-    """True when an item already carries this serial."""
-    conn = get_connection()
-    try:
-        cur = conn.cursor()
-        cur.execute('SELECT 1 FROM item WHERE serial = %s', (product_serial,))
-        return cur.fetchone() is not None
-    finally:
-        conn.close()
-
-
 def component_status(serial):
     """(is this serial an item, is it fitted in a unit right now).
 
@@ -216,6 +210,34 @@ def component_status(serial):
         conn.close()
 
 
+def find_unit(product_serial):
+    """The components already fitted in this unit, or None when it is not one.
+
+    A unit that already exists is one somebody has started - the application was closed
+    mid-assembly, or it came back for repair - so the station shows what is in it and lets the
+    operator carry on with what is missing. None means the serial is still free, which is the
+    ordinary case of a new unit.
+
+    Returns [(kind, model id, serial)] for the components with a live composition row.
+    """
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute('SELECT id FROM item WHERE serial = %s', (product_serial,))
+        row = cur.fetchone()
+        if row is None:
+            return None
+        cur.execute('SELECT m.kind, m.id, c.serial'
+                    ' FROM composition co'
+                    ' JOIN item c ON c.id = co.component_item_id'
+                    ' JOIN model m ON m.id = c.model_id'
+                    ' WHERE co.parent_item_id = %s AND co.removed_at IS NULL'
+                    ' ORDER BY m.kind, m.id, c.serial', (row[0],))
+        return [(kind, model, code) for kind, model, code in cur.fetchall()]
+    finally:
+        conn.close()
+
+
 def save_assembly(employee_id, wo_id, product_model_id, product_serial, produced_time,
                   components):
     """Write one assembled unit in a single transaction.
@@ -225,12 +247,17 @@ def save_assembly(employee_id, wo_id, product_model_id, product_serial, produced
     unit is reachable by its serial straight away. An item is never assumed: the
     product gets a new one, and each component is linked to the item it already is.
 
+    A unit whose serial is already an item is one this station started earlier, or one come
+    back for repair: the components go on that same unit rather than a second one, and any
+    component already fitted in it is left as it is - the operator carried it over from the
+    table, not from a fresh scan.
+
     components: (kind, model, ref) triples - for a part, ref is the scanned barcode
     (the item is created here the first time the part is used); for a battery or a
     sub-assembly, ref is the item id the caller resolved, because those are made and
     registered by an earlier station.
 
-    Returns the new product item id.
+    Returns the product item id.
     """
     conn = get_connection()
     try:
@@ -238,17 +265,23 @@ def save_assembly(employee_id, wo_id, product_model_id, product_serial, produced
             with conn.cursor() as cur:
                 cur.execute(
                     'INSERT INTO item (serial, model_id, work_order_id, registered_at,'
-                    ' registered_by) VALUES (%s, %s, %s, %s, %s) RETURNING id',
+                    ' registered_by) VALUES (%s, %s, %s, %s, %s)'
+                    ' ON CONFLICT (serial) DO NOTHING',
                     (product_serial, product_model_id, wo_id, produced_time, employee_id))
+                cur.execute('SELECT id FROM item WHERE serial = %s', (product_serial,))
                 product_item = cur.fetchone()[0]
                 for kind, model, ref in components:
                     if kind == KIND_PART:
                         component_item = _item_id_for_part(cur, ref, model)
                     else:                           # a battery or a sub-assembly
                         component_item = ref
+                    # A component already in the unit is skipped: one part cannot be in two
+                    # units at once, and this is the same one coming round again.
                     cur.execute(
                         'INSERT INTO composition (parent_item_id, component_item_id,'
-                        ' installed_at, installed_by) VALUES (%s, %s, %s, %s)',
+                        ' installed_at, installed_by) VALUES (%s, %s, %s, %s)'
+                        ' ON CONFLICT (component_item_id) WHERE removed_at IS NULL'
+                        ' DO NOTHING',
                         (product_item, component_item, produced_time, employee_id))
         return product_item
     finally:

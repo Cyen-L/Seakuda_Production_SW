@@ -116,9 +116,9 @@ class DataStore(QObject):
         """{serial: item id} for the serials already registered as items."""
         return self._guarded(database.fetch_item_ids, serials)
 
-    def serial_in_use(self, product_serial):
-        """True when an item already carries this serial."""
-        return self._guarded(database.serial_in_use, product_serial)
+    def find_unit(self, product_serial):
+        """The components already fitted in this unit, or None when it is not one."""
+        return self._guarded(database.find_unit, product_serial)
 
     def component_status(self, serial):
         """(is this serial an item, is it fitted in a unit right now)."""

@@ -35,12 +35,10 @@ _SCAN_PROMPTS = {
     STATE_IDLE: "Select a work order first",
 }
 
-# One row per BOM line. The first column is the serial of the unit being built (yellow), so
-# the operator sees which one they are working on; then one column per component the line
-# needs (green once its serial is in, red while it is still waiting); then what the line is.
-_UNIT_COLOUR = QColor(255, 250, 205)          # light yellow: the unit being built
-_DONE_COLOUR = QColor(210, 240, 210)          # light green: this slot has its serial
-_PENDING_COLOUR = QColor(255, 214, 214)       # light red: this slot is still waiting
+# One row per thing that goes on the unit, and the whole row says whether its serial is in:
+# light green when it is, light red while it is still waiting.
+_DONE_COLOUR = QColor(210, 240, 210)          # light green: this row has its serial
+_PENDING_COLOUR = QColor(255, 214, 214)       # light red: this row is still waiting
 
 
 class RunTab(QWidget):
@@ -85,10 +83,14 @@ class RunTab(QWidget):
         self.bom_group = QGroupBox("Bill of materials")
         bom_layout = QVBoxLayout()
         self.bom_table = QTableWidget()
-        self.bom_table.setRowCount(1)
+        self.bom_table.setColumnCount(4)
+        self.bom_table.setHorizontalHeaderLabels(['Kind', 'Model', 'Name', 'Serial Number'])
         self.bom_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.bom_table.setSelectionMode(QAbstractItemView.NoSelection)
         self.bom_table.verticalHeader().setVisible(False)
+        for col in range(3):
+            self.bom_table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeToContents)
+        self.bom_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
         bom_layout.addWidget(self.bom_table)
         self.bom_group.setLayout(bom_layout)
         root.addWidget(self.bom_group, 1)
@@ -220,18 +222,35 @@ class RunTab(QWidget):
             self._warn(f"{serial}: product {model} is not this work order's "
                        f"{self.product_id} nor one of its sub-products")
             return
-        # A duplicate serial is the one thing the cache cannot see; ask the database.
-        tasks.run_in_background(lambda: self.store.serial_in_use(serial),
-                                lambda used: self._assembly_serial_checked(serial, used),
+        # A serial that is already a unit is one this station started earlier; anything else
+        # leaves the serial free for a new one. Either way the table shows where the unit stands.
+        tasks.run_in_background(lambda: self.store.find_unit(serial),
+                                lambda found: self._unit_loaded(serial, found),
                                 self._load_failed, parent=self)
 
-    def _assembly_serial_checked(self, serial, used):
-        if used:
-            self._warn(f"{serial} is already in the database")
-            return
+    def _unit_loaded(self, serial, found):
+        """A new serial starts an empty unit; one already built shows what it holds.
+
+        found is None for a serial that is not yet an item - the ordinary case, and the unit is
+        scanned from scratch. Otherwise the unit exists: its components are put on the table in
+        green, and if nothing is missing the operator is told it is already assembled.
+        """
         self.serial = serial
-        self._refresh_bom_table()       # the unit's serial is shown from the moment it is scanned
+        for kind, model, code in found or ():
+            try:
+                self.session.accept(kind, model, code)
+            except ScanProblem:
+                # A component this product's BOM no longer lists. It is in the unit, but there
+                # is no row here to show it on.
+                continue
+        self._refresh_bom_table()
         self.log_signal.emit("Scan", "Unit serial", serial)
+        if found is not None and self.session.complete():
+            # State first, then the message: _set_state writes its prompt into the status line,
+            # and "already assembled" is the thing the operator needs to read.
+            self._set_state(STATE_ASSEMBLY)      # ask for the next unit rather than scans
+            self._warn(f"{serial} is already assembled - nothing is missing on it")
+            return
         self._set_state(STATE_COMPONENT)
 
     def _accept_component(self, code):
@@ -324,41 +343,27 @@ class RunTab(QWidget):
             self.status_label.setText(_SCAN_PROMPTS[state])
 
     def _refresh_bom_table(self):
-        """One row per BOM line, one serial column per component that line needs.
+        """The unit on the first row, then one row per component the BOM asks for.
 
-        The first column carries the serial of the unit being built - the same value down the
-        whole column, because the table is that one unit - so the operator can see which one
-        they are on. Then come as many serial columns as the longest line needs: a line asking
-        for three of something gets three of them, each holding its own code, and a cell a line
-        does not need is left empty. That is what took the place of the "needed" count.
+        Four columns - what the thing is, and the serial that went on it. A row is painted
+        light green once it has its serial and light red while it is still waiting, so the
+        state of the whole unit reads at a glance rather than one cell at a time. A component
+        needed three times is three rows, because the unit needs three of it.
         """
-        rows = self.session.summary() if self.session else []
-        slots = max([expected for _, _, _, expected in rows] or [0])
-        labels = ['Serial Number'] if slots == 1 else [f'Serial {n}' for n in range(1, slots + 1)]
+        data = [(kind, model, code)
+                for kind, model, codes, expected in (self.session.summary() if self.session else [])
+                for code in codes[:expected] + [''] * max(0, expected - len(codes))]
+        rows = [('product', self.product_id or '', self.serial or '')]
+        rows += [(kind, model, code) for kind, model, code in data]
 
-        self.bom_table.clear()
-        self.bom_table.setColumnCount(1 + slots + 3)
-        self.bom_table.setHorizontalHeaderLabels(['Unit Serial'] + labels
-                                                 + ['Kind', 'Model', 'Name'])
+        self.bom_table.clearContents()
         self.bom_table.setRowCount(len(rows))
-        header = self.bom_table.horizontalHeader()
-        for col in range(self.bom_table.columnCount() - 1):
-            header.setSectionResizeMode(col, QHeaderView.ResizeToContents)
-        if self.bom_table.columnCount():
-            header.setSectionResizeMode(self.bom_table.columnCount() - 1, QHeaderView.Stretch)
-
-        for r, (kind, model, codes, expected) in enumerate(rows):
-            unit = QTableWidgetItem(self.serial or '')
-            unit.setBackground(_UNIT_COLOUR)
-            self.bom_table.setItem(r, 0, unit)
-            for i in range(expected):
-                code = codes[i] if i < len(codes) else ''
-                item = QTableWidgetItem(code)
-                item.setBackground(_DONE_COLOUR if code else _PENDING_COLOUR)
-                self.bom_table.setItem(r, 1 + i, item)
-            for c, value in enumerate((kind, model, self.model_names.get(model, '')),
-                                      start=1 + slots):
-                self.bom_table.setItem(r, c, QTableWidgetItem(value))
+        for r, (kind, model, code) in enumerate(rows):
+            colour = _DONE_COLOUR if code else _PENDING_COLOUR
+            for c, value in enumerate((kind, model, self.model_names.get(model, ''), code)):
+                item = QTableWidgetItem(value)
+                item.setBackground(colour)
+                self.bom_table.setItem(r, c, item)
 
     def _warn(self, message):
         self.status_label.setText(message)
