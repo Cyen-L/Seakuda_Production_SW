@@ -35,10 +35,10 @@ _SCAN_PROMPTS = {
     STATE_IDLE: "Select a work order first",
 }
 
-# A BOM line goes green once every part on it is scanned, and stays red while something is
-# still missing, so what is left to do shows without reading the counts.
-_LINE_DONE_COLOUR = QColor(210, 240, 210)     # light green
-_LINE_OPEN_COLOUR = QColor(255, 214, 214)     # light red
+# One row per slot the BOM asks for, and the colour says whether that slot has its serial
+# yet: green when it does, yellow while it is still waiting.
+_DONE_COLOUR = QColor(210, 240, 210)          # light green
+_PENDING_COLOUR = QColor(255, 250, 205)       # light yellow
 
 
 class RunTab(QWidget):
@@ -83,15 +83,14 @@ class RunTab(QWidget):
         self.bom_group = QGroupBox("Bill of materials")
         bom_layout = QVBoxLayout()
         self.bom_table = QTableWidget()
-        self.bom_table.setColumnCount(6)
-        self.bom_table.setHorizontalHeaderLabels(
-            ["Kind", "Model", "Name", "Serial Number", "Scanned", "Needed"])
+        self.bom_table.setColumnCount(4)
+        self.bom_table.setHorizontalHeaderLabels(["Serial Number", "Kind", "Model", "Name"])
         self.bom_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.bom_table.setSelectionMode(QAbstractItemView.NoSelection)
         self.bom_table.verticalHeader().setVisible(False)
-        for col in range(5):
+        for col in range(3):
             self.bom_table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeToContents)
-        self.bom_table.horizontalHeader().setSectionResizeMode(5, QHeaderView.Stretch)
+        self.bom_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
         bom_layout.addWidget(self.bom_table)
         self.bom_group.setLayout(bom_layout)
         root.addWidget(self.bom_group, 1)
@@ -326,18 +325,24 @@ class RunTab(QWidget):
             self.status_label.setText(_SCAN_PROMPTS[state])
 
     def _refresh_bom_table(self):
+        """One row per slot the BOM asks for - that is what took the place of the counts.
+
+        A line needing three of something is three rows, so each unit has a row of its own to
+        carry its serial; a row without one is a unit still to scan.
+        """
         rows = self.session.summary() if self.session else []
-        self.bom_table.setRowCount(len(rows))
-        for r, (kind, model, codes, expected) in enumerate(rows):
+        self.bom_table.setRowCount(sum(expected for _, _, _, expected in rows))
+        r = 0
+        for kind, model, codes, expected in rows:
             name = self.model_names.get(model, '')
-            # The codes, not just the count: which physical part went on this line is what
-            # a wrong scan is spotted by before the unit is saved.
-            values = (kind, model, name, ', '.join(codes), str(len(codes)), str(expected))
-            colour = _LINE_DONE_COLOUR if len(codes) >= expected else _LINE_OPEN_COLOUR
-            for c, value in enumerate(values):
-                item = QTableWidgetItem(value)
-                item.setBackground(colour)
-                self.bom_table.setItem(r, c, item)
+            for slot in range(expected):
+                code = codes[slot] if slot < len(codes) else ''
+                colour = _DONE_COLOUR if code else _PENDING_COLOUR
+                for c, value in enumerate((code, kind, model, name)):
+                    item = QTableWidgetItem(value)
+                    item.setBackground(colour)
+                    self.bom_table.setItem(r, c, item)
+                r += 1
 
     def _warn(self, message):
         self.status_label.setText(message)
