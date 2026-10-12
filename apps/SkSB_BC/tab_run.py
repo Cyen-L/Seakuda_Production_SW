@@ -10,6 +10,7 @@ in one transaction as soon as the BOM is complete.
 import datetime
 
 from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
                              QLabel, QLineEdit, QComboBox, QPushButton, QGroupBox,
                              QTableWidget, QTableWidgetItem, QHeaderView,
@@ -33,6 +34,11 @@ _SCAN_PROMPTS = {
     STATE_SUBMITTING: "Saving...",
     STATE_IDLE: "Select a work order first",
 }
+
+# A BOM line goes green once every part on it is scanned, and stays red while something is
+# still missing, so what is left to do shows without reading the counts.
+_LINE_DONE_COLOUR = QColor(210, 240, 210)     # light green
+_LINE_OPEN_COLOUR = QColor(255, 214, 214)     # light red
 
 
 class RunTab(QWidget):
@@ -77,14 +83,15 @@ class RunTab(QWidget):
         self.bom_group = QGroupBox("Bill of materials")
         bom_layout = QVBoxLayout()
         self.bom_table = QTableWidget()
-        self.bom_table.setColumnCount(5)
-        self.bom_table.setHorizontalHeaderLabels(["Kind", "Model", "Name", "Scanned", "Needed"])
+        self.bom_table.setColumnCount(6)
+        self.bom_table.setHorizontalHeaderLabels(
+            ["Kind", "Model", "Name", "Serial Number", "Scanned", "Needed"])
         self.bom_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.bom_table.setSelectionMode(QAbstractItemView.NoSelection)
         self.bom_table.verticalHeader().setVisible(False)
-        for col in range(4):
+        for col in range(5):
             self.bom_table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeToContents)
-        self.bom_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.Stretch)
+        self.bom_table.horizontalHeader().setSectionResizeMode(5, QHeaderView.Stretch)
         bom_layout.addWidget(self.bom_table)
         self.bom_group.setLayout(bom_layout)
         root.addWidget(self.bom_group, 1)
@@ -238,13 +245,25 @@ class RunTab(QWidget):
             self._warn(f"{code}: model {model} is not in the bill of materials")
             return
         if kind == serials.KIND_PART:
-            self._accept(kind, model, code)     # its item is made when the unit is saved
+            # A part has no item until it is built in, so it cannot be checked for existing -
+            # but it must not be sitting in another unit already, which is the mistake this
+            # catches (and which the database would refuse at save time anyway).
+            tasks.run_in_background(lambda: self.store.part_installed(code),
+                                    lambda fitted: self._part_checked(kind, model, code, fitted),
+                                    self._load_failed, parent=self)
             return
         # A battery or a sub-assembly was made and registered by an earlier station,
         # so the scan is only good once the database confirms the item exists.
         tasks.run_in_background(lambda: self.store.item_exists(code),
                                 lambda found: self._component_checked(kind, model, code, found),
                                 self._load_failed, parent=self)
+
+    def _part_checked(self, kind, model, code, fitted):
+        if fitted:
+            self._warn(f"{code}: already fitted in another unit - "
+                       f"take it out of that one first")
+            return
+        self._accept(kind, model, code)
 
     def _component_checked(self, kind, model, code, found):
         if not found:
@@ -316,10 +335,16 @@ class RunTab(QWidget):
     def _refresh_bom_table(self):
         rows = self.session.summary() if self.session else []
         self.bom_table.setRowCount(len(rows))
-        for r, (kind, model, scanned, expected) in enumerate(rows):
+        for r, (kind, model, codes, expected) in enumerate(rows):
             name = self.model_names.get(model, '')
-            for c, value in enumerate((kind, model, name, str(scanned), str(expected))):
-                self.bom_table.setItem(r, c, QTableWidgetItem(value))
+            # The codes, not just the count: which physical part went on this line is what
+            # a wrong scan is spotted by before the unit is saved.
+            values = (kind, model, name, ', '.join(codes), str(len(codes)), str(expected))
+            colour = _LINE_DONE_COLOUR if len(codes) >= expected else _LINE_OPEN_COLOUR
+            for c, value in enumerate(values):
+                item = QTableWidgetItem(value)
+                item.setBackground(colour)
+                self.bom_table.setItem(r, c, item)
 
     def _warn(self, message):
         self.status_label.setText(message)

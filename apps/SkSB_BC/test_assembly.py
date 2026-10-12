@@ -14,7 +14,18 @@ def _session():
 def test_a_component_in_the_bom_is_accepted():
     s = _session()
     s.accept(KIND_PART, '410025', '41002526100001')
-    assert s.summary() == [(KIND_PART, '410025', 1, 1), (KIND_PRODUCT, '905051', 0, 1)]
+    assert s.summary() == [(KIND_PART, '410025', ['41002526100001'], 1),
+                           (KIND_PRODUCT, '905051', [], 1)]
+
+
+def test_summary_carries_the_codes_of_a_line_needing_more_than_one():
+    """The BOM table shows which serials went on a line, so they travel with it."""
+    s = AssemblySession('901050', {(KIND_PART, '410025'): 2})
+    s.accept(KIND_PART, '410025', '41002500000001')
+    assert s.summary() == [(KIND_PART, '410025', ['41002500000001'], 2)]
+    s.accept(KIND_PART, '410025', '41002500000002')
+    assert s.summary() == [(KIND_PART, '410025',
+                            ['41002500000001', '41002500000002'], 2)]
 
 
 def test_a_component_outside_the_bom_is_refused():
@@ -70,7 +81,7 @@ def test_a_battery_is_a_bom_line_like_any_other():
     # product 905051 = one battery (170000) + one raw part (410067). Nothing about the
     # battery is special any more: it is a line in the same BOM.
     s = AssemblySession('905051', {(KIND_BATTERY, '170000'): 1, (KIND_PART, '410067'): 1})
-    assert s.summary() == [(KIND_BATTERY, '170000', 0, 1), (KIND_PART, '410067', 0, 1)]
+    assert s.summary() == [(KIND_BATTERY, '170000', [], 1), (KIND_PART, '410067', [], 1)]
     s.accept(KIND_PART, '410067', '41006726100001')
     assert not s.complete()
     s.accept(KIND_BATTERY, '170000', '17000026100001')
@@ -91,6 +102,7 @@ def test_a_battery_of_another_model_is_refused():
 
 if __name__ == '__main__':
     test_a_component_in_the_bom_is_accepted()
+    test_summary_carries_the_codes_of_a_line_needing_more_than_one()
     test_a_component_outside_the_bom_is_refused()
     test_the_same_code_twice_is_refused()
     test_more_than_the_quantity_is_refused()

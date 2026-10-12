@@ -199,6 +199,26 @@ def item_exists(serial):
         conn.close()
 
 
+def part_installed(serial):
+    """True when this part is fitted in a unit right now.
+
+    Not the same question as "is this serial an item": a part has no item until it is first
+    built into something, and a part taken out, repaired and fitted again keeps the same one
+    - which is the whole point of composition carrying removed_at. What cannot happen is the
+    same part being in two units at once, and that live row is what this asks about (the
+    database guards it with uq_composition_live as well).
+    """
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute('SELECT 1 FROM item i'
+                    ' JOIN composition c ON c.component_item_id = i.id'
+                    ' WHERE i.serial = %s AND c.removed_at IS NULL', (serial,))
+        return cur.fetchone() is not None
+    finally:
+        conn.close()
+
+
 def save_assembly(employee_id, wo_id, product_model_id, product_serial, produced_time,
                   components):
     """Write one assembled unit in a single transaction.

@@ -54,6 +54,10 @@ class AssemblySession:
         return rows
 
     def summary(self):
-        """(kind, model, scanned, expected) per line, for the operator display."""
-        return [(kind, model, len(self._codes.get((kind, model), [])), qty)
+        """(kind, model, [codes], expected) per line, for the operator display.
+
+        The codes travel with the line so the station can show which physical part went on
+        it; the count the display needs is ``len(codes)``.
+        """
+        return [(kind, model, list(self._codes.get((kind, model), [])), qty)
                 for (kind, model), qty in sorted(self.expected.items())]
