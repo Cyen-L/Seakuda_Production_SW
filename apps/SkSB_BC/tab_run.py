@@ -35,10 +35,12 @@ _SCAN_PROMPTS = {
     STATE_IDLE: "Select a work order first",
 }
 
-# One row per slot the BOM asks for, and the colour says whether that slot has its serial
-# yet: green when it does, yellow while it is still waiting.
-_DONE_COLOUR = QColor(210, 240, 210)          # light green
-_PENDING_COLOUR = QColor(255, 250, 205)       # light yellow
+# The BOM is laid out as columns: the unit being built, then one column per component the
+# BOM asks for. The unit's serial is yellow so the operator sees which one they are building,
+# a slot that has its serial is green, and one still waiting is red.
+_UNIT_COLOUR = QColor(255, 250, 205)          # light yellow: the unit being built
+_DONE_COLOUR = QColor(210, 240, 210)          # light green: this slot has its serial
+_PENDING_COLOUR = QColor(255, 214, 214)       # light red: this slot is still waiting
 
 
 class RunTab(QWidget):
@@ -83,14 +85,10 @@ class RunTab(QWidget):
         self.bom_group = QGroupBox("Bill of materials")
         bom_layout = QVBoxLayout()
         self.bom_table = QTableWidget()
-        self.bom_table.setColumnCount(4)
-        self.bom_table.setHorizontalHeaderLabels(["Serial Number", "Kind", "Model", "Name"])
+        self.bom_table.setRowCount(1)
         self.bom_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.bom_table.setSelectionMode(QAbstractItemView.NoSelection)
         self.bom_table.verticalHeader().setVisible(False)
-        for col in range(3):
-            self.bom_table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeToContents)
-        self.bom_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
         bom_layout.addWidget(self.bom_table)
         self.bom_group.setLayout(bom_layout)
         root.addWidget(self.bom_group, 1)
@@ -232,6 +230,7 @@ class RunTab(QWidget):
             self._warn(f"{serial} is already in the database")
             return
         self.serial = serial
+        self._refresh_bom_table()       # the unit's serial is shown from the moment it is scanned
         self.log_signal.emit("Scan", "Unit serial", serial)
         self._set_state(STATE_COMPONENT)
 
@@ -325,24 +324,37 @@ class RunTab(QWidget):
             self.status_label.setText(_SCAN_PROMPTS[state])
 
     def _refresh_bom_table(self):
-        """One row per slot the BOM asks for - that is what took the place of the counts.
+        """The unit being built, then a column per component slot the BOM asks for.
 
-        A line needing three of something is three rows, so each unit has a row of its own to
-        carry its serial; a row without one is a unit still to scan.
+        One column per slot is what makes a component needed three times three columns, each
+        carrying its own serial - and what tells the operator which component a serial belongs
+        to is the heading over it. The colour says the state of each: the unit's serial is
+        yellow, a slot with a serial is green, one still waiting is red.
         """
         rows = self.session.summary() if self.session else []
-        self.bom_table.setRowCount(sum(expected for _, _, _, expected in rows))
-        r = 0
+        slots = []
         for kind, model, codes, expected in rows:
-            name = self.model_names.get(model, '')
-            for slot in range(expected):
-                code = codes[slot] if slot < len(codes) else ''
-                colour = _DONE_COLOUR if code else _PENDING_COLOUR
-                for c, value in enumerate((code, kind, model, name)):
-                    item = QTableWidgetItem(value)
-                    item.setBackground(colour)
-                    self.bom_table.setItem(r, c, item)
-                r += 1
+            slots.extend((kind, model, code)
+                         for code in codes[:expected] + [''] * max(0, expected - len(codes)))
+
+        self.bom_table.clear()
+        self.bom_table.setColumnCount(1 + len(slots))
+        self.bom_table.setHorizontalHeaderLabels(
+            ['Unit Serial'] + [f'{model}\n{self.model_names.get(model, "")}'.strip()
+                               for _, model, _ in slots])
+        header = self.bom_table.horizontalHeader()
+        for col in range(self.bom_table.columnCount() - 1):
+            header.setSectionResizeMode(col, QHeaderView.ResizeToContents)
+        if self.bom_table.columnCount():
+            header.setSectionResizeMode(self.bom_table.columnCount() - 1, QHeaderView.Stretch)
+
+        unit = QTableWidgetItem(self.serial or '')
+        unit.setBackground(_UNIT_COLOUR)
+        self.bom_table.setItem(0, 0, unit)
+        for col, (_, _, code) in enumerate(slots, start=1):
+            item = QTableWidgetItem(code)
+            item.setBackground(_DONE_COLOUR if code else _PENDING_COLOUR)
+            self.bom_table.setItem(0, col, item)
 
     def _warn(self, message):
         self.status_label.setText(message)
