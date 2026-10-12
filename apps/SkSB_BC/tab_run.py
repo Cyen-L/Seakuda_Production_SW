@@ -307,7 +307,9 @@ class RunTab(QWidget):
                              f"serial={self.serial} item={item_id}")
         self.status_label.setText(f"Saved unit {self.serial} (item {item_id})")
         self._reset_unit()
-        self._set_state(STATE_COMPONENT if self.session else STATE_IDLE)
+        # A fresh unit starts where the first one did: with its own printed serial. Staying in
+        # the component state skipped that, and the save then failed on a null serial.
+        self._set_state(STATE_ASSEMBLY if self.session else STATE_IDLE)
 
     def _submit_failed(self, error):
         # Keep the scans so the operator can retry; Enter on the empty box re-saves.
