@@ -183,38 +183,35 @@ def serial_in_use(product_serial):
         conn.close()
 
 
-def item_exists(serial):
-    """True when this serial is already an item.
+def component_status(serial):
+    """(is this serial an item, is it fitted in a unit right now).
 
-    A battery and a sub-assembly are registered by an earlier station and have to
-    exist before they are built into anything. A raw part does not: BC creates its
-    item the first time it is scanned.
+    Both facts in one round trip, because a scan needs both and each kind of component
+    answers them differently:
+
+      * a raw part has no item until it is first built into something, and a part taken out,
+        repaired and fitted again keeps the same one - that is what composition.removed_at is
+        for, so for a part only the second fact matters;
+      * a battery is registered by BS and a sub-assembly by an earlier BC, so both have to
+        exist before they can be built into anything;
+      * and none of the three may be sitting in another unit at the same time. That is a live
+        composition row, and the same thing the database refuses at save time through
+        uq_composition_live - asking here is what turns it into a message at the scan.
+
+    Asking only "does this serial exist" was the bug: a battery already built into another
+    unit exists, so it was accepted, and the operator only found out when the save failed.
     """
     conn = get_connection()
     try:
         cur = conn.cursor()
-        cur.execute('SELECT 1 FROM item WHERE serial = %s', (serial,))
-        return cur.fetchone() is not None
-    finally:
-        conn.close()
-
-
-def part_installed(serial):
-    """True when this part is fitted in a unit right now.
-
-    Not the same question as "is this serial an item": a part has no item until it is first
-    built into something, and a part taken out, repaired and fitted again keeps the same one
-    - which is the whole point of composition carrying removed_at. What cannot happen is the
-    same part being in two units at once, and that live row is what this asks about (the
-    database guards it with uq_composition_live as well).
-    """
-    conn = get_connection()
-    try:
-        cur = conn.cursor()
-        cur.execute('SELECT 1 FROM item i'
-                    ' JOIN composition c ON c.component_item_id = i.id'
-                    ' WHERE i.serial = %s AND c.removed_at IS NULL', (serial,))
-        return cur.fetchone() is not None
+        cur.execute(
+            'SELECT'
+            '  EXISTS (SELECT 1 FROM item WHERE serial = %s),'
+            '  EXISTS (SELECT 1 FROM item i'
+            '            JOIN composition c ON c.component_item_id = i.id'
+            '           WHERE i.serial = %s AND c.removed_at IS NULL)',
+            (serial, serial))
+        return cur.fetchone()
     finally:
         conn.close()
 

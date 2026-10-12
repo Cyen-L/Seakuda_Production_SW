@@ -244,29 +244,20 @@ class RunTab(QWidget):
         if (kind, model) not in self.session.expected:
             self._warn(f"{code}: model {model} is not in the bill of materials")
             return
-        if kind == serials.KIND_PART:
-            # A part has no item until it is built in, so it cannot be checked for existing -
-            # but it must not be sitting in another unit already, which is the mistake this
-            # catches (and which the database would refuse at save time anyway).
-            tasks.run_in_background(lambda: self.store.part_installed(code),
-                                    lambda fitted: self._part_checked(kind, model, code, fitted),
-                                    self._load_failed, parent=self)
-            return
-        # A battery or a sub-assembly was made and registered by an earlier station,
-        # so the scan is only good once the database confirms the item exists.
-        tasks.run_in_background(lambda: self.store.item_exists(code),
-                                lambda found: self._component_checked(kind, model, code, found),
+        # One question for every kind of component: is this thing already sitting in a unit,
+        # and - for the kinds an earlier station registers - does it exist at all? The answer
+        # decides; a part is not expected to exist yet, but nothing may be in two units.
+        tasks.run_in_background(lambda: self.store.component_status(code),
+                                lambda status: self._component_checked(kind, model, code, status),
                                 self._load_failed, parent=self)
 
-    def _part_checked(self, kind, model, code, fitted):
+    def _component_checked(self, kind, model, code, status):
+        registered, fitted = status
         if fitted:
             self._warn(f"{code}: already fitted in another unit - "
                        f"take it out of that one first")
             return
-        self._accept(kind, model, code)
-
-    def _component_checked(self, kind, model, code, found):
-        if not found:
+        if kind != serials.KIND_PART and not registered:
             self._warn(f"{code}: no such item in the database - it has to be built first")
             return
         self._accept(kind, model, code)

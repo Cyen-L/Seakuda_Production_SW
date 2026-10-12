@@ -120,13 +120,9 @@ class DataStore(QObject):
         """True when an item already carries this serial."""
         return self._guarded(database.serial_in_use, product_serial)
 
-    def item_exists(self, serial):
-        """True when this serial is already an item (a battery or a sub-assembly)."""
-        return self._guarded(database.item_exists, serial)
-
-    def part_installed(self, serial):
-        """True when this part is fitted in a unit right now."""
-        return self._guarded(database.part_installed, serial)
+    def component_status(self, serial):
+        """(is this serial an item, is it fitted in a unit right now)."""
+        return self._guarded(database.component_status, serial)
 
     def save(self, employee_id, wo_id, product_model_id, product_serial, produced_time,
              components):
