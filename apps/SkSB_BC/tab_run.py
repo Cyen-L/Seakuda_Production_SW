@@ -236,6 +236,10 @@ class RunTab(QWidget):
         green, and if nothing is missing the operator is told it is already assembled.
         """
         self.serial = serial
+        # A fresh session for every unit serial: the one before this still holds the unit that
+        # was scanned last, and if that one was already assembled every line on it is full -
+        # which is what made a new unit's components come back as "one too many".
+        self.session = AssemblySession(self.product_id, self.bom_lines)
         for kind, model, code in found or ():
             try:
                 self.session.accept(kind, model, code)
