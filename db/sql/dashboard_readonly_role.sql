@@ -8,8 +8,8 @@
 -- Then point the dashboards at:  host 192.168.100.2  port 5432
 --   database production_db   user dash_ro   password <the one you set below>
 
--- 1) create the login role (CHANGE the password)
-CREATE ROLE dash_ro WITH LOGIN PASSWORD 'CHANGE_ME_strong_password';
+-- 1) create the login role
+CREATE ROLE dash_ro WITH LOGIN PASSWORD 'SkSB1660';
 
 -- 2) read-only access to everything now ...
 GRANT USAGE ON SCHEMA public TO dash_ro;

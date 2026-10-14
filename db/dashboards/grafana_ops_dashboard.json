@@ -92,7 +92,7 @@
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
       "datasource": { "type": "postgres", "uid": "prod-db" },
       "targets": [
-        { "refId": "A", "format": "time_series", "rawSql": "SELECT ts AS \"time\", bs_rows AS \"bs_result\", wd_detail_rows AS \"wd_detail\", fc_rows AS \"fc_result\" FROM ops_metrics WHERE $__timeFilter(ts) ORDER BY ts;" }
+        { "refId": "A", "format": "time_series", "rawSql": "SELECT ts AS \"time\", bs_rows AS \"bs_result\", wd_detail_rows AS \"wd_detail\", ft_rows AS \"ft_result\" FROM ops_metrics WHERE $__timeFilter(ts) ORDER BY ts;" }
       ],
       "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
       "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }

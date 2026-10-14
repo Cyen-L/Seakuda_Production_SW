@@ -1,10 +1,12 @@
 # store.py
 """Owns the Online/Offline mode and every database call for the BC station.
 
-The BC station has to reach the database to resolve a scanned code and to check
-it against the work order's BOM, so there is no offline queue: while the database
-is unreachable the Run tab refuses to start a unit. Everything here runs through
-``tasks.run_in_background`` - a slow link must never block the GUI.
+The BC station has to reach the database to resolve a scanned code and to check it
+against the work order's BOM, so there is no offline queue: a scan that needs the
+database waits for it. While the link is down the Run tab parks - the unit in
+progress is kept exactly as it is - and a probe every RETRY_INTERVAL_MS is what
+notices the link coming back and starts the screen again. Everything here runs
+through ``tasks.run_in_background`` - a slow link must never block the GUI.
 """
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
@@ -107,10 +109,9 @@ class DataStore(QObject):
                 'serial_rules': self._guarded(database.fetch_serial_rules)}
 
     def load_product_context(self, product_model_id):
-        """The product's BOM lines, the component names, and its sub-assembly tree."""
+        """The product's BOM lines and the component names."""
         lines, names = self._guarded(database.fetch_product_bom, product_model_id)
-        tree = self._guarded(database.fetch_subassembly_products, product_model_id)
-        return {'lines': lines, 'names': names, 'tree': tree}
+        return {'lines': lines, 'names': names}
 
     def resolve_items(self, serials):
         """{serial: item id} for the serials already registered as items."""

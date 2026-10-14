@@ -161,7 +161,7 @@
   item_model_migration.sql             统一为 item / composition（model / bom_line 合并）
   serial_rule_and_dates_migration.sql  序列号规则入库（serial_rule）；原先写在 BC 的 config.ini，
                                        现各站统一从该表读，不再各存一份而漂移。同时加本地生产日
-                                       生成列（bs/pc/wd/fc_result.produced_on、wd_detail.welding_on、
+                                       生成列（bs/pc/wd/ft_result.produced_on、wd_detail.welding_on、
                                        item.registered_on，均 STORED 生成列、各带索引）
   bs_result_missing_cells_note.sql     bs_result 空数组的库内注释（历史遗留，别删那些行）
   model_battery_view_migration.sql     新增视图 model_battery：某型号（含子成品）最终用哪颗
@@ -172,6 +172,13 @@
   hipot_tables_migration.sql           新增 HiPot 站（SkSB_HP）的 hp_result / hp_detail 两张
                                        结果表，employee 加 hp_access 列；成品电气安全测试按
                                        成品序列号挂 item.serial，**允许复测**
+  ft_tables_migration.sql              FC 站改名 **FT**（Functional Test）：DROP 掉空的
+                                       fc_result / fc_detail，建 ft_result / ft_detail。
+                                       两处形状变了：① 外键挂 **item.id** 而不是 item.serial
+                                       （测试程序印在报告上的号码有时会丢位）；② ft_detail
+                                       从 4 列扩到 17 列，把测试程序那一行日志整行收进来
+                                       （测量列是文本，一步可能报几个值）。employee.fc_access
+                                       → ft_access、ops_metrics.fc_rows → ft_rows。✅ 已执行
   serial_length_default_migration.sql  serial_rule.length：product 23 → 20 位（印刷条码是 20 位），
                                        并允许 0 = "用默认"（part 16 / battery 16 / product 20，
                                        默认值在 shared/serials.py）。BC 的 config.ini [serial]
@@ -386,7 +393,7 @@ A: 库结构与代码不一致。对照 db/sql/schema.sql；常见的是改名�
 
 Q: 报 "duplicate key value violates unique constraint"
 A: 撞唯一约束。例如 battery_id 一测定终身（重复上传同一条码）、
-   fc_result 的 (product_serial, produced_time) 幂等键。检查上传是否重复。
+   ft_result 的 (item_id, produced_time) 幂等键。检查上传是否重复。
 
 Q: 报 "database is not accepting connections" / 连接被打满
 A: 连接数超过 max_connections(30)。查长连接/泄漏：

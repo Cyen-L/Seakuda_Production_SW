@@ -45,6 +45,7 @@ composition / 各结果表）故意不在 seed 里**，重建出来就是干净�
 |---|---|---|
 | `schema.sql` | 全库结构（17 张表 + 视图 `model_battery`，权威 DDL，**生成的，别手改**） | 建新库 |
 | `regenerate_schema.py` | 重新生成 `schema.sql`（pg_dump 输出 → 去掉 `legacy_*` 与 psql 元命令） | 改完结构之后 |
+| `import_ft_csvs.py` | 把 `temp/` 下测试程序导出的 CSV 导成 `ft_result` / `ft_detail` | 一次性；导入前 `ft_result` 必须是空的 |
 | `seed_master_data.sql` | 主数据：serial_rule / model / battery_spec / bom_line / employee / work_order | 建新库 |
 | `grant_app_privileges.sql` | 给 `seakuda` 授权（含 `ALTER DEFAULT PRIVILEGES`） | 建新库 / 加表之后 |
 | `preflight_checks.sql` | 只读数据预检（迁移前 / 改完主数据后都能跑；第 7 条会报出库里遗留的测试行） | 排障 / 做迁移前 |
@@ -77,6 +78,16 @@ hipot_tables_migration.sql        HiPot 站（SkSB_HP）：hp_result / hp_detail
 serial_length_default_migration.sql  product 23→20 位；length = 0 表示"用默认"（16/16/20）
 battery_serial_14_migration.sql     电池 16→14 位；10 行多打字符的记录改回 14 位
 battery_serial_14_id54_migration.sql  补改上一批漏下的那一行（id 54）；此后全库无 16 位
+ft_tables_migration.sql              FC 站改名 FT；DROP 空的 fc_result / fc_detail，建
+                                     ft_result / ft_detail（外键挂 item.id）；fc_access →
+                                     ft_access；ops_metrics.fc_rows → ft_rows        ✅ 已执行
+```
+
+导完 CSV 之后（`ft_result` 必须是空的，脚本自己会检查）：
+
+```bash
+# 口令从环境变量取；PGPASSWORD 没设时自动读 apps/SkSB_Main/config.ini
+env\Scripts\python.exe db/sql/import_ft_csvs.py [csv-root]     # 默认 temp/
 ```
 
 **改了结构之后**：跑一遍 `regenerate_schema.py` 把 `schema.sql` 重新导出来，和迁移脚本一起提交 ——

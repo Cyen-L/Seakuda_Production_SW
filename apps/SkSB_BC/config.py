@@ -15,6 +15,20 @@ DATABASE_DEFAULTS = {
     'password': '',
 }
 
+# Which Run screen the station shows. 'simple' is the one-box-per-component screen and is
+# the default; 'classic' is the original single scan box, kept for a station that asks for
+# it. A config.ini with no [ui] section at all, or a value that is neither, gets 'simple'.
+UI_MODE_SECTION = 'ui'
+UI_MODE_KEY = 'mode'
+UI_MODE_DEFAULT = 'simple'
+UI_MODES = ('classic', 'simple')
+
+# What a model is called on this station's own screen, from config.ini's [labels]. Keys are
+# model ids; configparser lowercases keys, and ids are digits, so that costs nothing here.
+# Display only - nothing in this file decides what is scanned or written.
+LABEL_SECTION = 'labels'
+
+
 def _read_config():
     """Read config.ini, creating it with the defaults when it does not exist.
 
@@ -47,3 +61,34 @@ def serial_settings():
     """
     config = _read_config()
     return dict(config['serial']) if 'serial' in config else {}
+
+
+def ui_mode():
+    """Which Run screen to build, from config.ini's [ui] mode.
+
+    'simple' (the default) is the screen with the work order on top and, below it, one box
+    per component of its product's BOM. 'classic' is the original screen: one box that walks
+    the unit serial and then every component. A missing section or an unrecognised value
+    gives the default, so a station that never opted in gets the simple screen.
+    """
+    config = _read_config()
+    mode = config.get(UI_MODE_SECTION, UI_MODE_KEY, fallback=UI_MODE_DEFAULT)
+    mode = mode.strip().lower()
+    return mode if mode in UI_MODES else UI_MODE_DEFAULT
+
+
+def label_overrides():
+    """{model id: what to call it on this station's screen}, from config.ini's [labels].
+
+    The catalogue's own name (model.name) is what every other station, the Trace page and the
+    dashboards show, so a model that has to read differently on this screen is renamed here
+    instead of in the database - and an entry with no value is skipped, so a half-filled line
+    cannot leave a box labelled with nothing. A model with no entry keeps model.name.
+    """
+    config = _read_config()
+    if LABEL_SECTION not in config:
+        return {}
+    # raw=True: a label is free text, so a '%' in one is a literal percent and not the start
+    # of an interpolation token that the reader would otherwise refuse.
+    return {model: name.strip() for model, name in config.items(LABEL_SECTION, raw=True)
+            if name.strip()}

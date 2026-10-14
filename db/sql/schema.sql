@@ -211,10 +211,17 @@ CREATE TABLE public.employee (
     pc_access boolean,
     wd_access boolean,
     bc_access boolean,
-    fc_access boolean,
+    ft_access boolean,
     active boolean DEFAULT true NOT NULL,
     hp_access boolean
 );
+
+
+--
+-- Name: COLUMN employee.ft_access; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.employee.ft_access IS 'May this operator run the Functional Test station (FT)? NULL/FALSE means no; only TRUE grants it.';
 
 
 --
@@ -225,26 +232,94 @@ COMMENT ON COLUMN public.employee.hp_access IS 'May this operator run the HiPot 
 
 
 --
--- Name: fc_detail; Type: TABLE; Schema: public; Owner: -
+-- Name: ft_detail; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE TABLE public.fc_detail (
-    fc_result_id bigint NOT NULL,
+CREATE TABLE public.ft_detail (
+    ft_result_id bigint NOT NULL,
     step integer NOT NULL,
+    tested_at timestamp with time zone,
     device character varying(255),
     action character varying(255),
-    result character varying(255)
+    command character varying(255),
+    result character varying(255),
+    measurement_items character varying(255),
+    measurement_values character varying(255),
+    measurement_units character varying(255),
+    lower_limits character varying(255),
+    upper_limits character varying(255),
+    response character varying(255),
+    info character varying(255),
+    test_item character varying(255),
+    test_description character varying(255)
 );
 
 
 --
--- Name: fc_result; Type: TABLE; Schema: public; Owner: -
+-- Name: TABLE ft_detail; Type: COMMENT; Schema: public; Owner: -
 --
 
-CREATE TABLE public.fc_result (
+COMMENT ON TABLE public.ft_detail IS 'One row per step of an FT run: the tester''s own log line, one column per field of its report. The measurement columns are text because a step may name several values ("items"/"values" hold comma or semicolon separated lists), and the tester writes some of them as it formatted them (e.g. 4.505972E+01).';
+
+
+--
+-- Name: COLUMN ft_detail.step; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ft_detail.step IS 'The tester''s step number. Unique within a run, but not consecutive - it reserves blocks (999, 2002, 4443 ...) for steps it inserts later.';
+
+
+--
+-- Name: COLUMN ft_detail.tested_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ft_detail.tested_at IS 'When the tester ran this step. timestamptz like every other timestamp column; the station writes local wall-clock time.';
+
+
+--
+-- Name: COLUMN ft_detail.result; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ft_detail.result IS 'This step''s verdict as the tester wrote it: PASS, FAIL or N/A (no pass criteria).';
+
+
+--
+-- Name: COLUMN ft_detail.measurement_items; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ft_detail.measurement_items IS 'Name(s) of what was measured; several names are separated by ";".';
+
+
+--
+-- Name: COLUMN ft_detail.measurement_values; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ft_detail.measurement_values IS 'The measured value(s), matching measurement_items one for one; text, because a step can report several.';
+
+
+--
+-- Name: COLUMN ft_detail.measurement_units; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ft_detail.measurement_units IS 'Unit(s) of measurement_values, matching it one for one.';
+
+
+--
+-- Name: COLUMN ft_detail.response; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ft_detail.response IS 'What the instrument answered, as the tester logged it.';
+
+
+--
+-- Name: ft_result; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ft_result (
     id bigint NOT NULL,
     employee_id character varying(255),
-    product_serial character varying(255) NOT NULL,
+    item_id bigint NOT NULL,
+    test_type character varying(255),
     produced_time timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     pass boolean DEFAULT false NOT NULL,
     produced_on date GENERATED ALWAYS AS (((produced_time AT TIME ZONE 'Asia/Kuala_Lumpur'::text))::date) STORED
@@ -252,25 +327,39 @@ CREATE TABLE public.fc_result (
 
 
 --
--- Name: COLUMN fc_result.product_serial; Type: COMMENT; Schema: public; Owner: -
+-- Name: TABLE ft_result; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.fc_result.product_serial IS 'item.serial of the product under test.';
-
-
---
--- Name: COLUMN fc_result.produced_on; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.fc_result.produced_on IS 'Local production date; see bs_result.produced_on.';
+COMMENT ON TABLE public.ft_result IS 'One Functional Test run on a unit: overall PASS/FAIL with who, when and what kind of test. A unit may be tested again (re-test after repair), so item_id is not unique - the key is (item_id, produced_time). Steps are in ft_detail.';
 
 
 --
--- Name: fc_result_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+-- Name: COLUMN ft_result.item_id; Type: COMMENT; Schema: public; Owner: -
 --
 
-ALTER TABLE public.fc_result ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
-    SEQUENCE NAME public.fc_result_id_seq
+COMMENT ON COLUMN public.ft_result.item_id IS 'item.id of the unit under test. The FT tester prints its own serial, and for some models that number is mangled, so the link is the item row rather than item.serial.';
+
+
+--
+-- Name: COLUMN ft_result.test_type; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ft_result.test_type IS 'What kind of test this run was: PCBA (a board) or Functional (a finished unit).';
+
+
+--
+-- Name: COLUMN ft_result.produced_on; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ft_result.produced_on IS 'Local production date; group daily reports by this, not by produced_time::date.';
+
+
+--
+-- Name: ft_result_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.ft_result ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.ft_result_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -719,19 +808,19 @@ ALTER TABLE ONLY public.employee
 
 
 --
--- Name: fc_detail fc_detail_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: ft_detail ft_detail_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.fc_detail
-    ADD CONSTRAINT fc_detail_pkey PRIMARY KEY (fc_result_id, step);
+ALTER TABLE ONLY public.ft_detail
+    ADD CONSTRAINT ft_detail_pkey PRIMARY KEY (ft_result_id, step);
 
 
 --
--- Name: fc_result fc_result_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: ft_result ft_result_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.fc_result
-    ADD CONSTRAINT fc_result_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.ft_result
+    ADD CONSTRAINT ft_result_pkey PRIMARY KEY (id);
 
 
 --
@@ -807,11 +896,11 @@ ALTER TABLE ONLY public.serial_rule
 
 
 --
--- Name: fc_result uq_fc_result_serial_time; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: ft_result uq_ft_result_item_time; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.fc_result
-    ADD CONSTRAINT uq_fc_result_serial_time UNIQUE (product_serial, produced_time);
+ALTER TABLE ONLY public.ft_result
+    ADD CONSTRAINT uq_ft_result_item_time UNIQUE (item_id, produced_time);
 
 
 --
@@ -898,17 +987,31 @@ CREATE INDEX idx_composition_parent ON public.composition USING btree (parent_it
 
 
 --
--- Name: idx_fc_result_employee; Type: INDEX; Schema: public; Owner: -
+-- Name: idx_ft_result_employee; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX idx_fc_result_employee ON public.fc_result USING btree (employee_id);
+CREATE INDEX idx_ft_result_employee ON public.ft_result USING btree (employee_id);
 
 
 --
--- Name: idx_fc_result_produced_on; Type: INDEX; Schema: public; Owner: -
+-- Name: idx_ft_result_item; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX idx_fc_result_produced_on ON public.fc_result USING btree (produced_on);
+CREATE INDEX idx_ft_result_item ON public.ft_result USING btree (item_id);
+
+
+--
+-- Name: idx_ft_result_produced_on; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ft_result_produced_on ON public.ft_result USING btree (produced_on);
+
+
+--
+-- Name: idx_ft_result_produced_time; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ft_result_produced_time ON public.ft_result USING btree (produced_time);
 
 
 --
@@ -1096,27 +1199,27 @@ ALTER TABLE ONLY public.bs_result
 
 
 --
--- Name: fc_detail fk_fc_detail_fc_result; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: ft_detail fk_ft_detail_ft_result; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.fc_detail
-    ADD CONSTRAINT fk_fc_detail_fc_result FOREIGN KEY (fc_result_id) REFERENCES public.fc_result(id) ON UPDATE CASCADE ON DELETE CASCADE;
-
-
---
--- Name: fc_result fk_fc_result_employee; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.fc_result
-    ADD CONSTRAINT fk_fc_result_employee FOREIGN KEY (employee_id) REFERENCES public.employee(id) ON DELETE SET NULL;
+ALTER TABLE ONLY public.ft_detail
+    ADD CONSTRAINT fk_ft_detail_ft_result FOREIGN KEY (ft_result_id) REFERENCES public.ft_result(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 
 --
--- Name: fc_result fk_fc_result_item; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: ft_result fk_ft_result_employee; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.fc_result
-    ADD CONSTRAINT fk_fc_result_item FOREIGN KEY (product_serial) REFERENCES public.item(serial) ON DELETE CASCADE;
+ALTER TABLE ONLY public.ft_result
+    ADD CONSTRAINT fk_ft_result_employee FOREIGN KEY (employee_id) REFERENCES public.employee(id) ON DELETE SET NULL;
+
+
+--
+-- Name: ft_result fk_ft_result_item; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ft_result
+    ADD CONSTRAINT fk_ft_result_item FOREIGN KEY (item_id) REFERENCES public.item(id) ON DELETE CASCADE;
 
 
 --

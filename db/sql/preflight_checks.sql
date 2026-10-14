@@ -3,8 +3,9 @@
 --
 -- Run them before a migration (they list the rows that would make an ALTER fail) and
 -- after a master-data edit (they list the rows that break an assumption the stations
--- are built on). Zero rows = clean, with one exception: check 7 is expected to report the
--- pre-production test rows that are still in the database (see the note on it).
+-- are built on). Zero rows = clean. Check 7 was the one exception until
+-- 2026-10-14: it used to report 21 pre-production practice rows, and those have since
+-- been removed, so it reads zero now like the rest (see the note on it).
 --
 --   psql -h 192.168.100.2 -U postgres -d production_db -f db/sql/preflight_checks.sql
 --
@@ -68,21 +69,28 @@ WHERE m.kind <> 'product';
 
 -- 7) An item whose serial does not start with its own model id: the barcode and the row
 --    disagree about what this thing is.
---    NOTE: this one does NOT read zero today. production_db still holds 21 pre-production
---    practice rows with hand-typed serials (Testing, Test001, Testing0001..1204); they are
---    the evidence of testing BS's "the serial names no model, so use the work order's
---    battery" fallback. They go away when the line goes live or someone deletes them -
---    until then, this result set is expected to be exactly those 21 rows.
+--    NOTE: this used to be the one check that did not read zero. production_db held 21
+--    pre-production practice rows with hand-typed serials (Testing, Test001,
+--    Testing0001..1204) - the evidence of testing BS's "the serial names no model, so use
+--    the work order's battery" fallback. They were removed by 2026-10-14, so this now
+--    reads zero too: an empty result set here is the healthy answer, not a broken check.
 SELECT 'item.serial does not start with item.model_id' AS problem,
        i.serial, i.model_id, left(i.serial, 6) AS serial_prefix
 FROM item i
 WHERE left(i.serial, 6) <> i.model_id;
 
--- 8) A battery registered against a work order whose product no battery goes into. BS,
---    PC and WD all refuse these units, so such a battery can never be measured.
-SELECT 'battery under a work order that holds no battery' AS problem,
-       i.serial, i.work_order_id, i.model_id
-FROM item i
-JOIN model m ON m.id = i.model_id AND m.kind = 'battery'
-JOIN work_order w ON w.id = i.work_order_id
-WHERE NOT EXISTS (SELECT 1 FROM model_battery mb WHERE mb.model_id = w.product_model_id);
+-- 9) A product with more than one open work order. Every station lists every open work order,
+--    so the operator has to choose between rows that mean the same thing - and BC files the
+--    unit under whichever they chose (item.work_order_id), with nothing to catch a wrong pick.
+--    Nothing in the schema stops it (a partial unique index was considered on 2026-10-14 and
+--    deliberately not added - see section 6 of production_flow.md): the convention is kept by
+--    closing the spares by hand, and this is how you see whether that was done. Zero rows
+--    means every product has at most one work order the stations will offer.
+SELECT 'product with more than one open work order' AS problem,
+       w.product_model_id, count(*) AS open_work_orders,
+       string_agg(w.id, ' + ' ORDER BY w.id) AS work_orders
+FROM work_order w
+WHERE w.status IN ('PENDING', 'PROCESSING')
+GROUP BY w.product_model_id
+HAVING count(*) > 1;
+

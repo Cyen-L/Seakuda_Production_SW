@@ -100,6 +100,28 @@ def test_a_battery_of_another_model_is_refused():
         raise AssertionError('a battery the product does not use was accepted')
 
 
+def test_slots_lists_every_instance_with_its_code():
+    """One entry per instance - a line of 2 is two entries - so the screen can give each
+    its own box, and each entry carries the code that filled it, or '' while it waits."""
+    s = AssemblySession('901050', {(KIND_PART, '410025'): 2, (KIND_PRODUCT, '905051'): 1})
+    assert s.slots() == [(KIND_PART, '410025', 0, ''),
+                         (KIND_PART, '410025', 1, ''),
+                         (KIND_PRODUCT, '905051', 0, '')]
+    s.accept(KIND_PART, '410025', '41002500000001')
+    assert s.slots() == [(KIND_PART, '410025', 0, '41002500000001'),
+                         (KIND_PART, '410025', 1, ''),
+                         (KIND_PRODUCT, '905051', 0, '')]
+    s.accept(KIND_PART, '410025', '41002500000002')
+    s.accept(KIND_PRODUCT, '905051', '90505126100001')
+    assert s.slots() == [(KIND_PART, '410025', 0, '41002500000001'),
+                         (KIND_PART, '410025', 1, '41002500000002'),
+                         (KIND_PRODUCT, '905051', 0, '90505126100001')]
+
+
+def test_slots_of_a_product_with_no_lines_is_empty():
+    assert AssemblySession('901050', {}).slots() == []
+
+
 if __name__ == '__main__':
     test_a_component_in_the_bom_is_accepted()
     test_summary_carries_the_codes_of_a_line_needing_more_than_one()
@@ -110,4 +132,6 @@ if __name__ == '__main__':
     test_components_returns_the_refs_for_the_write()
     test_a_battery_is_a_bom_line_like_any_other()
     test_a_battery_of_another_model_is_refused()
+    test_slots_lists_every_instance_with_its_code()
+    test_slots_of_a_product_with_no_lines_is_empty()
     print('ALL TESTS PASSED')

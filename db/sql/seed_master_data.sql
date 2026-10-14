@@ -17,7 +17,7 @@ INSERT INTO "serial_rule" (kind, prefix_length, length) VALUES ('part', 6, 16);
 INSERT INTO "serial_rule" (kind, prefix_length, length) VALUES ('product', 6, 20);
 
 -- employee: 1 row(s)
-INSERT INTO "employee" (id, name, bs_access, pc_access, wd_access, bc_access, fc_access, hp_access, active) VALUES ('LOCAL', 'Local', true, true, true, true, true, true, true);
+INSERT INTO "employee" (id, name, bs_access, pc_access, wd_access, bc_access, ft_access, hp_access, active) VALUES ('LOCAL', 'Local', true, true, true, true, true, true, true);
 
 -- model: 20 row(s)
 INSERT INTO "model" (id, name, kind) VALUES ('410143', 'Pogo Pin Case Extrusion', 'part');

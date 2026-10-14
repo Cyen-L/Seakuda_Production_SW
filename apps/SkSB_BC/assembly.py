@@ -61,3 +61,17 @@ class AssemblySession:
         """
         return [(kind, model, list(self._codes.get((kind, model), [])), qty)
                 for (kind, model), qty in sorted(self.expected.items())]
+
+    def slots(self):
+        """Every instance the unit needs, one entry each: (kind, model, position, code).
+
+        A line needing three is three entries, because each one takes its own serial; a
+        position that has not been scanned yet carries an empty code. Lines come in the
+        same order as summary(), so the two agree on which entry is which. This is the list
+        the one-box-per-component screen builds its boxes from, and the classic screen
+        builds its table rows from.
+        """
+        return [(kind, model, position,
+                 codes[position] if position < len(codes) else '')
+                for kind, model, codes, expected in self.summary()
+                for position in range(expected)]

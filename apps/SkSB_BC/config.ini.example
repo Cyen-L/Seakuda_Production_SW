@@ -15,3 +15,29 @@ model_prefix_length = 0
 part_length = 0
 battery_length = 0
 product_length = 0
+
+; Which Run screen this station shows.
+;   simple  - the default: two panels, the work order on top and below it one box per
+;             component of that work order's product BOM, so the box itself says which
+;             component a scanned code has to be. Enter in a box checks the code, moves the
+;             cursor to the next box, and the last box saves the unit.
+;   classic - the original screen: one box that walks the unit serial and then every
+;             component (the code's own serial says which component it is).
+; A missing [ui] section, or any other value, means 'simple'.
+[ui]
+mode = simple
+
+; What a model is called on THIS station's screen, when the catalogue's own name is not what
+; the operator here should read. Key = model id, value = the name to show.
+; Display only: nothing here decides what is scanned or written, and a model with no entry
+; keeps its name from the database (model.name), which is what every other station, the Trace
+; page and the dashboards show. An entry left blank is ignored.
+; Why here and not in the database: the other stations key on model.name - SkSB_PC matches it
+; against EXPECTED_BATTERY_MODEL and SkSB_WD uses it to pick the products/*.json layout - so
+; renaming a model in the catalogue would break them.
+[labels]
+; One line per model that should read differently here - the catalogue id, then the name to
+; show. Commented out below so a fresh station shows the catalogue names unchanged:
+;   170000 = Cell Sorting
+;   170004 = Cell Sorting
+;   410028 = PCBA

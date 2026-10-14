@@ -1,7 +1,7 @@
 ================================================================================
  Seakuda 产线数据中台 —— 总纲 / 索引 (README)
 ================================================================================
-最后更新：2026-10-09
+最后更新：2026-10-12
 本仓库是「电池组装产线自动化测试数据中台」的 monorepo：
   apps/  六个工站桌面应用（各自独立打包发布）
   db/    数据库工程资料（文档 / 建表与迁移脚本 / 运维 / 看板）
@@ -23,7 +23,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 ├─ build.bat            一键构建六个工站应用（或单个：build.bat main|bs|pc|wd|bc|hp）
 ├─ shared/              跨应用共享代码（目前：activity_log CSV 日志写入器）
 ├─ apps/                六个工站应用（统一用根目录 env/ 构建，见 build.bat 与 requirements.txt）
-│   ├─ SkSB_Main/       全库通用 CRUD 管理界面（含 "Create" 向导）
+│   ├─ SkSB_Main/       全库通用 CRUD 管理界面（含 "Create" 向导与 "Trace" 全库追溯树）
 │   ├─ SkSB_BS/         电池分选（Applent AT526B；旧的远端仓库名为 AT526B）
 │   ├─ SkSB_PC/         极性检查（YOLO 视觉）
 │   ├─ SkSB_WD/         焊接数据（解析焊机 Excel 并上传）
@@ -45,6 +45,11 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 ================================================================================
 【apps/】（六个工站应用；每个含 config.ini.example，本地 config.ini 不入库）
   SkSB_Main/    通用 CRUD 管理（schema 无关，启动时 introspect 库结构）+ 建记录向导
+                + **Trace 页**：整个库铺成一棵可展开的树 —— 工单 → 成品 → 零件/电池
+                （composition 活行）→ 电池的 BS/PC/WD 结果（可再展开到逐电芯 / 每个
+                焊点 / PC 图片）、单位的 FT/HP 结果；没装进任何成品的实物归到
+                "(not built into a unit)" 分组。按序列号（或工单号）搜索定位并铺开路径；
+                树**懒加载**（展开一层查一层）
   SkSB_BS/      电池分选：连 AT526B，逐电芯测电压/电阻；离线队列 offline_store.py
   SkSB_PC/      极性检查：YOLO 视觉判极性；离线队列 offline.py；图像存 pc_image
   SkSB_WD/      焊接：扫焊机 Excel，按 products/*.json 布局匹配焊点后上传
@@ -59,6 +64,18 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                 **已经是成品** → 走续做 / 返修，把它已装的件显示出来，一个不缺就提示"已组装完成"。
                 序列号规则在库里（serial_rule），本工站的 config.ini [serial] 只做**覆盖**
                 （非 0 才生效，0 = 用规则）；"成品用哪颗电池"由视图 model_battery 递归回答
+                config.ini **[ui] mode** 选 Run 界面：`simple`（**默认**；上 Input / 下 Scan
+                两个 panel，Scan 按所选工单成品的 BOM **每个零部件位置一个 Textbox**，换工单就增减；
+                每个框只收**该框型号**的码，所以不用靠序列号里的型号去猜扫的是哪件；框里按 Enter
+                验证，对了光标跳下一个框、**最后一个框的 Enter 就是 Save**，错了清空当前框、光标留在原处、
+                原因显示在状态栏）或 `classic`（旧的那套：单个扫描框走完成品号 + 每个零部件）
+                config.ini **[labels]** 能把某个型号在**这台机**上显示成别的名字（型号 id = 显示名；
+                查不到的用库里的 model.name，只作用于 BOM 里的件名/成品名，纯显示）。**别改库里的
+                model.name**：SkSB_PC 拿它比 `EXPECTED_BATTERY_MODEL`、SkSB_WD 拿它选
+                `products/*.json` 布局，改库会打断这两站
+                断网：**没有离线队列**（要查库才能校验一个码）；Run 页**挂起**——已扫的码和手上的成品原样保留、
+                只是停收扫描，`DataStore` 每 60s ping，通了自动**接着做**并重载员工/型号（**工单列表故意不自动
+                重载**，否则会重建 session 把成品丢掉）；保存中途断网则保留整套扫描，联网后按 Save/Enter 重试
   SkSB_HP/      HiPot：扫成品序列，串口把测试仪切 MANU 选存好的 step（同一 app 上两站：
                 hipot 一步 / ground 同一步两次），写 hp_result + hp_detail。**不建 item**：
                 只认同已注册的成品（BC 先跑）。**离线优先**：缓存 + 上传队列，断网照跑并入库
@@ -91,6 +108,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
      comment_key_columns.sql / timestamp_timezone_fix.sql / item_model_migration.sql /
      serial_rule_and_dates_migration.sql / bs_result_missing_cells_note.sql /
      model_battery_view_migration.sql
+     ft_tables_migration.sql  建 ft_result / ft_detail（DROP 掉空的 fc_*）        ✅
 
 【db/ops/】
   deploy_ops.sh            一键部署 备份/WAL归档/监控（自包含）      ✅已运行（见 §7 待补）
@@ -164,7 +182,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                   BS 的四处 + PC/WD 各一处都读它 —— **"电池在不在"这条规则只写一遍**
 
 组织
-  employee     id, name, bs_access, pc_access, wd_access, bc_access, fc_access, hp_access, active
+  employee     id, name, bs_access, pc_access, wd_access, bc_access, ft_access, hp_access, active
   work_order   id, product_model_id(→model), status
 
 实物 —— 一切有条码的东西都是 item
@@ -180,7 +198,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                   再装进别的成品。部分唯一索引 uq_composition_live 保证一个件同一
                   时刻只在一个成品里
 
-结果（按电池/成品序列号；一测定终身 = UNIQUE）
+结果（bs/pc/wd 按电池序列号、hp 按成品序列号、ft 按 item.id；一测定终身 = UNIQUE）
   bs_result    id, employee_id, battery_id(UNIQUE, FK→item.serial), produced_time,
                voltage[], voltage_max/min/mean/range, resistance[], 同名统计
                —— **BS = Battery Sorting，无 pass/fail；能进表即通过**
@@ -189,9 +207,16 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   pc_image     pc_result_id(PK), image_bytes   —— 每张 PC 检测一张图（1:1）
   wd_result    id, employee_id, battery_id(UNIQUE, FK→item.serial), produced_time, pass
   wd_detail    wd_result_id + wd_num(PK), 焊点坐标/电流/电压/功率/电阻/压力, result∈(OK,NG)
-  fc_result    id, employee_id, product_serial(FK→item.serial), produced_time, pass
-               —— 允许同一序列号多次；幂等键 UNIQUE(product_serial, produced_time)
-  fc_detail    fc_result_id + step(PK), device, action, result
+  ft_result    id, employee_id, item_id(FK→item.id), test_type(PCBA/Functional),
+               produced_time, pass
+               —— 允许同一台多次；幂等键 UNIQUE(item_id, produced_time)
+                  **挂 item.id，不挂 item.serial**：测试程序印在报告上的号码有时会丢位
+                  （410141 少一位、905021/905051 只剩中间一段），只有 item 行可信
+  ft_detail    ft_result_id + step(PK), tested_at, device, action, command, result,
+               measurement_items/values/units, lower_limits, upper_limits, response,
+               info, test_item, test_description
+               —— 测试程序那一行日志整行入表。测量列是**文本**：一步可能报几个值
+                  （逗号/分号分开），而且测试程序怎么写就怎么存（如 4.505972E+01）
   hp_result    id, employee_id, product_serial(FK→item.serial), produced_time, pass
                —— 成品 HiPot 电气安全测试（SkSB_HP）；整机判定；允许同一序列号多次
   hp_detail    hp_result_id + step(PK：第几次 run), test_kind∈(ACW,GB), set_value,
@@ -202,11 +227,11 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   uq_composition_live      (component_item_id) WHERE removed_at IS NULL
                            —— 一个件同一时刻只能装在一个成品里
   fk_bs/pc/wd_result_item  battery_id → item.serial（结果挂"那件实物"）
-  fk_fc_result_item        product_serial → item.serial
+  fk_ft_result_item        item_id → item.id
   fk_hp_result_item        product_serial → item.serial；uq_hp_result_serial_time(序列号,时间)
   ck_model_kind、fk_battery_spec_model（规格只能挂电池型号）、ck_bom_line_not_self
   ck_composition_window（removed_at ≥ installed_at）、ck_composition_not_self
-  uq_fc_result_serial_time、ck_hp_detail_test_kind（ACW/GB）、ck_wd_detail_result、ck_battery_spec_*
+  uq_ft_result_item_time、ck_hp_detail_test_kind（ACW/GB）、ck_wd_detail_result、ck_battery_spec_*
   idx_*_produced_time（bs/pc/wd）、idx_*_employee、idx_wd_detail_welding_time、
   idx_item_model、idx_item_wo、idx_composition_parent/component
 
@@ -271,7 +296,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
      product.csv），**断网照验**；缓存还没这些信息时它明说，不放过去。校验代码从 BC 搬到
      shared/serials.py，两边共用一份。
      ※ 上传队列里早先排队的行仍走兜底：已经测过的数据，记在工作单那颗电池名下比拒收、
-       永远卡在队列里更有价值。库里那 21 行手打号码（Testing*）就是这道检查上线前进去的  ✅
+       永远卡在队列里更有价值。库里那 21 行手打号码（Testing*）就是这道检查上线前进去的
+     （2026-10-14 追记：这 21 行已经清掉了，preflight_checks.sql 第 7 条现在报 0 行）  ✅
 (22) hipot_tables_migration.sql  新增 HiPot 站（SkSB_HP）的两张结果表：hp_result（整机判定）
      + hp_detail（每步一行：ACW 漏电流 / GB 接地电阻），并给 employee 加 hp_access 列。
      成品电气安全测试按成品序列号挂 item.serial；**允许复测**（同 FC，UNIQUE 是
@@ -301,7 +327,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 (25) battery_serial_14_id54_migration.sql  补改上一批漏下的那一行：item.id 54
      `1700040026100000` → `17000499990000`（连带 bs / pc / wd_result 各 1 行，同样的
      临时 DEFERRABLE 手法）。改完后**全库没有 16 位序列号了** —— 只剩 9 月那批手打的
-     7 / 11 位试机数据（21 行，形状仍会被拒）。                                    ✅
+     7 / 11 位试机数据（21 行，形状仍会被拒）。**2026-10-14 追记：这 21 行已清掉，库里
+     152 个 item 全是合法序列号。**                                    ✅
 (26) 应用侧（BC）：① 按 Enter 时**每个序列号都先查库** —— 成品**必须是新的**（原本就有），
      **零件不能正装在别的成品里**（原本没有；注意不是"查 item 里有没有这个序列号"，拆下来
      修好的零件要能再用，所以查的是 `composition` 里那行还没 `removed_at` 的活记录）。
@@ -331,6 +358,20 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
      （扫描框 + **OK / Cancel** 两个按钮 + **信息框**）。OK 与按 Enter 等价；Cancel 丢掉这台
      已扫的东西、回到"扫成品号"重来。信息框是只读的多行文本，接替原来的单行状态栏
      （提示 + 报错往下追加，最新的在视野内）。                                    ⬜ 待重建
+(31) ft_tables_migration.sql  FC 站改名为 **FT**（Functional Test），表也跟着改：
+     `fc_result` / `fc_detail` → `ft_result` / `ft_detail`，`employee.fc_access` →
+     `ft_access`，`ops_metrics.fc_rows` → `ft_rows`。两张旧表是空的（FC 站从没有过应用），
+     所以直接 DROP 重建而不是改名。
+     ※ 形状变了三处：① **外键挂 `item.id`** 而不是 `item.serial` —— 测试程序印在报告上的
+       号码有时会丢位（410141 少一位、905021/905051 只剩中段），只有 item 行可信；
+       ② 新增 `test_type`（PCBA / Functional，被测的是零件还是成品）；③ `ft_detail`
+       从 4 列扩到 17 列，把测试程序那一行日志整行收进来（测量列是文本）。
+     ※ 同时把 temp/ 下 60 个测试程序导出的 CSV 导了库：60 行 `ft_result` + 9130 行
+       `ft_detail`（导入脚本 db/sql/import_ft_csvs.py，`produced_time` 取文件里最晚的
+       时间戳、`employee_id` 记 'LOCAL'）。                                              ✅
+     ※ 应用侧：Trace 页的工站标签与 `PRODUCT_STATIONS` 改成 FT、`fetch_fc_*` →
+       `fetch_ft_*`（FT 按 item.id 查）；BS / HP 的 employee 缓存表头改 `ft_access`；
+       Metabase 第 5 / 6 / 9 段、Grafana 的行数曲线、collect_ops_metrics.sh 跟着改。
 
 ================================================================================
 6. 关键设计决策
@@ -345,8 +386,11 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
     电池型号（170000=BUB40-30、170004=BAT360-8）只是 kind='battery' 的型号，
     **不是 product**；成品是装配出来的东西（905051 BUB、905021 48V Battery、901050 UPS…）
   - 一个型号要用什么，写在 `bom_line`（零件、电池、子产品都是它的一行）
-  - FC 按成品序列号挂 `item.serial`；FC 总在 BC 之后
-  - HP = HiPot 成品电气安全测试，结果写 `hp_result` / `hp_detail`；**允许复测**（同 FC，
+  - FT = Functional Test，结果写 `ft_result` / `ft_detail`；**挂 `item.id` 而不是序列号**
+    —— 测试程序印在报告上的号码有时会丢位，只有 item 行可信；被测对象可以是成品，也可以是
+    PCBA 零件（`test_type` 区分）；**允许复测**（同 HP，键是 (item_id, produced_time)）。
+    `ft_detail` 是测试程序那一行日志整行入表，测量列是文本（一步可能报几个值）
+  - HP = HiPot 成品电气安全测试，结果写 `hp_result` / `hp_detail`；**允许复测**（同 FT，
     键是 (product_serial, produced_time)）；不建 item，只认同已注册成品。**参数在测试仪上**：
     app 只切 MANU、按 `[test] station`（hipot / ground）选 step、开测、读判定。**离线优先**：
     缓存（员工 / 规则 / 型号 / 已注册成品清单）+ 上传队列，断网照跑、结果先入队后上传
@@ -412,7 +456,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 [中] 看板：跑 dashboard_readonly_role.sql + ops_metrics.sql；装 Grafana/Metabase
 [中] 看板/查询已按新结构改过（metabase_queries.sql），部署时用那一份
 [中] 跑顺一段时间后，DROP 掉 9 张 legacy_* 表
-[低] fc_detail 补测量字段；约束/序列名 "1" 后缀清理；FC 工站尚无对应应用
+[低] 约束/序列名 "1" 后缀清理；FT 工站尚无对应应用（表已建好并导入了 temp/ 的历史数据）；
+     零件身上的 FT 结果在 Trace 页还看不到（零件节点不展开、也不查结果）
 [低] 环检测：composition 目前只防了自引用，没防 A⊃B⊃A
 
 ================================================================================

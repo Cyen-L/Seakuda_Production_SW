@@ -271,3 +271,351 @@ def save_product(product_id, name, bom_lines):
                         (product_id, component_model_id, int(quantity)))
     finally:
         conn.close()
+
+
+# --------------------------------------------------------------------------- #
+# Trace view (read-only)
+#
+# The tree behind the Trace tab: work order -> unit -> component -> test result.
+# The tab opens one node at a time, so each of these reads one node's children
+# and stays small. None of them write.
+# --------------------------------------------------------------------------- #
+
+# A list node stops here. The tab expands a node only when the user asks, but a
+# work order with years of units behind it must not build a hundred thousand rows.
+TRACE_LIST_LIMIT = 2000
+
+
+def fetch_work_orders():
+    """(id, product_model_id, product_name, status) for every work order, by id."""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute('SELECT w.id, w.product_model_id, m.name, w.status'
+                    ' FROM work_order w'
+                    ' LEFT JOIN model m ON m.id = w.product_model_id'
+                    ' ORDER BY w.id')
+        return cur.fetchall()
+    finally:
+        conn.close()
+
+
+def fetch_work_order_units(work_order_id, limit=TRACE_LIST_LIMIT):
+    """The finished units of a work order: its product items that are not fitted
+    inside another unit right now.
+
+    A sub-assembly has a live composition row naming its parent, so it is reached
+    through that parent and is not listed here a second time.
+    Returns (item id, serial, model_id, name, registered_at, registered_by name).
+    """
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT i.id, i.serial, i.model_id, m.name, i.registered_at, e.name
+            FROM item i
+            JOIN model m ON m.id = i.model_id
+            LEFT JOIN employee e ON e.id = i.registered_by
+            WHERE i.work_order_id = %s
+              AND m.kind = 'product'
+              AND NOT EXISTS (SELECT 1 FROM composition c
+                              WHERE c.component_item_id = i.id AND c.removed_at IS NULL)
+            ORDER BY i.serial
+            LIMIT %s
+        """, (work_order_id, limit))
+        return cur.fetchall()
+    finally:
+        conn.close()
+
+
+def fetch_unbuilt_items(limit=TRACE_LIST_LIMIT):
+    """Items that are inside nothing right now and are not a work order's unit:
+    batteries BS registered before assembly, parts taken off for repair,
+    sub-assemblies pulled back out, and any unit with no work order.
+
+    A finished unit of a work order is left out because the tree shows it under
+    its work order; everything else with no live parent lands here, so no item is
+    unreachable. Returns (id, serial, model_id, name, kind, registered_at,
+    registered_by name).
+    """
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT i.id, i.serial, i.model_id, m.name, m.kind,
+                   i.registered_at, e.name
+            FROM item i
+            JOIN model m ON m.id = i.model_id
+            LEFT JOIN employee e ON e.id = i.registered_by
+            WHERE NOT EXISTS (SELECT 1 FROM composition c
+                              WHERE c.component_item_id = i.id AND c.removed_at IS NULL)
+              AND NOT (m.kind = 'product' AND i.work_order_id IS NOT NULL)
+            ORDER BY m.kind, i.serial
+            LIMIT %s
+        """, (limit,))
+        return cur.fetchall()
+    finally:
+        conn.close()
+
+
+def fetch_item(serial):
+    """(id, serial, model_id, name, kind, work_order_id, registered_at,
+    registered_by name) for one serial, or None."""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT i.id, i.serial, i.model_id, m.name, m.kind, i.work_order_id,
+                   i.registered_at, e.name
+            FROM item i
+            JOIN model m ON m.id = i.model_id
+            LEFT JOIN employee e ON e.id = i.registered_by
+            WHERE i.serial = %s
+        """, (serial,))
+        return cur.fetchone()
+    finally:
+        conn.close()
+
+
+def search_item_serials(fragment, limit=5):
+    """The serials that contain `fragment`, for the search box when there is no
+    exact match. Kept short: the caller only has to tell "one" from "several"."""
+    escaped = (fragment.replace('\\', '\\\\')
+                       .replace('%', '\\%')
+                       .replace('_', '\\_'))
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(r"SELECT serial FROM item WHERE serial LIKE %s ESCAPE '\' "
+                    'ORDER BY serial LIMIT %s',
+                    (f'%{escaped}%', limit))
+        return [row[0] for row in cur.fetchall()]
+    finally:
+        conn.close()
+
+
+def fetch_item_ancestors(item_id):
+    """The chain from the outermost item down to this one, following live
+    composition rows: the first row is the top of the chain, the last the item.
+
+    Returns (id, serial, model_id, name, kind, work_order_id). A sub-assembly
+    that was fitted and later taken out is no longer an ancestor, which is what
+    the tree shows too.
+    """
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            WITH RECURSIVE up AS (
+                SELECT i.id, i.serial, i.model_id, i.work_order_id, 0 AS depth
+                FROM item i
+                WHERE i.id = %s
+                UNION ALL
+                SELECT p.id, p.serial, p.model_id, p.work_order_id, up.depth + 1
+                FROM up
+                JOIN composition c ON c.component_item_id = up.id
+                                  AND c.removed_at IS NULL
+                JOIN item p ON p.id = c.parent_item_id
+            )
+            SELECT up.id, up.serial, up.model_id, m.name, m.kind, up.work_order_id
+            FROM up
+            JOIN model m ON m.id = up.model_id
+            ORDER BY up.depth DESC
+        """, (item_id,))
+        return cur.fetchall()
+    finally:
+        conn.close()
+
+
+def fetch_components(parent_item_id):
+    """The components fitted in a unit right now, with when and by whom.
+
+    Returns (component item id, kind, model_id, name, serial, installed_at,
+    installed_by name).
+    """
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT c.component_item_id, m.kind, i.model_id, m.name, i.serial,
+                   c.installed_at, e.name
+            FROM composition c
+            JOIN item i ON i.id = c.component_item_id
+            JOIN model m ON m.id = i.model_id
+            LEFT JOIN employee e ON e.id = c.installed_by
+            WHERE c.parent_item_id = %s AND c.removed_at IS NULL
+            ORDER BY m.kind, i.serial
+        """, (parent_item_id,))
+        return cur.fetchall()
+    finally:
+        conn.close()
+
+
+def fetch_bs_result(battery_serial):
+    """(id, employee name, produced_time, voltage_max, voltage_min, voltage_mean,
+    resistance_mean, has_cells) for the battery, or None.
+
+    has_cells is False for a historical row that carries no per-cell data; the
+    row still means the battery went through BS.
+    """
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT b.id, e.name, b.produced_time, b.voltage_max, b.voltage_min,
+                   b.voltage_mean, b.resistance_mean,
+                   coalesce(array_length(b.voltage, 1), 0) > 0
+            FROM bs_result b
+            LEFT JOIN employee e ON e.id = b.employee_id
+            WHERE b.battery_id = %s
+        """, (battery_serial,))
+        return cur.fetchone()
+    finally:
+        conn.close()
+
+
+def fetch_bs_cells(bs_result_id):
+    """(voltage[], resistance[]) for one BS row, or None."""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute('SELECT voltage, resistance FROM bs_result WHERE id = %s',
+                    (bs_result_id,))
+        return cur.fetchone()
+    finally:
+        conn.close()
+
+
+def fetch_pc_result(battery_serial):
+    """(id, employee name, produced_time, force_pass, image size) or None.
+
+    Only the image size is read here; the bytes come from fetch_pc_image when the
+    operator opens the picture.
+    """
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT p.id, e.name, p.produced_time, p.force_pass,
+                   octet_length(i.image_bytes)
+            FROM pc_result p
+            LEFT JOIN employee e ON e.id = p.employee_id
+            LEFT JOIN pc_image i ON i.pc_result_id = p.id
+            WHERE p.battery_id = %s
+        """, (battery_serial,))
+        return cur.fetchone()
+    finally:
+        conn.close()
+
+
+def fetch_pc_image(pc_result_id):
+    """The stored PC image bytes for one result, or None."""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute('SELECT image_bytes FROM pc_image WHERE pc_result_id = %s',
+                    (pc_result_id,))
+        row = cur.fetchone()
+        return row[0] if row else None
+    finally:
+        conn.close()
+
+
+def fetch_wd_result(battery_serial):
+    """(id, employee name, produced_time, pass, weld count) or None."""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT w.id, e.name, w.produced_time, w.pass,
+                   (SELECT count(*) FROM wd_detail d WHERE d.wd_result_id = w.id)
+            FROM wd_result w
+            LEFT JOIN employee e ON e.id = w.employee_id
+            WHERE w.battery_id = %s
+        """, (battery_serial,))
+        return cur.fetchone()
+    finally:
+        conn.close()
+
+
+def fetch_wd_details(wd_result_id):
+    """One row per weld: (wd_num, welding_location, result, peak_current_ka,
+    resistance_mo, x, y, z, r)."""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT wd_num, welding_location, result, peak_current_ka,
+                   resistance_mo, x_coordinate, y_coordinate, z_coordinate,
+                   r_coordinate
+            FROM wd_detail
+            WHERE wd_result_id = %s
+            ORDER BY wd_num
+        """, (wd_result_id,))
+        return cur.fetchall()
+    finally:
+        conn.close()
+
+
+def fetch_ft_results(item_id):
+    """Every FT run on the unit (a unit may be tested more than once):
+    (id, employee name, produced_time, pass). Keyed by item.id: the FT tester's own
+    serial is not always the one the item carries, so only the item row is trusted."""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT f.id, e.name, f.produced_time, f.pass
+            FROM ft_result f
+            LEFT JOIN employee e ON e.id = f.employee_id
+            WHERE f.item_id = %s
+            ORDER BY f.produced_time
+        """, (item_id,))
+        return cur.fetchall()
+    finally:
+        conn.close()
+
+
+def fetch_ft_details(ft_result_id):
+    """(step, device, action, result)."""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute('SELECT step, device, action, result FROM ft_detail'
+                    ' WHERE ft_result_id = %s ORDER BY step', (ft_result_id,))
+        return cur.fetchall()
+    finally:
+        conn.close()
+
+
+def fetch_hp_results(product_serial):
+    """Every HiPot run on the product: (id, employee name, produced_time, pass)."""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT h.id, e.name, h.produced_time, h.pass
+            FROM hp_result h
+            LEFT JOIN employee e ON e.id = h.employee_id
+            WHERE h.product_serial = %s
+            ORDER BY h.produced_time
+        """, (product_serial,))
+        return cur.fetchall()
+    finally:
+        conn.close()
+
+
+def fetch_hp_details(hp_result_id):
+    """(step, test_kind, set_value, measured_value, test_time, pass)."""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT step, test_kind, set_value, measured_value, test_time, pass
+            FROM hp_detail
+            WHERE hp_result_id = %s
+            ORDER BY step
+        """, (hp_result_id,))
+        return cur.fetchall()
+    finally:
+        conn.close()

@@ -3,6 +3,7 @@ from PyQt5.QtWidgets import QMainWindow, QTabWidget, QMessageBox
 from database import get_user_tables
 from tab_data import DataTab
 from tab_log import LogTab
+from tab_trace import TraceTab
 from wizards import WizardsTab
 
 class MainWindow(QMainWindow):
@@ -22,6 +23,11 @@ class MainWindow(QMainWindow):
         self.wizards_tab = WizardsTab()
         self.wizards_tab.log_signal.connect(self.log_tab.add_entry)
         self.tab_widget.insertTab(0, self.wizards_tab, "Create")
+
+        # The whole database as one expandable tree, next to the Create tab.
+        self.trace_tab = TraceTab()
+        self.trace_tab.log_signal.connect(self.log_tab.add_entry)
+        self.tab_widget.insertTab(1, self.trace_tab, "Trace")
 
         # Load data table tabs (place before the Log tab, here we load first and then insert at position 0)
         self.load_tables()

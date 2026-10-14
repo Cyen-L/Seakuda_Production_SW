@@ -214,11 +214,11 @@ def test_offline_cache_and_queue():
         # Seed a cache and verify the offline reads.
         store_mod._write_csv_atomic('employee.csv', store_mod.EMPLOYEE_HEADER, [
             {'id': 'E1', 'name': 'Alice', 'bs_access': True, 'pc_access': False,
-             'wd_access': False, 'bc_access': False, 'fc_access': False, 'active': True},
+             'wd_access': False, 'bc_access': False, 'ft_access': False, 'active': True},
             {'id': 'E2', 'name': 'Bob', 'bs_access': False, 'pc_access': True,
-             'wd_access': False, 'bc_access': False, 'fc_access': False, 'active': True},
+             'wd_access': False, 'bc_access': False, 'ft_access': False, 'active': True},
             {'id': 'E3', 'name': 'Carol', 'bs_access': True, 'pc_access': False,
-             'wd_access': False, 'bc_access': False, 'fc_access': False, 'active': False},
+             'wd_access': False, 'bc_access': False, 'ft_access': False, 'active': False},
         ])
         store_mod._write_csv_atomic('product.csv', store_mod.PRODUCT_HEADER, [{
             'id': 'BUB1', 'battery_model_id': '170000', 'cell_count': 4,

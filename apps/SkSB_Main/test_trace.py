@@ -1,0 +1,233 @@
+"""Tests for the Trace tree shape in trace.py.
+
+They drive load_children with a stand-in for the database module, so the tests
+need neither Qt nor a database. What they pin down is the shape the tab shows:
+which stations a battery and a product carry, that components hang under a unit,
+that nothing is silently dropped, and how one row is worded.
+
+Run with:  python test_trace.py
+"""
+
+import os
+import sys
+from datetime import datetime
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from trace import (KIND_BATTERY, KIND_PART, KIND_PRODUCT, MAX_CHILDREN,
+                   detail_node, group_node, item_node, load_children,
+                   result_node, work_order_node)
+
+WHEN = datetime(2026, 10, 7, 11, 21)
+
+
+class Stub(object):
+    """A stand-in for the database module: each read returns what a test set."""
+
+    def __init__(self, **rows):
+        self.units = []
+        self.unbuilt = []
+        self.components = []
+        self.bs = None
+        self.pc = None
+        self.wd = None
+        self.ft = []
+        self.hp = []
+        self.cells = None
+        self.welds = []
+        self.ft_steps = []
+        self.hp_steps = []
+        for name, value in rows.items():
+            setattr(self, name, value)
+
+    def fetch_work_order_units(self, work_order_id, limit=None):
+        return self.units
+
+    def fetch_unbuilt_items(self, limit=None):
+        return self.unbuilt
+
+    def fetch_components(self, parent_item_id):
+        return self.components
+
+    def fetch_bs_result(self, serial):
+        return self.bs
+
+    def fetch_pc_result(self, serial):
+        return self.pc
+
+    def fetch_wd_result(self, serial):
+        return self.wd
+
+    def fetch_ft_results(self, item_id):
+        return self.ft
+
+    def fetch_hp_results(self, serial):
+        return self.hp
+
+    def fetch_bs_cells(self, result_id):
+        return self.cells
+
+    def fetch_wd_details(self, result_id):
+        return self.welds
+
+    def fetch_ft_details(self, result_id):
+        return self.ft_steps
+
+    def fetch_hp_details(self, result_id):
+        return self.hp_steps
+
+
+def types(children):
+    return [child['type'] for child in children]
+
+
+# --------------------------------------------------------------------- units --
+
+def test_a_work_order_lists_its_units():
+    stub = Stub(units=[(1, '905021021112610000101', '905021', '48V Battery',
+                        WHEN, 'Local')])
+    children = load_children(work_order_node('260004', '905021', '48V Battery',
+                                             'PROCESSING'), stub)
+    assert types(children) == ['Product']
+    assert children[0]['serial'] == '905021021112610000101'
+    assert children[0]['model'] == '905021'
+    assert children[0]['info'] == 'registered 2026-10-07 11:21 by Local'
+    assert children[0]['expandable'] is True
+
+
+def test_the_not_built_group_keeps_each_item_kind():
+    stub = Stub(unbuilt=[(2, '17000099990008', '170000', 'BUB40-30', KIND_BATTERY,
+                          WHEN, 'Local'),
+                         (3, '4100229999990010', '410022', 'PCBA', KIND_PART,
+                          WHEN, None)])
+    children = load_children(group_node(), stub)
+    assert types(children) == ['Battery', 'Part']
+    # A part holds nothing, so its row must not offer to expand.
+    assert children[0]['expandable'] is True
+    assert children[1]['expandable'] is False
+
+
+def test_a_long_list_is_cut_off_with_a_note():
+    rows = [(i, str(i), '905021', '48V Battery', WHEN, 'Local')
+            for i in range(MAX_CHILDREN + 1)]
+    children = load_children(work_order_node('260004', '905021', None, None),
+                             Stub(units=rows))
+    assert len(children) == MAX_CHILDREN + 1
+    assert children[-1]['type'] == f'(showing first {MAX_CHILDREN})'
+
+
+# -------------------------------------------------------------------- battery --
+
+def test_a_battery_carries_its_three_stations_in_order():
+    stub = Stub(bs=(41, 'Local', WHEN, 3.2987, 3.2978, 3.2983, 0.0152, True),
+                pc=(24, 'Local', WHEN, True, 53222),
+                wd=(27, 'Local', WHEN, True, 112))
+    children = load_children(item_node(2, '17000426100009', '170004', 'BAT360-8',
+                                       KIND_BATTERY, ''), stub)
+    assert types(children) == ['BS', 'PC', 'WD']
+    assert [child['expandable'] for child in children] == [True, True, True]
+    assert 'voltage mean 3.2983' in children[0]['info']
+    assert 'min 3.2978' in children[0]['info']
+    assert '112 welds' in children[2]['info']
+    # The PC node keeps the image size so its row can offer to open the picture.
+    assert children[1]['image_size'] == 53222
+
+
+def test_a_battery_without_per_cell_values_says_so_and_does_not_expand():
+    stub = Stub(bs=(9, 'Local', WHEN, None, None, None, None, False))
+    children = load_children(item_node(2, '17000099990008', '170000', 'BUB40-30',
+                                       KIND_BATTERY, ''), stub)
+    assert types(children) == ['BS']
+    assert 'no per-cell values' in children[0]['info']
+    assert children[0]['expandable'] is False
+
+
+def test_a_battery_that_has_not_run_a_station_simply_omits_it():
+    stub = Stub(bs=(9, 'Local', WHEN, 3.3, 3.2, 3.25, 0.01, True))
+    children = load_children(item_node(2, '17000099990008', '170000', 'BUB40-30',
+                                       KIND_BATTERY, ''), stub)
+    assert types(children) == ['BS']
+
+
+# -------------------------------------------------------------------- product --
+
+def test_a_product_lists_components_then_its_own_tests():
+    stub = Stub(components=[
+                    (7, KIND_BATTERY, '170004', 'BAT360-8', '17000426100009',
+                     WHEN, 'Local'),
+                    (8, KIND_PART, '410022', 'PCBA', '4100229999990010',
+                     WHEN, 'Local')],
+                ft=[(1, 'Local', WHEN, True)],
+                hp=[(2, 'Local', WHEN, False)])
+    children = load_children(item_node(1, '905021021112610000101', '905021',
+                                       '48V Battery', KIND_PRODUCT, ''), stub)
+    assert types(children) == ['Battery', 'Part', 'FT', 'HP']
+    assert children[0]['info'] == 'installed 2026-10-07 11:21 by Local'
+    assert children[2]['info'] == 'PASS (2026-10-07 11:21 by Local)'
+    assert children[3]['info'] == 'FAIL (2026-10-07 11:21 by Local)'
+
+
+def test_a_product_inside_another_product_reads_as_a_sub_product():
+    stub = Stub(components=[(5, KIND_PRODUCT, '905051', 'BUB',
+                             '905051021112610000101', WHEN, 'Local')])
+    children = load_children(item_node(1, '901050021112610000101', '901050', 'UPS',
+                                       KIND_PRODUCT, ''), stub)
+    assert types(children) == ['Sub-product']
+
+
+def test_a_part_holds_nothing():
+    stub = Stub()
+    assert load_children(item_node(8, '4100229999990010', '410022', 'PCBA',
+                                   KIND_PART, ''), stub) == []
+
+
+# --------------------------------------------------------------------- leaves --
+
+def test_a_bs_result_expands_to_one_row_per_cell():
+    stub = Stub(cells=([3.2987, 3.2985], [0.0154, 0.0150]))
+    children = load_children(result_node('BS', 41, '17000426100009', '', True), stub)
+    assert types(children) == ['BS cell', 'BS cell']
+    assert children[1]['serial'] == '2'
+    assert children[1]['info'] == 'voltage 3.2985, resistance 0.015'
+
+
+def test_a_wd_result_expands_to_one_row_per_weld():
+    stub = Stub(welds=[('01L1', 'L001', 'OK', 2.04, 1.35, 89.6, 123.8, 5.9, -0.1)])
+    children = load_children(result_node('WD', 27, '17000426100009', '', True), stub)
+    assert types(children) == ['Weld']
+    assert children[0]['serial'] == '01L1'
+    assert children[0]['info'] == ('L001 OK peak 2.04 kA, 1.35 mohm '
+                                   'at (89.6, 123.8, 5.9, -0.1)')
+
+
+def test_a_pc_result_expands_to_the_image_row_it_can_open():
+    stub = Stub()
+    node = result_node('PC', 24, '17000426100009', '', True, image_size=53222)
+    children = load_children(node, stub)
+    assert types(children) == ['Image']
+    assert children[0]['image_result_id'] == 24
+    assert '53222 bytes' in children[0]['info']
+
+
+def test_ft_and_hp_result_steps_carry_their_readings():
+    ft_stub = Stub(ft_steps=[(1, 'DMM', 'measure', 'OK')])
+    ft = load_children(result_node('FT', 1, 'S', '', True), ft_stub)
+    assert ft[0]['info'] == 'DMM measure OK'
+
+    hp_stub = Stub(hp_steps=[(1, 'ACW', 1.5, 0.005, 2.0, True),
+                             (2, 'GB', 30.0, 50.2, 1.0, None)])
+    hp = load_children(result_node('HP', 2, 'S', '', True), hp_stub)
+    assert hp[0]['info'] == 'ACW: set 1.5, measured 0.005, 2 s, PASS'
+    # A step the tester gave no verdict on shows a blank, not FAIL.
+    assert hp[1]['info'].endswith(', ')
+
+
+def test_a_detail_row_has_no_children():
+    assert load_children(detail_node('Weld', '01L1', ''), Stub()) == []
+
+
+if __name__ == '__main__':
+    for name, function in sorted(globals().items()):
+        if name.startswith('test_') and callable(function):
+            function()
+    print('ALL TESTS PASSED')

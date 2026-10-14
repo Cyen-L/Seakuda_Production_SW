@@ -50,7 +50,7 @@ HP_DETAIL_CSV = 'hp_detail.csv'
 # The employee row is cached whole, mirroring the table; the station only acts on
 # hp_access and active.
 EMPLOYEE_HEADER = ['id', 'name', 'bs_access', 'pc_access', 'wd_access', 'bc_access',
-                   'fc_access', 'hp_access', 'active']
+                   'ft_access', 'hp_access', 'active']
 SERIAL_RULE_HEADER = ['kind', 'prefix_length', 'length']
 MODEL_HEADER = ['id', 'name', 'kind']
 PRODUCT_ITEM_HEADER = ['serial']

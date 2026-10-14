@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS public.ops_metrics (
     pc_rows         BIGINT,
     wd_rows         BIGINT,
     wd_detail_rows  BIGINT,
-    fc_rows         BIGINT,
+    ft_rows         BIGINT,
     PRIMARY KEY (ts)
 );
 

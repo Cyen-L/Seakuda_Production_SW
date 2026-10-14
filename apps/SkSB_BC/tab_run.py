@@ -6,6 +6,10 @@ first the assembled unit's serial (a pre-printed label), then one component afte
 another. Every component is matched - from cached data, with no database round
 trip - against the work order product's BOM; the unit is written to the database
 in one transaction as soon as the BOM is complete.
+
+This is the classic screen. tab_run_simple.SimpleRunTab, chosen by config.ini's
+[ui] mode, reuses everything here except the widgets, and puts one box on every
+component instead of one box on the whole flow.
 """
 import datetime
 
@@ -27,18 +31,31 @@ STATE_IDLE = 'idle'            # no work order chosen yet
 STATE_ASSEMBLY = 'assembly'    # waiting for the assembled unit's serial
 STATE_COMPONENT = 'component'  # waiting for the next component
 STATE_SUBMITTING = 'submitting'
+STATE_OFFLINE = 'offline'      # the database is unreachable; nothing can be checked or saved
 
 _SCAN_PROMPTS = {
     STATE_ASSEMBLY: "Scan the unit serial, then press Enter",
     STATE_COMPONENT: "Scan a component, then press Enter",
     STATE_SUBMITTING: "Saving...",
     STATE_IDLE: "Select a work order first",
+    STATE_OFFLINE: "Offline - waiting for the database",
 }
 
 # One row per thing that goes on the unit, and the whole row says whether its serial is in:
 # light green when it is, light red while it is still waiting.
 _DONE_COLOUR = QColor(210, 240, 210)          # light green: this row has its serial
 _PENDING_COLOUR = QColor(255, 214, 214)       # light red: this row is still waiting
+
+
+def _on_screen_names(names):
+    """The catalogue names, with this station's config.ini [labels] laid over them.
+
+    One place, so both screens read the same thing: the single-box screen's BOM table and the
+    box-per-component screen's labels. The override is display only - the scanned code is still
+    matched against the model id the catalogue holds (see config.label_overrides).
+    """
+    overrides = config.label_overrides()
+    return {model: overrides.get(model, name) for model, name in names.items()}
 
 
 class RunTab(QWidget):
@@ -52,11 +69,11 @@ class RunTab(QWidget):
         self.wo_id = None
         self.bom_lines = {}        # {(kind, model id): quantity}
         self.model_names = {}      # {model id: catalogue name} for the BOM display
-        self.tree = set()          # product models reachable from the product's BOM
         self.serials = None        # built from serial_rule once the rules are loaded
         self.known = {}            # {kind: {model id}} read from the model catalogue
         self.serial = None         # the scanned assembled-unit serial
         self.state = STATE_IDLE
+        self._resume_state = None  # the state to put back when the database returns
         self.init_ui()
 
     # ------------------------------ UI ------------------------------
@@ -191,7 +208,7 @@ class RunTab(QWidget):
             self.wo_id = None
             self.model_names = {}
             self.product_label.setText("No work order selected")
-            self.bom_table.setRowCount(0)
+            self._clear_scan()
             self._set_state(STATE_IDLE)
             return
         self.wo_id, self.product_id = data
@@ -201,16 +218,58 @@ class RunTab(QWidget):
                                 self._context_loaded, self._load_failed, parent=self)
 
     def _context_loaded(self, ctx):
-        self.tree = ctx['tree']
         self.bom_lines = ctx['lines']
-        self.model_names = ctx['names']
+        self.model_names = _on_screen_names(ctx['names'])
         self.session = AssemblySession(self.product_id, self.bom_lines)
         self.product_label.setText(
             f"Product: {self.product_id}   -   {len(self.bom_lines)} BOM line(s) to scan")
         self._refresh_bom_table()
         self._set_state(STATE_ASSEMBLY)
 
+    # ------------------------------ offline / online ------------------------------
+    def set_online(self, online):
+        """Follow the database: park the screen while it is away, put it back when it returns.
+
+        Offline, nothing can be checked or written, so the screen sits in STATE_OFFLINE and
+        stops taking scans - but the unit in progress is left exactly as it is, codes and all.
+        A flaky cable must not cost the operator a half-built unit, and keeping it costs only a
+        wait. The reference data is reloaded on the way back; the work-order list deliberately
+        is not, because reloading it would drop the work order and rebuild the session, which
+        is the very thing being protected.
+        """
+        if online:
+            self.load_employees()
+            self.load_catalogs()
+            resume = self._resume_state or STATE_IDLE
+            self._resume_state = None
+            self._say("Database reachable - carrying on")
+            self._set_state(resume)
+            if resume == STATE_IDLE and self.wo_id and self.session is None:
+                # A work order was picked just as the link went; its BOM never arrived, so
+                # the screen would sit on "loading BOM..." for ever. Ask for it again.
+                self.on_work_order_changed()
+            return
+        if self.state in (STATE_ASSEMBLY, STATE_COMPONENT):
+            self._resume_state = self.state
+        elif self.state == STATE_SUBMITTING:
+            # The save is what the link interrupted, so coming back means offering it again -
+            # which is the component state with the BOM already full.
+            self._resume_state = STATE_COMPONENT
+        self._say("Database unreachable - scanning is paused, nothing is lost")
+        self._set_state(STATE_OFFLINE)
+
     def _load_failed(self, error):
+        """Report a load or a scan check that failed, judging the link and the request apart.
+
+        When the link is the problem the store has already gone Offline, so this parks the
+        screen with the unit kept, and the connection coming back is what starts it again. No
+        dialog for that: the operator can do nothing with it, and the Log carries the detail. A
+        real fault - bad SQL, no permission - still stops the screen and says what it was.
+        """
+        if not self.store.online:
+            self.log_signal.emit("Connection", "Request failed", str(error))
+            self.set_online(False)
+            return
         self._set_state(STATE_IDLE)
         QMessageBox.critical(self, "Error", str(error))
         self.log_signal.emit("Error", "Load failed", str(error))
@@ -241,14 +300,22 @@ class RunTab(QWidget):
             return None
 
     def _check_assembly_serial(self, serial):
-        """The unit serial: its model must be the product or one of its sub-products."""
+        """The unit serial: it has to be what this work order builds, and nothing else.
+
+        A sub-product's serial is deliberately NOT accepted. It used to be, on the idea that
+        some products are assembled more than once - but the BOM the station then asks the
+        operator for is the *work order product's* one, so a BUB scanned under a UPS work
+        order collected the UPS's parts onto the BUB and left the UPS unrecorded, with nothing
+        said at the time. The first scan is the cheapest place to catch a wrong work order, so
+        it is refused here instead.
+        """
         resolved = self._classify(serial, kinds=(serials.KIND_PRODUCT,))
         if resolved is None:
             return
         model = resolved[1]
-        if model != self.product_id and model not in self.tree:
-            self._warn(f"{serial}: product {model} is not this work order's "
-                       f"{self.product_id} nor one of its sub-products")
+        if model != self.product_id:
+            self._warn(f"{serial}: that is a {model}, but work order {self.wo_id} builds "
+                       f"{self.product_id} - check the work order")
             return
         # A serial that is already a unit is one this station started earlier; anything else
         # leaves the serial free for a new one. Either way the table shows where the unit stands.
@@ -285,11 +352,21 @@ class RunTab(QWidget):
             return
         self._set_state(STATE_COMPONENT)
 
-    def _accept_component(self, code):
-        resolved = self._classify(code)
+    def _accept_component(self, code, expected=None):
+        """Take one component code against the BOM, or refuse it.
+
+        ``expected`` is the (kind, model) this code has to be. The single-box screen leaves it
+        out and lets the code's own serial say which component it is; the screen with one box
+        per component passes the box's own (kind, model), so a code that resolves to anything
+        else is refused right there.
+        """
+        resolved = self._classify(code, kinds=(expected[0],) if expected else None)
         if resolved is None:
             return
         kind, model = resolved
+        if expected and model != expected[1]:
+            self._warn(f"{code}: model {model} is not the {expected[1]} this box is for")
+            return
         if (kind, model) not in self.session.expected:
             self._warn(f"{code}: model {model} is not in the bill of materials")
             return
@@ -353,6 +430,14 @@ class RunTab(QWidget):
 
     def _submit_failed(self, error):
         # Keep the scans so the operator can retry; Enter on the empty box re-saves.
+        if not self.store.online:
+            # The cable went mid-save. Park, and say so after the parking message so the
+            # reason is the line left on screen.
+            self.set_online(False)
+            self.log_signal.emit("Error", "Save failed", str(error))
+            self._say(f"could not save: {error} - the unit is kept, "
+                      f"save it again when the database is back")
+            return
         self._set_state(STATE_COMPONENT)
         self._warn(f"could not save: {error} - press Enter to retry")
 
@@ -385,6 +470,14 @@ class RunTab(QWidget):
         self._set_state(STATE_ASSEMBLY if self.session else STATE_IDLE)
         self._say("Unit cancelled - scan the unit serial to start again")
 
+    def _clear_scan(self):
+        """Drop whatever the screen is showing for the unit: no work order is selected.
+
+        The classic screen only has its table, which just empties; the one-box-per-component
+        screen overrides this to take its boxes away.
+        """
+        self.bom_table.setRowCount(0)
+
     def _refresh_bom_table(self):
         """The unit on the first row, then one row per component the BOM asks for.
 
@@ -394,10 +487,9 @@ class RunTab(QWidget):
         needed three times is three rows, because the unit needs three of it.
         """
         data = [(kind, model, code)
-                for kind, model, codes, expected in (self.session.summary() if self.session else [])
-                for code in codes[:expected] + [''] * max(0, expected - len(codes))]
+                for kind, model, _, code in (self.session.slots() if self.session else [])]
         rows = [('product', self.product_id or '', self.serial or '')]
-        rows += [(kind, model, code) for kind, model, code in data]
+        rows += data
 
         self.bom_table.clearContents()
         self.bom_table.setRowCount(len(rows))

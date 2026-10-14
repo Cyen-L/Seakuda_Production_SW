@@ -8,8 +8,9 @@
 --   * BS has no pass/fail column: the verdict is DERIVED by comparing the measured
 --     max/min against the battery model limits (battery_spec, see queries below).
 --     Keep this rule in sync with the application's logic.
---   * Results link to the item by serial: bs/pc/wd_result.battery_id and
---     fc_result.product_serial are FKs to item.serial.
+--   * Results link to the item: bs/pc/wd_result.battery_id and hp_result.product_serial
+--     are FKs to item.serial, while ft_result.item_id is an FK to item.id (the FT
+--     tester's own serial is not always the one the item carries).
 --   * image_bytes is BYTEA: Metabase can't render it inline; use a separate
 --     viewer/API for the image itself.
 --   * "per day" / "today" ALWAYS uses the STORED date columns
@@ -81,7 +82,7 @@ JOIN pc_result pc ON pc.id = i.pc_result_id
 WHERE pc.battery_id = {{battery_id}};
 
 -- ---------------------------------------------------------------------------
--- 5) 单个成品 —— 整链一览（成品 item → 其中的电池 → BS/PC/WD → FC 次数）
+-- 5) 单个成品 —— 整链一览（成品 item → 其中的电池 → BS/PC/WD → FT 次数）
 --    电池不一定直接装在成品身上：UPS 的电池在它的 BUB 里面，所以这里顺着 composition
 --    往下递归找（只走没拆的边）。UNION 去重，所以同一个件经两条路径装进来也只算一次，
 --    BOM 有环也不会转不出来。
@@ -93,7 +94,7 @@ SELECT p.id AS product_item_id, bat.battery_serial AS battery_id,
        bs.produced_time AS bs_time,
        pc.produced_time AS pc_time, pc.force_pass,
        wd.produced_time AS wd_time, wd.pass AS wd_pass,
-       (SELECT count(*) FROM fc_result f WHERE f.product_serial = p.serial) AS fc_tests
+       (SELECT count(*) FROM ft_result f WHERE f.item_id = p.id) AS ft_tests
 FROM item p
 LEFT JOIN work_order wo ON wo.id = p.work_order_id
 LEFT JOIN LATERAL (
@@ -118,14 +119,15 @@ LEFT JOIN wd_result wd ON wd.battery_id = bat.battery_serial
 WHERE p.serial = {{product_serial}};
 
 -- ---------------------------------------------------------------------------
--- 6) 单个产品 —— FC 每次测试 + 步骤明细
+-- 6) 单个产品 —— FT 每次测试 + 步骤明细
 --    变量：{{product_serial}}
 -- ---------------------------------------------------------------------------
-SELECT r.produced_time AS fc_time, r.pass AS fc_pass, r.employee_id,
+SELECT r.produced_time AS ft_time, r.pass AS ft_pass, r.test_type, r.employee_id,
        d.step, d.device, d.action, d.result AS step_result
-FROM fc_result r
-LEFT JOIN fc_detail d ON d.fc_result_id = r.id
-WHERE r.product_serial = {{product_serial}}
+FROM item i
+JOIN ft_result r ON r.item_id = i.id
+LEFT JOIN ft_detail d ON d.ft_result_id = r.id
+WHERE i.serial = {{product_serial}}
 ORDER BY r.produced_time DESC, d.step;
 
 -- ---------------------------------------------------------------------------
@@ -160,7 +162,7 @@ ORDER BY wo.id;
 SELECT 'BS' AS station, count(*) AS today FROM bs_result WHERE produced_on = current_date
 UNION ALL SELECT 'PC', count(*) FROM pc_result WHERE produced_on = current_date
 UNION ALL SELECT 'WD', count(*) FROM wd_result WHERE produced_on = current_date
-UNION ALL SELECT 'FC', count(*) FROM fc_result WHERE produced_on = current_date
+UNION ALL SELECT 'FT', count(*) FROM ft_result WHERE produced_on = current_date
 UNION ALL SELECT 'BC', count(*)
   FROM item i JOIN model m ON m.id = i.model_id
  WHERE m.kind = 'product' AND i.registered_on = current_date;

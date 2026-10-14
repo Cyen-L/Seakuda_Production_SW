@@ -40,7 +40,7 @@ BS_RESULT_CSV = 'bs_result.csv'
 # The full employee row is cached so the CSV mirrors the table; the BS station only
 # ever acts on bs_access and active.
 EMPLOYEE_HEADER = ['id', 'name', 'bs_access', 'pc_access', 'wd_access', 'bc_access',
-                   'fc_access', 'active']
+                   'ft_access', 'active']
 PRODUCT_HEADER = [
     'id', 'battery_model_id', 'cell_count', 'voltage_upper_limit', 'voltage_lower_limit',
     'resistance_upper_limit', 'resistance_lower_limit', 'holding_duration',

@@ -12,7 +12,7 @@ KEEP_DAYS=90
 sudo -u postgres psql -X -q -v ON_ERROR_STOP=1 -d "$DB" -c "
 INSERT INTO public.ops_metrics
     (connections, cache_hit_pct, archived_count, failed_count, db_size_bytes,
-     bs_rows, pc_rows, wd_rows, wd_detail_rows, fc_rows)
+     bs_rows, pc_rows, wd_rows, wd_detail_rows, ft_rows)
 SELECT
     (SELECT count(*) FROM pg_stat_activity),
     (SELECT round(100.0*blks_hit/NULLIF(blks_hit+blks_read,0),2)
@@ -24,7 +24,7 @@ SELECT
     (SELECT n_live_tup FROM pg_stat_user_tables WHERE relname='pc_result'),
     (SELECT n_live_tup FROM pg_stat_user_tables WHERE relname='wd_result'),
     (SELECT n_live_tup FROM pg_stat_user_tables WHERE relname='wd_detail'),
-    (SELECT n_live_tup FROM pg_stat_user_tables WHERE relname='fc_result');
+    (SELECT n_live_tup FROM pg_stat_user_tables WHERE relname='ft_result');
 
 DELETE FROM public.ops_metrics WHERE ts < now() - interval '$KEEP_DAYS days';
 "

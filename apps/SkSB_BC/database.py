@@ -4,7 +4,7 @@
 import psycopg2
 
 from config import load_config
-from serials import KIND_BATTERY, KIND_PART, KIND_PRODUCT, KINDS
+from serials import KIND_PART, KINDS
 
 # Bound how long an unreachable database can block the application.
 CONNECT_TIMEOUT = 5
@@ -134,32 +134,6 @@ def fetch_product_bom(product_model_id):
         if row is not None:
             names[product_model_id] = row[0] or ''
         return lines, names
-    finally:
-        conn.close()
-
-
-def fetch_subassembly_products(product_model_id):
-    """Every product model reachable through the BOM, including this one.
-
-    Used to accept an intermediate product as the serial being assembled (some
-    products have to be assembled more than once).
-    """
-    conn = get_connection()
-    try:
-        cur = conn.cursor()
-        cur.execute("""
-            WITH RECURSIVE tree(child) AS (
-                SELECT %s::varchar
-              UNION
-                SELECT b.component_model_id
-                FROM tree t
-                JOIN bom_line b ON b.parent_model_id = t.child
-                JOIN model m ON m.id = b.component_model_id
-                WHERE m.kind = %s
-            )
-            SELECT child FROM tree
-        """, (product_model_id, KIND_PRODUCT))
-        return {row[0] for row in cur.fetchall()}
     finally:
         conn.close()
 

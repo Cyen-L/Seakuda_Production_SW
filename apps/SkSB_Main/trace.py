@@ -1,0 +1,303 @@
+# trace.py
+"""The tree behind the Trace tab: work order -> unit -> component -> test result.
+
+This module holds the shape of the tree and nothing else: no Qt, no connection of
+its own. `load_children(node, queries)` is handed the app's database module (or a
+stand-in with the same read functions) and returns a node's children, so the tree
+that the tab shows can be tested without a database.
+
+A node is a plain dict:
+
+    kind        NODE_WORK_ORDER / NODE_ITEM / NODE_GROUP / NODE_RESULT / NODE_DETAIL
+    type        the first column (Work order, Product, Battery, BS, Weld, ...)
+    model       the model id
+    name        the model name
+    serial      the serial (or the work order id, or a weld number)
+    info        the last column
+    expandable  whether expanding it loads children
+
+and, to load its children, whichever of work_order_id / item_id / item_kind /
+serial_key / station / result_id applies. Anything else a node carries (an image
+size, so the tab can open the picture) rides along untouched.
+"""
+
+KIND_PRODUCT = 'product'
+KIND_BATTERY = 'battery'
+KIND_PART = 'part'
+
+NODE_WORK_ORDER = 'work_order'
+NODE_ITEM = 'item'
+NODE_GROUP = 'group'
+NODE_RESULT = 'result'
+NODE_DETAIL = 'detail'
+
+# The station results a battery and a unit carry. BS/PC/WD test the battery
+# itself, before it goes into anything; FT/HP test the assembled unit.
+BATTERY_STATIONS = ('BS', 'PC', 'WD')
+PRODUCT_STATIONS = ('FT', 'HP')
+
+ITEM_TYPE = {KIND_PRODUCT: 'Product', KIND_BATTERY: 'Battery', KIND_PART: 'Part'}
+
+# A list node stops here; see the truncation note below.
+MAX_CHILDREN = 2000
+
+
+# --------------------------------------------------------------------------- #
+# small formatters
+# --------------------------------------------------------------------------- #
+
+def _when_by(when, who):
+    """'2026-10-07 11:21 by Alice' from a timestamp and an employee name."""
+    if when is None:
+        return ''
+    text = when.strftime('%Y-%m-%d %H:%M')
+    return f'{text} by {who}' if who else text
+
+
+def _registered(when, who):
+    text = _when_by(when, who)
+    return f'registered {text}' if text else 'registered'
+
+
+def _installed(when, who):
+    text = _when_by(when, who)
+    return f'installed {text}' if text else 'installed'
+
+
+def _summary(parts, when, who):
+    """Join the facts of a result, then the time and operator in brackets."""
+    text = ', '.join(part for part in parts if part)
+    stamp = _when_by(when, who)
+    if text and stamp:
+        return f'{text} ({stamp})'
+    return text or stamp
+
+
+def _num(value):
+    """A numeric column as a short string ('3.2983'); blank when NULL."""
+    if value is None:
+        return ''
+    return f'{float(value):g}'
+
+
+def _verdict(passed):
+    """PASS / FAIL, blank for a step the tester gave no verdict on."""
+    if passed is None:
+        return ''
+    return 'PASS' if passed else 'FAIL'
+
+
+# --------------------------------------------------------------------------- #
+# node builders
+# --------------------------------------------------------------------------- #
+
+def work_order_node(work_order_id, model_id, name, status):
+    return {'kind': NODE_WORK_ORDER, 'type': 'Work order',
+            'model': model_id or '', 'name': name or '',
+            'serial': work_order_id, 'info': status or '',
+            'work_order_id': work_order_id, 'expandable': True}
+
+
+def group_node():
+    """The one root that catches everything not under a work order."""
+    return {'kind': NODE_GROUP, 'type': '(not built into a unit)',
+            'model': '', 'name': '', 'serial': '',
+            'info': 'items not fitted into any unit right now',
+            'expandable': True}
+
+
+def item_node(item_id, serial, model_id, name, kind, info, nested=False):
+    """One physical thing: a unit, a battery, a part.
+
+    `nested` marks a component, so a product that is inside another product reads
+    as a sub-assembly rather than as another finished unit.
+    """
+    label = ITEM_TYPE.get(kind, kind)
+    if nested and kind == KIND_PRODUCT:
+        label = 'Sub-product'
+    return {'kind': NODE_ITEM, 'type': label,
+            'model': model_id or '', 'name': name or '',
+            'serial': serial, 'info': info,
+            'item_id': item_id, 'item_kind': kind, 'serial_key': serial,
+            'expandable': kind in (KIND_PRODUCT, KIND_BATTERY)}
+
+
+def result_node(station, result_id, serial, info, expandable, **extra):
+    node = {'kind': NODE_RESULT, 'type': station, 'model': '', 'name': '',
+            'serial': serial, 'info': info, 'station': station,
+            'result_id': result_id, 'serial_key': serial,
+            'expandable': expandable}
+    node.update(extra)
+    return node
+
+
+def detail_node(type_label, serial, info, image_result_id=None):
+    node = {'kind': NODE_DETAIL, 'type': type_label, 'model': '', 'name': '',
+            'serial': serial, 'info': info, 'expandable': False}
+    if image_result_id is not None:
+        node['image_result_id'] = image_result_id
+    return node
+
+
+def _truncated(children, rows):
+    """Add a note when a list was cut off, so the view never silently hides rows."""
+    if len(rows) > MAX_CHILDREN:
+        children.append(detail_node(f'(showing first {MAX_CHILDREN})', '', ''))
+    return children
+
+
+# --------------------------------------------------------------------------- #
+# children
+# --------------------------------------------------------------------------- #
+
+def load_children(node, queries):
+    """The child nodes of a node, read through `queries` (the database module)."""
+    kind = node.get('kind')
+    if kind == NODE_WORK_ORDER:
+        return _work_order_children(node, queries)
+    if kind == NODE_ITEM:
+        return _item_children(node, queries)
+    if kind == NODE_GROUP:
+        return _unbuilt_children(queries)
+    if kind == NODE_RESULT:
+        return _result_children(node, queries)
+    return []
+
+
+def _work_order_children(node, queries):
+    rows = queries.fetch_work_order_units(node['work_order_id'], MAX_CHILDREN + 1)
+    children = [item_node(item_id, serial, model_id, name, KIND_PRODUCT,
+                          _registered(when, who))
+                for item_id, serial, model_id, name, when, who
+                in rows[:MAX_CHILDREN]]
+    return _truncated(children, rows)
+
+
+def _unbuilt_children(queries):
+    rows = queries.fetch_unbuilt_items(MAX_CHILDREN + 1)
+    children = [item_node(item_id, serial, model_id, name, kind,
+                          _registered(when, who))
+                for item_id, serial, model_id, name, kind, when, who
+                in rows[:MAX_CHILDREN]]
+    return _truncated(children, rows)
+
+
+def _item_children(node, queries):
+    children = []
+    if node['item_kind'] == KIND_PRODUCT:
+        for item_id, kind, model_id, name, serial, when, who in \
+                queries.fetch_components(node['item_id']):
+            children.append(item_node(item_id, serial, model_id, name, kind,
+                                      _installed(when, who), nested=True))
+        children.extend(_product_results(node['item_id'], node['serial_key'], queries))
+    elif node['item_kind'] == KIND_BATTERY:
+        children.extend(_battery_results(node['serial_key'], queries))
+    # a raw part holds nothing
+    return children
+
+
+def _battery_results(serial, queries):
+    """The battery's own stations: BS (sorting), PC (polarity), WD (welding)."""
+    out = []
+    row = queries.fetch_bs_result(serial)
+    if row is not None:
+        result_id, who, when, high, low, mean, resistance, has_cells = row
+        if has_cells:
+            info = _summary([f'voltage mean {_num(mean)} '
+                             f'(min {_num(low)}, max {_num(high)})',
+                             f'resistance mean {_num(resistance)}'], when, who)
+        else:
+            info = _summary(['no per-cell values; the row itself is the move '
+                             'through BS'], when, who)
+        out.append(result_node('BS', result_id, serial, info,
+                               expandable=bool(has_cells)))
+
+    row = queries.fetch_pc_result(serial)
+    if row is not None:
+        result_id, who, when, force_pass, image_size = row
+        parts = ['force pass' if force_pass else 'pass']
+        if image_size:
+            parts.append(f'image {image_size} bytes')
+        out.append(result_node('PC', result_id, serial, _summary(parts, when, who),
+                               expandable=bool(image_size),
+                               image_size=image_size))
+
+    row = queries.fetch_wd_result(serial)
+    if row is not None:
+        result_id, who, when, passed, welds = row
+        info = _summary([_verdict(passed), f'{welds} welds'], when, who)
+        out.append(result_node('WD', result_id, serial, info,
+                               expandable=bool(welds)))
+    return out
+
+
+def _product_results(item_id, serial, queries):
+    """The unit's own stations: FT (functional) and HP (HiPot), each run anyway a
+    unit can be tested more than once. FT hangs off the item row (its tester's
+    serial is not always the one the item carries), HP off the serial."""
+    out = []
+    for station, rows in (('FT', queries.fetch_ft_results(item_id)),
+                          ('HP', queries.fetch_hp_results(serial))):
+        for result_id, who, when, passed in rows:
+            out.append(result_node(station, result_id, serial,
+                                   _summary([_verdict(passed)], when, who),
+                                   expandable=True))
+    return out
+
+
+def _result_children(node, queries):
+    station = node['station']
+    if station == 'BS':
+        row = queries.fetch_bs_cells(node['result_id'])
+        if row is None:
+            return []
+        voltage, resistance = row
+        children = []
+        for index, (volts, ohms) in enumerate(
+                zip(voltage or [], resistance or []), start=1):
+            children.append(detail_node(
+                'BS cell', str(index),
+                f'voltage {_num(volts)}, resistance {_num(ohms)}'))
+        return children
+
+    if station == 'PC':
+        size = node.get('image_size')
+        if not size:
+            return []
+        return [detail_node('Image', '', f'{size} bytes - double-click to view',
+                            image_result_id=node['result_id'])]
+
+    if station == 'WD':
+        return [detail_node('Weld', wd_num,
+                            _weld_info(location, result, peak, resistance,
+                                       x, y, z, r))
+                for wd_num, location, result, peak, resistance, x, y, z, r
+                in queries.fetch_wd_details(node['result_id'])]
+
+    if station == 'FT':
+        return [detail_node('FT step', str(step), _ft_info(device, action, result))
+                for step, device, action, result
+                in queries.fetch_ft_details(node['result_id'])]
+
+    if station == 'HP':
+        return [detail_node('HP step', str(step), _hp_info(kind, set_value,
+                                                           measured, test_time,
+                                                           passed))
+                for step, kind, set_value, measured, test_time, passed
+                in queries.fetch_hp_details(node['result_id'])]
+    return []
+
+
+def _weld_info(location, result, peak, resistance, x, y, z, r):
+    text = ' '.join(part for part in (location, result) if part)
+    return (f'{text} peak {_num(peak)} kA, {_num(resistance)} mohm '
+            f'at ({_num(x)}, {_num(y)}, {_num(z)}, {_num(r)})')
+
+
+def _ft_info(device, action, result):
+    return ' '.join(str(part) for part in (device, action, result) if part)
+
+
+def _hp_info(kind, set_value, measured, test_time, passed):
+    return (f'{kind}: set {_num(set_value)}, measured {_num(measured)}, '
+            f'{_num(test_time)} s, {_verdict(passed)}')
