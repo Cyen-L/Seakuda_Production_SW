@@ -31,8 +31,9 @@ NODE_GROUP = 'group'
 NODE_RESULT = 'result'
 NODE_DETAIL = 'detail'
 
-# The station results a battery and a unit carry. BS/PC/WD test the battery
-# itself, before it goes into anything; FT/HP test the assembled unit.
+# The station results a battery, a part and a unit carry. BS/PC/WD test the
+# battery itself, before it goes into anything; FT tests a PCBA part on its own
+# and the assembled unit; HP tests the assembled unit.
 BATTERY_STATIONS = ('BS', 'PC', 'WD')
 PRODUCT_STATIONS = ('FT', 'HP')
 
@@ -119,7 +120,8 @@ def item_node(item_id, serial, model_id, name, kind, info, nested=False):
             'model': model_id or '', 'name': name or '',
             'serial': serial, 'info': info,
             'item_id': item_id, 'item_kind': kind, 'serial_key': serial,
-            'expandable': kind in (KIND_PRODUCT, KIND_BATTERY)}
+            # a raw part carries its own FT runs, so every item kind can expand
+            'expandable': True}
 
 
 def result_node(station, result_id, serial, info, expandable, **extra):
@@ -192,7 +194,9 @@ def _item_children(node, queries):
         children.extend(_product_results(node['item_id'], node['serial_key'], queries))
     elif node['item_kind'] == KIND_BATTERY:
         children.extend(_battery_results(node['serial_key'], queries))
-    # a raw part holds nothing
+    elif node['item_kind'] == KIND_PART:
+        # a part carries no battery stations; only a PCBA has been through FT
+        children.extend(_ft_results(node['item_id'], node['serial_key'], queries))
     return children
 
 
@@ -235,14 +239,24 @@ def _product_results(item_id, serial, queries):
     """The unit's own stations: FT (functional) and HP (HiPot), each run anyway a
     unit can be tested more than once. FT hangs off the item row (its tester's
     serial is not always the one the item carries), HP off the serial."""
-    out = []
-    for station, rows in (('FT', queries.fetch_ft_results(item_id)),
-                          ('HP', queries.fetch_hp_results(serial))):
-        for result_id, who, when, passed in rows:
-            out.append(result_node(station, result_id, serial,
-                                   _summary([_verdict(passed)], when, who),
-                                   expandable=True))
-    return out
+    return _ft_results(item_id, serial, queries) + _hp_results(serial, queries)
+
+
+def _ft_results(item_id, serial, queries):
+    """FT runs on one item, read by item.id: a PCBA part reads its own runs here
+    just as an assembled unit does."""
+    return [result_node('FT', result_id, serial,
+                        _summary([_verdict(passed)], when, who),
+                        expandable=True)
+            for result_id, who, when, passed in queries.fetch_ft_results(item_id)]
+
+
+def _hp_results(serial, queries):
+    """HP runs on one product, read by the serial the unit carries."""
+    return [result_node('HP', result_id, serial,
+                        _summary([_verdict(passed)], when, who),
+                        expandable=True)
+            for result_id, who, when, passed in queries.fetch_hp_results(serial)]
 
 
 def _result_children(node, queries):

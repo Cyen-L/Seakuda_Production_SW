@@ -47,9 +47,9 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   SkSB_Main/    通用 CRUD 管理（schema 无关，启动时 introspect 库结构）+ 建记录向导
                 + **Trace 页**：整个库铺成一棵可展开的树 —— 工单 → 成品 → 零件/电池
                 （composition 活行）→ 电池的 BS/PC/WD 结果（可再展开到逐电芯 / 每个
-                焊点 / PC 图片）、单位的 FT/HP 结果；没装进任何成品的实物归到
-                "(not built into a unit)" 分组。按序列号（或工单号）搜索定位并铺开路径；
-                树**懒加载**（展开一层查一层）
+                焊点 / PC 图片）、零件与单位的 FT 结果、单位的 HP 结果；没装进任何成品的
+                实物归到 "(not built into a unit)" 分组。按序列号（或工单号）搜索定位并
+                铺开路径；树**懒加载**（展开一层查一层）
   SkSB_BS/      电池分选：连 AT526B，逐电芯测电压/电阻；离线队列 offline_store.py
   SkSB_PC/      极性检查：YOLO 视觉判极性；离线队列 offline.py；图像存 pc_image
   SkSB_WD/      焊接：扫焊机 Excel，按 products/*.json 布局匹配焊点后上传
@@ -456,8 +456,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 [中] 看板：跑 dashboard_readonly_role.sql + ops_metrics.sql；装 Grafana/Metabase
 [中] 看板/查询已按新结构改过（metabase_queries.sql），部署时用那一份
 [中] 跑顺一段时间后，DROP 掉 9 张 legacy_* 表
-[低] 约束/序列名 "1" 后缀清理；FT 工站尚无对应应用（表已建好并导入了 temp/ 的历史数据）；
-     零件身上的 FT 结果在 Trace 页还看不到（零件节点不展开、也不查结果）
+[低] 约束/序列名 "1" 后缀清理；FT 工站尚无对应应用（表已建好并导入了 temp/ 的历史数据）
 [低] 环检测：composition 目前只防了自引用，没防 A⊃B⊃A
 
 ================================================================================

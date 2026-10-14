@@ -2,8 +2,8 @@
 
 They drive load_children with a stand-in for the database module, so the tests
 need neither Qt nor a database. What they pin down is the shape the tab shows:
-which stations a battery and a product carry, that components hang under a unit,
-that nothing is silently dropped, and how one row is worded.
+which stations a battery, a part and a product carry, that components hang under
+a unit, that nothing is silently dropped, and how one row is worded.
 
 Run with:  python test_trace.py
 """
@@ -102,9 +102,10 @@ def test_the_not_built_group_keeps_each_item_kind():
                           WHEN, None)])
     children = load_children(group_node(), stub)
     assert types(children) == ['Battery', 'Part']
-    # A part holds nothing, so its row must not offer to expand.
+    # A part can carry FT runs (a PCBA is tested before it is fitted), so its row
+    # offers to expand just like a battery's.
     assert children[0]['expandable'] is True
-    assert children[1]['expandable'] is False
+    assert children[1]['expandable'] is True
 
 
 def test_a_long_list_is_cut_off_with_a_note():
@@ -175,9 +176,17 @@ def test_a_product_inside_another_product_reads_as_a_sub_product():
     assert types(children) == ['Sub-product']
 
 
-def test_a_part_holds_nothing():
+def test_a_part_lists_its_own_ft_runs():
+    stub = Stub(ft=[(5, 'Local', WHEN, True)])
+    children = load_children(item_node(8, '4100289999990010', '410028',
+                                       'PCBA (48V Battery)', KIND_PART, ''), stub)
+    assert types(children) == ['FT']
+    assert children[0]['info'] == 'PASS (2026-10-07 11:21 by Local)'
+
+
+def test_a_part_that_has_not_run_ft_holds_nothing():
     stub = Stub()
-    assert load_children(item_node(8, '4100229999990010', '410022', 'PCBA',
+    assert load_children(item_node(8, '4100229999990010', '410022', 'SOC Board',
                                    KIND_PART, ''), stub) == []
 
 
