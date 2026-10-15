@@ -69,6 +69,7 @@ class RunTab(QWidget):
         self.instrument_port = None      # the COM port the poll settled on, None while missing
         self.instrument_identity = None  # what that instrument said it is
         self._checking = False           # a poll holds the port for a moment
+        self._port_busy = False          # a pass has claimed the port
         self._instrument_state = ''      # '' before the first poll, then 'connected'/'missing'
         self._start_pending = False      # an Enter pressed while a poll held the port
         self.station = None        # 'hipot' or 'ground', from config
@@ -220,11 +221,13 @@ class RunTab(QWidget):
 
         A station that already found its port asks that one port *IDN? again, which is
         cheap; one without a port - or whose port stayed silent - has every COM port
-        scanned (tester.probe). A pass owns the port while it runs, so the poll stands
-        aside for one, and for its own previous poll. The operator is told only when
-        the answer changes (see _instrument_ready / _instrument_missing).
+        scanned (tester.probe). The poll stands aside for its own previous poll, and
+        for anything that has the port claimed: a running pass, and the moment between
+        pressing Start and the pass taking the port. Two writers on one COM port is
+        what Windows answers with 'the device does not recognize the command', so the
+        poll must never be the second one.
         """
-        if self.thread is not None or self._checking:
+        if self._port_busy or self._checking:
             return
         try:
             cfg = config.load_serial_config()
@@ -319,7 +322,22 @@ class RunTab(QWidget):
         self.status_label.setText("Checking the serial against the database...")
 
         tasks.run_in_background(lambda: self.store.product_exists(self.product_serial),
-                                self._serial_checked, self._submit_failed, parent=self)
+                                self._serial_checked, self._serial_check_failed, parent=self)
+
+    def _serial_check_failed(self, error):
+        """The check itself broke: nothing has run, so put the station back to idle.
+
+        Without this the station would be left claiming the port with no pass running:
+        Start stays off, the poll stands aside, and the operator can only restart. (A
+        failed *save* goes to _submit_failed instead - there the verdict on screen has
+        to stay.)
+        """
+        self._set_running(False)
+        self._reset_pass()
+        self.log_signal.emit("Error", "Serial check failed", str(error))
+        QMessageBox.critical(self, "Check failed",
+                             f"the scanned serial could not be checked: {error}")
+        self._warn(f"could not check the serial: {error}")
 
     def _serial_checked(self, exists):
         if exists is None:
@@ -451,6 +469,10 @@ class RunTab(QWidget):
 
     # ------------------------------ helpers ------------------------------
     def _set_running(self, running):
+        # The pass owns the port from the moment Start is accepted, not from the
+        # moment the worker thread opens it: the serial check in between is a database
+        # round trip, and a poll landing in it would open the port behind the pass.
+        self._port_busy = running
         self.start_btn.setEnabled(not running and self.instrument_port is not None)
         self.stop_btn.setEnabled(running)
         self.employee_combo.setEnabled(not running)

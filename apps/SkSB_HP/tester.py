@@ -43,6 +43,20 @@ class InstrumentNotFound(Exception):
     """No COM port answered *IDN? with the instrument's identity."""
 
 
+# A read or write the operating system refuses mid-pass - Windows answers that with
+# 'The device does not recognize the command' (error 22) - is almost always a second
+# program holding the port: the tester's own software, a terminal, or another copy of
+# this app. The operator's fix is to close that and start the pass again, so the
+# message says so.
+PORT_ERROR_HINT = (' - another program may be holding the port; close it and press'
+                   ' Start again')
+
+
+def _port_hint(error):
+    """The hint above, for the errors that came from the port rather than from us."""
+    return PORT_ERROR_HINT if isinstance(error, (serial.SerialException, OSError)) else ''
+
+
 def _identify(port, baudrate, timeout):
     """The *IDN? reply from one port, or '' when it stays silent or cannot open."""
     try:
@@ -155,7 +169,7 @@ class TestThread(QThread):
                 self.connection_status.emit(True, device)
             results = self._run_steps()
         except Exception as e:
-            self.error_occurred.emit(f'{self.port}: {e}')
+            self.error_occurred.emit(f'{self.port}: {e}{_port_hint(e)}')
             self._safe_stop_command()
             self._close()
             return
