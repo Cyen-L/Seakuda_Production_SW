@@ -130,6 +130,11 @@ CONFIGURATION (config.ini, next to the executable)
                 ACW/DCW leakage-current limit, A for the GB current, mΩ for the GB
                 resistance limit, seconds for the times.
 
+                The times are also how the station knows how long to keep off the
+                port while the test runs: it adds up the `TTIMe` and `RTIMe` lines
+                (see OPERATION step 6), so a longer test there means a longer wait
+                here, with no other setting to keep in step.
+
     The station sends MAIN:FUNCtion MANU, MANU:STEP <step>, MANU:EDIT:MODE <kind>
     (built from `kind`, not listed), then your lines, then FUNCtion:TEST ON.
 
@@ -155,10 +160,23 @@ OPERATION
 5. Each step's measured value and verdict appear as it finishes; the overall
    PASS / FAIL is shown and saved. Press Stop to abort - an aborted pass is not
    saved.
-6. A run's verdict is the tester's own. If the tester answers but never says PASS or
-   FAIL, the pass waits out `result_timeout` and then fails, recording the reading it
-   did get; the Log gets a "No verdict" entry with the tester's last raw reply, which
-   is what to look at when a run never finishes. A refused serial write during that
-   wait is retried rather than fatal - the tester's own timer started with the test -
-   but a write the port refuses while the step is being programmed still stops the
-   pass, and the message names the command it died on.
+6. While a test is running the station does not talk to the tester at all: it
+   programmes the step, starts it, lets the serial port go, waits the run out and
+   then takes the port again to read the verdict. That is not tidiness - writing to
+   the tester once the high voltage is up makes the link refuse further writes
+   (Windows error 22, "the device does not recognize the command") and swallows the
+   tester's answers, so a pass either died or waited for a verdict that never came.
+   How long to wait comes from the run's own programme: its test time plus its ramp
+   time (`MANU:...:TTIMe` and `MANU:...:RTIMe`, see hipot.test_seconds), plus a
+   second. A programme that sets neither gets 5 seconds and then relies on the
+   verdict wait (result_timeout).
+7. A run's verdict is the tester's own. If the tester answers but never says PASS or
+   FAIL, the pass records the reading it did get, fails, and the Log gets a "No
+   verdict" entry with the tester's last raw reply - that is what to look at when a
+   run never finishes. A write the port refuses while a step is being programmed
+   still stops the pass, and the message names the command it died on.
+8. Only one program may have the tester's COM port open. The driver here allows a
+   second one to open it without complaining and then refuses the writes mid-pass,
+   so an app plus a terminal, the tester's own software or a Jupyter kernel (which
+   holds a port open until the kernel is restarted) will break passes seemingly at
+   random.

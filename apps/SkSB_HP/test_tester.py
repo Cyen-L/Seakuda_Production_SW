@@ -57,23 +57,49 @@ class _FlakyPort:
         pass
 
 
-class _AnsweringPort:
-    """Records the commands it is sent and answers every read with the same line."""
+class _FakeSerialModule:
+    """Stands in for pyserial: ports record what is done to them, replies come from a
+    script. Installing one is how these tests watch the port's comings and goings."""
 
-    is_open = True
+    PARITY_NONE = 'N'
+    SerialException = serial.SerialException
 
-    def __init__(self, reply):
-        self.reply = reply
-        self.sent = []
+    def __init__(self, replies):
+        self.events = []                      # ('open', port) / ('send', cmd) / ('close',)
+        self.replies = list(replies)
 
-    def write(self, data):
-        self.sent.append(data.decode('ascii').strip())
+    def Serial(self, **kwargs):
+        events, replies = self.events, self.replies
+        events.append(('open', kwargs.get('port')))
 
-    def readline(self):
-        return self.reply
+        class _Port:
+            is_open = True
 
-    def close(self):
-        pass
+            def write(self, data):
+                events.append(('send', data.decode('ascii').strip()))
+
+            def readline(self):
+                return replies.pop(0) if replies else b''
+
+            def close(self):
+                self.is_open = False
+                events.append(('close',))
+
+        return _Port()
+
+
+def _with_fake_serial(fake, work):
+    """Run `work()` with pyserial replaced, so no real port is ever opened."""
+    real = tester.serial
+    tester.serial = fake
+    try:
+        return work()
+    finally:
+        tester.serial = real
+
+
+def _sends(fake):
+    return [event[1] for event in fake.events if event[0] == 'send']
 
 
 def _thread(serial_port, timeout=5.0, runs=()):
@@ -147,29 +173,74 @@ def test_a_reading_that_arrived_before_the_port_died_is_kept():
 
 def test_a_run_the_tester_never_judged_is_recorded_with_its_last_reply():
     run = hipot.Run(step=1, kind='DCW', setup_change=False,
-                    program=('MANU:DCW:VOLTage 2.200',))
-    port = _AnsweringPort(b'DCW,RUNNING,2.200kV,0.019 mA,T=000.0S\n')
-    thread = _thread(port, timeout=0.6, runs=(run,))
+                    program=('MANU:DCW:VOLTage 2.200', 'MANU:DCW:TTIMe 0.1'))
+    fake = _FakeSerialModule([b'DCW,RUNNING,2.200kV,0.019 mA,T=000.0S\n'])
     seen = []
-    thread.no_verdict.connect(lambda step, reply: seen.append((step, reply)))
 
-    results = thread._run_steps()
+    def work():
+        thread = TestThread('COM3', 115200, 0.2, (run,), 0.6)
+        thread.no_verdict.connect(lambda step, reply: seen.append((step, reply)))
+        return thread._run_steps()
+
+    results = _with_fake_serial(fake, work)
 
     assert seen == [(1, 'DCW,RUNNING,2.200kV,0.019 mA,T=000.0S')]
     assert results[0].passed is False and results[0].measured == 0.019
 
 
-def test_the_step_is_programmed_and_stopped_around_the_polling():
+def test_the_port_is_let_go_while_the_test_runs_and_taken_again_for_the_verdict():
+    # The heart of it: talking to the tester while the high voltage is up is what
+    # breaks the link, so nothing may be sent between TEST ON and the test being over.
     run = hipot.Run(step=2, kind='GB', setup_change=False,
-                    program=('MANU:GB:CURRent 30.00',))
-    port = _AnsweringPort(b'GB,RUNNING,30.00A,050.2m ohm,T=000.0S\n')
-    _thread(port, timeout=0.6, runs=(run,))._run_steps()
+                    program=('MANU:GB:CURRent 30.00', 'MANU:GB:TTIMe 0.1',
+                             'MANU:GB:RTIMe 0.1'))
+    fake = _FakeSerialModule([b'GB,PASS,30.00A,050.2m ohm,T=001.0S\n'])
 
-    assert port.sent[:3] == ['MAIN:FUNCtion MANU', 'MANU:STEP 2', 'MANU:EDIT:MODE GB']
-    assert port.sent[3] == 'MANU:GB:CURRent 30.00'
-    assert port.sent[4] == 'FUNCtion:TEST ON'
-    assert set(port.sent[5:-1]) == {'MEASure?'}
-    assert port.sent[-1] == 'FUNCtion:TEST OFF'      # the tester is always stopped
+    results = _with_fake_serial(
+        fake, lambda: TestThread('COM3', 115200, 0.2, (run,), 2.0)._run_steps())
+
+    events = fake.events
+    assert results[0].passed is True
+    assert _sends(fake) == ['MAIN:FUNCtion MANU', 'MANU:STEP 2', 'MANU:EDIT:MODE GB',
+                            'MANU:GB:CURRent 30.00', 'MANU:GB:TTIMe 0.1',
+                            'MANU:GB:RTIMe 0.1', 'FUNCtion:TEST ON', 'MEASure?',
+                            'FUNCtion:TEST OFF']
+    assert _quiet_while_the_test_ran(events), 'the tester was asked while the test ran'
+    assert events[-1] == ('close',), 'the port was not let go at the end'
+
+
+def _quiet_while_the_test_ran(events):
+    """True when the port was let go after TEST ON and taken again before MEASure?."""
+    started = events.index(('send', 'FUNCtion:TEST ON'))
+    let_go = next(i for i in range(started, len(events)) if events[i][0] == 'close')
+    asks = [i for i, event in enumerate(events) if event == ('send', 'MEASure?')]
+    return bool(asks) and min(asks) > let_go
+
+
+def test_the_tester_is_stopped_before_the_port_is_let_go():
+    run = hipot.Run(step=1, kind='ACW', setup_change=False,
+                    program=('MANU:ACW:TTIMe 0.1',))
+    fake = _FakeSerialModule([b'ACW,PASS,1.500kV,0.005 mA ,T=002.0S\n'])
+    _with_fake_serial(
+        fake, lambda: TestThread('COM3', 115200, 0.2, (run,), 2.0)._run_steps())
+    assert _sends(fake)[-1] == 'FUNCtion:TEST OFF'
+
+
+def test_each_run_takes_the_port_afresh():
+    # The ground station runs the same step twice: each run programmes, tests and reads
+    # on its own handle, which is what letting the port go during a test needs.
+    # (Both runs here are without the setup change: that one waits for the operator.)
+    runs = (hipot.Run(step=2, kind='GB', setup_change=False,
+                      program=('MANU:GB:TTIMe 0.1',)),
+            hipot.Run(step=2, kind='GB', setup_change=False,
+                      program=('MANU:GB:TTIMe 0.1',)))
+    fake = _FakeSerialModule([b'GB,PASS,30.00A,050.2m ohm,T=001.0S\n',
+                              b'GB,PASS,30.00A,050.2m ohm,T=001.0S\n'])
+    results = _with_fake_serial(
+        fake, lambda: TestThread('COM3', 115200, 0.2, runs, 2.0)._run_steps())
+    opens = [i for i, event in enumerate(fake.events) if event[0] == 'open']
+    assert len(results) == 2 and len(opens) == 4      # two runs: programme, read
+    assert _sends(fake).count('FUNCtion:TEST ON') == 2
 
 
 def test_the_hint_is_only_for_the_port_s_own_errors():
@@ -187,6 +258,8 @@ if __name__ == '__main__':
     test_a_port_that_never_answers_is_reported_as_the_reason()
     test_a_reading_that_arrived_before_the_port_died_is_kept()
     test_a_run_the_tester_never_judged_is_recorded_with_its_last_reply()
-    test_the_step_is_programmed_and_stopped_around_the_polling()
+    test_the_port_is_let_go_while_the_test_runs_and_taken_again_for_the_verdict()
+    test_the_tester_is_stopped_before_the_port_is_let_go()
+    test_each_run_takes_the_port_afresh()
     test_the_hint_is_only_for_the_port_s_own_errors()
     print('ALL TESTS PASSED')

@@ -115,6 +115,26 @@ def test_a_programme_without_a_limit_records_none():
     assert hipot.high_limit(('MANU:ACW:VOLTage 1.500', 'MANU:ACW:TTIMe 2.0')) is None
 
 
+# --- how long a run takes, from the same programme -----------------------------
+
+def test_the_run_s_length_is_its_test_time_plus_its_ramp_time():
+    # The station stops talking to the tester while the test runs, so this is how it
+    # knows when to come back and ask for the verdict.
+    assert hipot.test_seconds(('MANU:DCW:TTIMe 2.0', 'MANU:DCW:RTIMe 1.0')) == 3.0
+    assert hipot.test_seconds(HIPOT_STEP.program) == 2.0
+    assert hipot.test_seconds(GROUND_STEP.program) == 1.0
+
+
+def test_a_programme_that_says_nothing_about_time_gets_none():
+    # None, not 0: the caller has to fall back to a length of its own.
+    assert hipot.test_seconds(('MANU:ACW:VOLTage 1.500',)) is None
+    assert hipot.test_seconds(()) is None
+
+
+def test_the_times_are_matched_by_suffix_whatever_the_function_is():
+    assert hipot.test_seconds(('MANU:XYZ:TTIMe 0.5', 'MANU:XYZ:rtime 0.25')) == 0.75
+
+
 def test_a_command_is_written_with_a_terminator():
     assert encode('FUNCtion:TEST ON') == b'FUNCtion:TEST ON\n'
 
@@ -258,6 +278,9 @@ if __name__ == '__main__':
     test_the_setpoint_and_the_times_are_not_read_as_limits()
     test_the_last_limit_line_wins()
     test_a_programme_without_a_limit_records_none()
+    test_the_run_s_length_is_its_test_time_plus_its_ramp_time()
+    test_a_programme_that_says_nothing_about_time_gets_none()
+    test_the_times_are_matched_by_suffix_whatever_the_function_is()
     test_a_command_is_written_with_a_terminator()
     test_the_hipot_station_runs_one_withstand_step()
     test_the_ground_station_runs_the_step_twice()

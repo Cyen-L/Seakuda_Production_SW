@@ -7,6 +7,14 @@ I/O bound and runs on a QThread, reporting through signals, so the GUI never
 blocks. hipot.py owns the command vocabulary and the reply parser; this module
 owns the port.
 
+**The station lets the port go while a test is running.** Talking to the tester once
+the high voltage is up is what breaks the link - writes come back refused (Windows
+error 22, 'the device does not recognize the command') and the tester's answers go
+missing - so a run is: take the port, programme the step, TEST ON, let the port go,
+wait out the run (its programme says how long: hipot.test_seconds), take the port
+again, ask MEASure?, stop the tester, let the port go. Confirmed by hand on
+2026-10-15, and it is why the poll in tab_run must stand aside for a whole pass.
+
 The tester's port is not configured either: `probe` (and, under it, `detect`) asks
 every COM port for its identity (*IDN?) and the one that names the instrument is the
 one used. The station runs that every few seconds while it is idle, so a tester that
@@ -136,11 +144,18 @@ class TestThread(QThread):
     test_finished = pyqtSignal(object)
     error_occurred = pyqtSignal(str)
 
-    # The tester's own terminal waits half a second between the MANU commands;
-    # then how often the wait loops look at the stop flag and poll for a result.
+    # The tester's own terminal waits half a second between the MANU commands; then how
+    # often the wait loops look at the stop flag, and how far apart the verdict polls
+    # are. Nothing is sent while a test runs, so there is no poll interval for that.
     COMMAND_GAP_S = 0.5
     WAIT_TICK_S = 0.1
     POLL_INTERVAL_S = 0.5
+    # Refused writes to put up with in a row while reading a verdict before giving up on
+    # the link, and the time added to a run's own length (and used when its programme
+    # does not say how long it takes).
+    MAX_REFUSALS = 3
+    TEST_MARGIN_S = 1.0
+    DEFAULT_TEST_SECONDS = 5.0
 
     def __init__(self, port, baudrate, timeout, runs, result_timeout, parent=None):
         """runs: the station's Run(step, kind, setup_change) list, in order.
@@ -159,9 +174,7 @@ class TestThread(QThread):
     # ------------------------------ lifecycle ------------------------------
     def run(self):
         try:
-            self.serial = serial.Serial(
-                port=self.port, baudrate=self.baudrate, bytesize=8,
-                parity=serial.PARITY_NONE, stopbits=1, timeout=self.timeout)
+            self._open()
         except Exception as e:
             self.connection_status.emit(False, str(e))
             self.error_occurred.emit(f'could not open {self.port}: {e}')
@@ -192,9 +205,33 @@ class TestThread(QThread):
         """Let the pass continue past a setup-change pause (called by the GUI)."""
         self._resume.set()
 
+    def _open(self):
+        """Take the port. The pass takes it afresh for each run, and lets it go again."""
+        self.serial = serial.Serial(
+            port=self.port, baudrate=self.baudrate, bytesize=8,
+            parity=serial.PARITY_NONE, stopbits=1, timeout=self.timeout)
+
+    def _close(self):
+        """Let the port go, if it is still held."""
+        if self.serial is not None and self.serial.is_open:
+            try:
+                self.serial.close()
+            except Exception:
+                pass
+        self.serial = None
+
     # ------------------------------ the pass ------------------------------
     def _run_steps(self):
-        """Run each step, stopping at the first failure."""
+        """Run each step, stopping at the first failure.
+
+        Per run the station programmes the step, starts it, and then LETS THE PORT GO
+        while the tester runs the test - taking it again only to read the verdict. The
+        link does not survive being talked to while the high voltage is up: writes are
+        refused from the moment the test starts (Windows error 22, 'the device does not
+        recognize the command') and the tester's answers go missing. Confirmed by hand
+        on 2026-10-15: programme - TEST ON - close the port - wait the test out -
+        reopen - MEASure? reads the verdict every time.
+        """
         results = []
         for run in self.runs:
             if self._stop:
@@ -205,13 +242,23 @@ class TestThread(QThread):
                 if self._stop:
                     break
             self.step_started.emit(run.kind)
+            self._open()
             for line in hipot.manu_commands(run):
                 self._send(line)
                 time.sleep(self.COMMAND_GAP_S)
             self._send(hipot.TEST_ON_COMMAND)
             time.sleep(self.COMMAND_GAP_S)
+            self._close()
+            if not self._wait_out_the_test(run):
+                # Stopped mid-test: come back long enough to stop the tester too.
+                self._open()
+                self._safe_stop_command()
+                self._close()
+                break
+            self._open()
             measurement = self._await_result()
             self._safe_stop_command()
+            self._close()
             if measurement.passed is None:
                 self.no_verdict.emit(run.step, self._last_reply)
             # The reply names the function the tester ran; trust it over the config.
@@ -229,6 +276,25 @@ class TestThread(QThread):
                 break
         return results
 
+    def _wait_out_the_test(self, run):
+        """Stay off the port while the tester runs this run's test. False when stopped.
+
+        The length comes from the programme - the test time plus the ramp time it sets -
+        which is why the station can leave the port alone and still know when to come
+        back. A programme that names neither time gets DEFAULT_TEST_SECONDS and then
+        relies on the verdict wait, the only thing left to go on.
+
+        Stop is honoured here: the operator pressing it wakes this up rather than
+        leaving them watching a test they wanted to abort.
+        """
+        seconds = hipot.test_seconds(run.program)
+        seconds = (self.DEFAULT_TEST_SECONDS if seconds is None
+                   else seconds + self.TEST_MARGIN_S)
+        deadline = time.monotonic() + seconds
+        while not self._stop and time.monotonic() < deadline:
+            time.sleep(self.WAIT_TICK_S)
+        return not self._stop
+
     def _wait_for_operator(self):
         """Block until the operator confirms (resume) or the pass is stopped."""
         while not self._stop and not self._resume.wait(self.WAIT_TICK_S):
@@ -236,32 +302,37 @@ class TestThread(QThread):
         self._resume.clear()
 
     def _await_result(self):
-        """Poll MEASure? until the tester reports a verdict, or the timeout runs out.
+        """Poll MEASure? for the verdict of a run that has just finished.
 
-        The station does not know a run's duration - it is part of the program on the
-        tester - so it asks repeatedly and stops at the first reply whose status is
-        PASS/FAIL, which the tester gives once the run has finished. The last reply
-        that carried a value or a verdict is kept, so a tester that never prints PASS
-        still records a reading (which then counts as a fail - see verdict).
+        This is asked after the test has been waited out (see _wait_out_the_test), on a
+        port taken afresh, because the tester's answers do not survive being asked while
+        the test runs. The tester keeps its verdict, so the first ask usually has it; the
+        timeout is there for a run whose programme did not say how long it takes, and the
+        last reply carrying a value is kept, so a tester that never prints PASS still
+        records a reading (which then counts as a fail - see verdict).
 
-        A refused write here is not fatal. The timer is running on the tester either
-        way - it started when TEST ON went out - so the pass waits for the verdict and
-        asks again, which is what recovers a pass when the port only sulks while the
-        tester is busy. A pass that never hears anything still fails, and says why.
+        A refused write is put up with a few times - the link may still be settling -
+        and a run that never hears anything at all fails saying the port was the reason,
+        rather than reporting a plain fail with no reading.
         """
         deadline = time.monotonic() + self.result_timeout
         last = hipot.Measurement(None, None, None, None, None)
         refusal = None
         heard = False
+        refusals = 0
         self._last_reply = ''
         while not self._stop and time.monotonic() < deadline:
             try:
                 reply = self._ask(hipot.MEASURE_COMMAND)
             except Exception as e:
+                refusals += 1
                 if refusal is None:
                     refusal = e
+                if refusals >= self.MAX_REFUSALS:
+                    break
                 time.sleep(self.POLL_INTERVAL_S)
                 continue
+            refusals = 0
             if reply:
                 self._last_reply = reply
                 measurement = hipot.parse_measure(reply)
@@ -272,9 +343,6 @@ class TestThread(QThread):
                     return measurement
             time.sleep(self.POLL_INTERVAL_S)
         if refusal is not None and not heard:
-            # Nothing came back and the port was the reason: say so rather than
-            # reporting a plain fail with no reading. (A pass that did hear a reading
-            # keeps it, as ever: it is recorded, and fails on the missing verdict.)
             raise refusal
         return last
 
