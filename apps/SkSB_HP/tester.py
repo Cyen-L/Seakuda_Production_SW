@@ -52,12 +52,13 @@ class InstrumentNotFound(Exception):
 
 
 # A read or write the operating system refuses mid-pass - Windows answers that with
-# 'The device does not recognize the command' (error 22) - is either a second program
-# holding the port (the tester's own software, a terminal, another copy of this app) or
-# the tester's own link giving up. The message says which command was being sent, so
-# the phase it died in is visible, and what to try first.
-PORT_ERROR_HINT = (' - the port refused a write; close any other program using it, then'
-                   ' press Start again')
+# 'The device does not recognize the command' (error 22), and a fresh open with
+# 'Access is denied' (error 5) when the port is already held - means the link or the
+# port is not usable right now. The listing says which command was being sent when a
+# write died, so the phase is visible; the hint is the one thing always worth trying.
+# (A write refused mid-pass is the high voltage upsetting the link - see _run_steps -
+# while an open refused outright is another program holding the port.)
+PORT_ERROR_HINT = (' - close any other program using the port, then press Start again')
 
 
 def _port_hint(error):
@@ -206,7 +207,13 @@ class TestThread(QThread):
         self._resume.set()
 
     def _open(self):
-        """Take the port. The pass takes it afresh for each run, and lets it go again."""
+        """Take the port. The pass takes it afresh for each run, and lets it go again.
+
+        Any handle still held is let go first: the port is exclusive, so opening over
+        an open handle fails with 'Access is denied' - and that is the station's own
+        handle, not somebody else's.
+        """
+        self._close()
         self.serial = serial.Serial(
             port=self.port, baudrate=self.baudrate, bytesize=8,
             parity=serial.PARITY_NONE, stopbits=1, timeout=self.timeout)

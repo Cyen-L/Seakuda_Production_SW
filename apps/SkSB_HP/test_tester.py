@@ -59,7 +59,13 @@ class _FlakyPort:
 
 class _FakeSerialModule:
     """Stands in for pyserial: ports record what is done to them, replies come from a
-    script. Installing one is how these tests watch the port's comings and goings."""
+    script, and a second handle on the same port is refused.
+
+    The refusal is the point: a real COM port is exclusive, so a pass that opens
+    without letting go first fails with 'Access is denied' - which is exactly how the
+    station found that out (2026-10-15). Keeping the stand-in strict means the tests
+    catch that mistake instead of the shop floor.
+    """
 
     PARITY_NONE = 'N'
     SerialException = serial.SerialException
@@ -67,10 +73,18 @@ class _FakeSerialModule:
     def __init__(self, replies):
         self.events = []                      # ('open', port) / ('send', cmd) / ('close',)
         self.replies = list(replies)
+        self.handles = 0                      # how many are open right now
 
     def Serial(self, **kwargs):
         events, replies = self.events, self.replies
-        events.append(('open', kwargs.get('port')))
+        port = kwargs.get('port')
+        if self.handles:
+            raise serial.SerialException(
+                f"could not open port '{port}': "
+                "PermissionError(13, 'Access is denied.', None, 5)")
+        self.handles += 1
+        events.append(('open', port))
+        module = self
 
         class _Port:
             is_open = True
@@ -83,6 +97,7 @@ class _FakeSerialModule:
 
             def close(self):
                 self.is_open = False
+                module.handles -= 1
                 events.append(('close',))
 
         return _Port()
@@ -243,6 +258,32 @@ def test_each_run_takes_the_port_afresh():
     assert _sends(fake).count('FUNCtion:TEST ON') == 2
 
 
+def test_a_whole_pass_never_holds_two_handles_on_the_port():
+    # A pass identifies the tester and then takes the port again for each run. Opening
+    # without letting go in between is what 'Access is denied' was telling us, so this
+    # runs the whole worker body - the stand-in refuses a second handle outright.
+    run = hipot.Run(step=1, kind='ACW', setup_change=False,
+                    program=('MANU:ACW:TTIMe 0.1',))
+    fake = _FakeSerialModule([b'GW INSTEK,GPT-9804,GEV926305,V3.07\n',
+                              b'ACW,PASS,1.500kV,0.005 mA ,T=002.0S\n'])
+    connected = []
+    finished = []
+
+    def work():
+        thread = TestThread('COM3', 115200, 0.2, (run,), 2.0)
+        thread.connection_status.connect(lambda ok, message: connected.append(message))
+        thread.test_finished.connect(finished.append)
+        thread.run()                          # the whole worker body, in this thread
+
+    _with_fake_serial(fake, work)
+
+    assert finished and [step.passed for step in finished[0]] == [True]
+    assert 'GPT-9804' in ' '.join(connected)
+    opens = [event for event in fake.events if event[0] == 'open']
+    assert len(opens) == 3, 'identify, the run, the read-back'     # never two at once
+    assert fake.handles == 0, 'the port was left open'
+
+
 def test_the_hint_is_only_for_the_port_s_own_errors():
     # A bug of ours must not be dressed up as a port problem.
     assert tester._port_hint(serial.SerialException('boom')) == PORT_ERROR_HINT
@@ -261,5 +302,6 @@ if __name__ == '__main__':
     test_the_port_is_let_go_while_the_test_runs_and_taken_again_for_the_verdict()
     test_the_tester_is_stopped_before_the_port_is_let_go()
     test_each_run_takes_the_port_afresh()
+    test_a_whole_pass_never_holds_two_handles_on_the_port()
     test_the_hint_is_only_for_the_port_s_own_errors()
     print('ALL TESTS PASSED')

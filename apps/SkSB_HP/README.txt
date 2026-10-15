@@ -175,8 +175,9 @@ OPERATION
    verdict" entry with the tester's last raw reply - that is what to look at when a
    run never finishes. A write the port refuses while a step is being programmed
    still stops the pass, and the message names the command it died on.
-8. Only one program may have the tester's COM port open. The driver here allows a
-   second one to open it without complaining and then refuses the writes mid-pass,
-   so an app plus a terminal, the tester's own software or a Jupyter kernel (which
-   holds a port open until the kernel is restarted) will break passes seemingly at
-   random.
+8. Only one program can have the tester's COM port open - the port is exclusive, so a
+   second one is refused with "Access is denied" when it opens. That makes the two
+   failures easy to tell apart: an open refused says something else is holding the
+   port (a terminal, the tester's own software, another copy of this app, or a
+   Jupyter kernel, which holds a port open until the kernel is restarted); a write
+   refused halfway through says the link, which is the high voltage - see step 6.
