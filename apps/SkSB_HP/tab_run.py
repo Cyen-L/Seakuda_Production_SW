@@ -152,10 +152,10 @@ class RunTab(QWidget):
     def load_test_recipe(self):
         """Read which station to run from config.ini and show its steps.
 
-        What a station runs - the MANU step and the parameters it programmes it
-        with - is hipot.STATION_PROGRAMS; config.ini only names the station
-        ('hipot' or 'ground'). A bad setting is reported here, at startup, rather
-        than when Start is pressed.
+        [test] station names the station this copy is; that station's own section
+        ([hipot] or [ground]) holds the MANU step and the values it programmes the
+        tester with. A bad setting is reported here, at startup, rather than when
+        Start is pressed.
         """
         try:
             recipe = config.load_test_config()
@@ -163,7 +163,7 @@ class RunTab(QWidget):
             self.station = None
             self.runs = []
             self.steps_table.setRowCount(0)
-            self._warn(f"the [test] station in config.ini is invalid: {problem}")
+            self._warn(f"the station settings in config.ini are invalid: {problem}")
             return
         self.station = recipe['station']
         self.runs = recipe['runs']

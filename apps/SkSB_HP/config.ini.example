@@ -18,8 +18,37 @@ timeout = 0.2
 idn_match = GPT-9804
 
 [test]
-; Which station this app runs at ('hipot' or 'ground'), and how long to wait for
-; a run's result. What the station runs - the MANU step, and the function and
-; parameters programmed into it - is in the app (hipot.STATION_PROGRAMS).
+; Which station this copy of the app is ('hipot' or 'ground'), and how long to
+; wait for a run's result. What that station runs is its own section below.
 station = hipot
 result_timeout = 60
+
+; ---------------------------------------------------------------------------
+; What each station programmes the tester with. Only the section [test] station
+; names is used; the other is carried so a machine can be moved between the two
+; stations by changing that one line.
+;
+;   step        which MANU step on the tester to select and programme
+;   kind        ACW (AC withstand) or GB (ground bond): it decides which commands
+;               the values are written into, and what the result is recorded as
+;   set_value   ACW: applied voltage in kV.  GB: applied current in A.
+;   high_limit  ACW: leakage-current limit in mA.  GB: resistance limit in mΩ.
+;   test_time   the run's length in seconds
+;
+; A key left out falls back to the value the app ships with. Something that is not
+; a number, or a kind that is not ACW/GB, stops the station at startup and names
+; the line at fault - rather than programming the tester with something
+; unintended.
+[hipot]
+step = 1
+kind = ACW
+set_value = 1.500
+high_limit = 9.00
+test_time = 2.0
+
+[ground]
+step = 2
+kind = GB
+set_value = 30.00
+high_limit = 100.0
+test_time = 1.0

@@ -4,7 +4,7 @@ import configparser
 from pathlib import Path
 
 import paths
-from hipot import DEFAULT_IDN_MATCH, station_program
+from hipot import DEFAULT_IDN_MATCH, KINDS, Run, station_program
 
 CONFIG_FILE = paths.app_dir() / "config.ini"
 
@@ -28,36 +28,55 @@ SERIAL_DEFAULTS = {
 }
 
 # Which station this copy of the app runs at, and how long to wait for a run's
-# result. What the station actually runs - the MANU step, and the function and
-# parameters programmed into it - is in the app itself (see hipot.STATION_PROGRAMS
-# and hipot.STEP_SETTINGS); this only names the station: 'hipot' or 'ground'.
+# result. The station's own section ([hipot] or [ground], see STATION_DEFAULTS)
+# holds what it programmes the tester with; this only names the station.
 TEST_DEFAULTS = {
     'station': 'hipot',
     'result_timeout': '60',
+}
+
+# Each station's step: which MANU step to select, the function to programme it as,
+# and the values to programme into it. These are the same quantities hp_detail
+# records, and they live here so a station can be re-parameterised without
+# rebuilding the app:
+#   set_value   ACW: the applied voltage in kV.  GB: the applied current in A.
+#   high_limit  ACW: the leakage-current limit in mA.  GB: the resistance limit in mΩ.
+#   test_time   the run's length in seconds.
+# A station whose section is present but leaves a key out runs that key's default;
+# the command names these values are written with are hipot.STEP_COMMANDS.
+STATION_DEFAULTS = {
+    'hipot': {'step': '1', 'kind': 'ACW', 'set_value': '1.500',
+              'high_limit': '9.00', 'test_time': '2.0'},
+    'ground': {'step': '2', 'kind': 'GB', 'set_value': '30.00',
+               'high_limit': '100.0', 'test_time': '1.0'},
 }
 
 
 def _read_config():
     """Read config.ini, creating it with the defaults when it does not exist.
 
-    Only the connection and the instrument's port live here. The serial *rules*
-    (how a product serial is shaped) do not: they are the same for every station
-    and live in the database (serial_rule).
+    Only the connection and what each station runs live here. The serial *rules*
+    (how a product serial is shaped) do not: they are the same for every station and
+    live in the database (serial_rule).
     """
     config = configparser.ConfigParser()
-    if Path(CONFIG_FILE).exists():
+    file_created = not Path(CONFIG_FILE).exists()
+    if not file_created:
         config.read(CONFIG_FILE, encoding='utf-8')
 
-    changed = False
-    if 'database' not in config:
-        config['database'] = DATABASE_DEFAULTS
-        changed = True
-    if 'serial' not in config:
-        config['serial'] = SERIAL_DEFAULTS
-        changed = True
-    if 'test' not in config:
-        config['test'] = TEST_DEFAULTS
-        changed = True
+    changed = file_created
+    for name, defaults in (('database', DATABASE_DEFAULTS), ('serial', SERIAL_DEFAULTS),
+                           ('test', TEST_DEFAULTS)):
+        if name not in config:
+            config[name] = defaults
+            changed = True
+    if file_created:
+        # The station sections go into a file this app writes itself, and only that
+        # one: adding them to an operator's existing config.ini would mean rewriting
+        # it, and configparser writes a file back without any of its comments. An
+        # older file keeps working - a missing section runs the defaults above.
+        for station, section in STATION_DEFAULTS.items():
+            config[station] = section
     if changed:
         with open(CONFIG_FILE, 'w', encoding='utf-8') as f:
             config.write(f)
@@ -86,17 +105,51 @@ def load_serial_config():
 
 
 def load_test_config():
-    """The station program: {'station': str, 'runs': [...], 'result_timeout': float}.
+    """The station's runs: {'station': str, 'runs': [...], 'result_timeout': float}.
 
-    The runs come from hipot.STATION_PROGRAMS, so this only names the station to
-    run - 'hipot' or 'ground'. Raises ValueError for an unknown station, so a bad
-    configuration stops the station at startup.
+    [test] station names the station this copy is; that station's own section
+    (e.g. [hipot]) holds the step it programmes the tester with, and the values
+    recorded for it. Raises ValueError for an unknown station, an unknown function
+    or a value that is not a number, so a bad configuration stops the station at
+    startup rather than programming the tester with something unintended.
     """
-    section = _read_config()['test']
-    station = section.get('station', TEST_DEFAULTS['station'])
+    config = _read_config()
+    section = config['test']
+    station = section.get('station', TEST_DEFAULTS['station']).strip().lower()
     return {
-        'station': station.strip().lower(),
-        'runs': station_program(station),
+        'station': station,
+        'runs': station_program(station, _step_settings(config, station)),
         'result_timeout': section.getfloat(
             'result_timeout', fallback=float(TEST_DEFAULTS['result_timeout'])),
     }
+
+
+def _step_settings(config, station):
+    """One station's step as a hipot.Run: its own section's values over the defaults.
+
+    The station name is checked by station_program, so an unknown one is read with
+    the defaults here and reported there instead.
+    """
+    default = STATION_DEFAULTS.get(station) or STATION_DEFAULTS[TEST_DEFAULTS['station']]
+    section = config[station] if station in config else {}
+    kind = (section.get('kind') or default['kind']).strip().upper()
+    if kind not in KINDS:
+        raise ValueError(f'[{station}] kind: {kind!r} is not one of {", ".join(KINDS)}')
+    return Run(step=int(_setting(section, station, 'step', default)),
+               kind=kind,
+               setup_change=False,
+               set_value=_setting(section, station, 'set_value', default),
+               high_limit=_setting(section, station, 'high_limit', default),
+               test_time=_setting(section, station, 'test_time', default))
+
+
+def _setting(section, station, key, default):
+    """One numeric setting from a station's section, or that key's default.
+
+    Raises ValueError naming the section, so a typo in config.ini is reported when
+    the station starts, not when the operator presses Start.
+    """
+    try:
+        return float(section.get(key, default[key]))
+    except ValueError:
+        raise ValueError(f'[{station}] {key}: {section.get(key)!r} is not a number') from None

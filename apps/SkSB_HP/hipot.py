@@ -6,16 +6,18 @@ calls in here.
 
 The tester is a GPT-9800-series safety analyser (or a clone of it) driven over
 SCPI. The station programmes each step itself: it switches the tester to MANU,
-selects the step, writes that step's function, applied voltage/current, high limit
-and test time into it (STEP_SETTINGS), then starts it and reads the verdict. It
-does not rely on what happens to be stored on the instrument.
+selects the step, writes that step's function and its values into it
+(STEP_COMMANDS), then starts it and reads the verdict. Nothing is left to what
+happens to be stored on the instrument.
 
-This one application is used at two stations; config.ini picks which:
+Which values - the applied voltage or current, the high limit, the test time, and
+the step itself - are config.ini's business, not this file's: config.py reads them
+per station, this file turns them into SCPI. What stays here is the command
+vocabulary and the shape of each station's pass:
 
-  hipot   one MANU step: AC withstand, 1.500 kV for 2.0 s
-  ground  the same MANU step twice (ground bond, 30.00 A for 1.0 s), with the
-          operator changing the physical setup (the leads) in between - hence the
-          setup_change flag.
+  hipot   one MANU step: the AC withstand
+  ground  the same MANU step twice (the ground bond), with the operator changing the
+          physical setup (the leads) in between - hence the setup_change flag.
 
 Two kinds of step are recorded, so a result can be labelled:
 
@@ -34,8 +36,8 @@ ACW = 'ACW'
 GB = 'GB'
 KINDS = (ACW, GB)
 
-# The SCPI lines this station sends. It programmes the parameters itself, so what a
-# pass applies is written down here rather than left to the instrument's memory.
+# The SCPI lines this station sends. It programmes the values itself, so what a pass
+# applies is set on the station rather than left to the instrument's memory.
 IDENTITY_COMMAND = '*IDN?'
 MANU_MODE_COMMAND = 'MAIN:FUNCtion MANU'
 MANU_EDIT_COMMAND = 'MANU:EDIT:MODE'
@@ -43,15 +45,16 @@ TEST_ON_COMMAND = 'FUNCtion:TEST ON'
 MEASURE_COMMAND = 'MEASure?'
 STOP_COMMAND = 'FUNCtion:TEST OFF'
 
-# What each kind of step is programmed with, in the order it is sent, after the mode
-# line (MANU:EDIT:MODE <kind>). The values are the test's own parameters, and the
-# station owns them:
-#
-#   ACW  1.500 kV applied, leakage current limited to 9.00 mA, for 2.0 s
-#   GB   30.00 A through the earth path, resistance limited to 100.0 mΩ, for 1.0 s
-STEP_SETTINGS = {
-    ACW: ('MANU:ACW:VOLTage 1.500', 'MANU:ACW:CHISet 9.00', 'MANU:ACW:TTIMe 2.0'),
-    GB: ('MANU:GB:CURRent 30.00', 'MANU:GB:RHISet 100.0', 'MANU:GB:TTIMe 1.0'),
+# The SCPI commands that programme a step - after the mode line - in the order they
+# are sent, with how each value is written: the applied voltage (kV) for ACW or
+# current (A) for GB, the high limit (mA or mΩ) and the test time (s). The decimals
+# are the tester's own style, so a value typed into config.ini as 1.5 goes out as
+# 1.500 and the wire format does not drift with the configuration.
+STEP_COMMANDS = {
+    ACW: (('MANU:ACW:VOLTage', '{:.3f}'), ('MANU:ACW:CHISet', '{:.2f}'),
+          ('MANU:ACW:TTIMe', '{:.1f}')),
+    GB: (('MANU:GB:CURRent', '{:.2f}'), ('MANU:GB:RHISet', '{:.1f}'),
+         ('MANU:GB:TTIMe', '{:.1f}')),
 }
 
 # The identity substring that names the instrument this station drives: *IDN? on
@@ -71,47 +74,54 @@ def identity_matches(reply, marker=DEFAULT_IDN_MATCH):
 
 # --- the station programs --------------------------------------------------
 
-# One run at a station: select MANU step `step`, programme it as `kind` with
-# STEP_SETTINGS, start it, read its verdict. setup_change=True asks the operator to
-# change the physical setup before this run (the ground test measures the earth path
-# a second time through new leads).
-Run = namedtuple('Run', 'step kind setup_change')
+# One run at a station: the MANU step to select, the function to programme it as,
+# the values to programme into it - the same three hp_detail records, the applied
+# voltage (kV) for ACW or current (A) for GB, the high limit (mA or mΩ) and the test
+# time (s) - and whether the operator changes the physical setup (the leads) before
+# it. config.py builds these from config.ini.
+Run = namedtuple('Run', 'step kind setup_change set_value high_limit test_time')
 
 STATIONS = ('hipot', 'ground')
 
-STATION_PROGRAMS = {
-    'hipot': (Run(step=1, kind=ACW, setup_change=False),),
-    'ground': (Run(step=2, kind=GB, setup_change=False),
-               Run(step=2, kind=GB, setup_change=True)),
+# How many times each station runs its step, and which of those runs waits for the
+# operator to change the physical setup first: the ground test measures the earth
+# path a second time through new leads.
+STATION_RUNS = {
+    'hipot': (False,),
+    'ground': (False, True),
 }
 
 
-def station_program(station):
-    """The runs a station makes, in order. Raises ValueError for an unknown name.
+def station_program(station, settings):
+    """The runs a station makes, in order: one per STATION_RUNS entry.
 
-    The runs are what STATION_PROGRAMS holds: which MANU step to use, what it is
-    programmed as, and whether it waits for a setup change. config.ini's [test]
-    station picks one.
+    `settings` is the Run holding this station's step and values, as read from
+    config.ini; every run returned is those settings plus its own setup_change flag,
+    so a station that runs its step twice runs it with the same values both times.
+    Raises ValueError for an unknown station, so a bad configuration stops the
+    station at startup.
     """
     name = (station or '').strip().lower()
-    if name not in STATION_PROGRAMS:
+    if name not in STATION_RUNS:
         raise ValueError(f'unknown station {station!r}; use one of {", ".join(STATIONS)}')
-    return STATION_PROGRAMS[name]
+    return tuple(settings._replace(setup_change=flag) for flag in STATION_RUNS[name])
 
 
 def manu_commands(run):
     """The SCPI lines that select one MANU step, and programme it.
 
-    Switch to MANU, select the step, then write the function and its parameters into
-    it, so the pass applies what STEP_SETTINGS says instead of whatever the
+    Switch to MANU, select the step, then write the function and its values into it,
+    so the pass applies what this station is configured with rather than whatever the
     instrument happens to hold. The mode line carries the run's kind, so the tester
     runs the function the result will be labelled with. Starting the test is a
     separate command (TEST_ON_COMMAND).
     """
+    values = (run.set_value, run.high_limit, run.test_time)
     return [MANU_MODE_COMMAND,
             f'MANU:STEP {int(run.step)}',
             f'{MANU_EDIT_COMMAND} {run.kind}',
-            *STEP_SETTINGS[run.kind]]
+            *(f'{command} {fmt.format(value)}'
+              for (command, fmt), value in zip(STEP_COMMANDS[run.kind], values))]
 
 
 def encode(line):
