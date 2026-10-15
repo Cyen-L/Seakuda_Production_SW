@@ -236,18 +236,37 @@ class TestThread(QThread):
         PASS/FAIL, which the tester gives once the run has finished. The last reply
         that carried a value or a verdict is kept, so a tester that never prints PASS
         still records a reading (which then counts as a fail - see verdict).
+
+        A refused write here is not fatal. The timer is running on the tester either
+        way - it started when TEST ON went out - so the pass waits for the verdict and
+        asks again, which is what recovers a pass when the port only sulks while the
+        tester is busy. A pass that never hears anything still fails, and says why.
         """
         deadline = time.monotonic() + self.result_timeout
         last = hipot.Measurement(None, None, None, None, None)
+        refusal = None
+        heard = False
         while not self._stop and time.monotonic() < deadline:
-            reply = self._ask(hipot.MEASURE_COMMAND)
+            try:
+                reply = self._ask(hipot.MEASURE_COMMAND)
+            except Exception as e:
+                if refusal is None:
+                    refusal = e
+                time.sleep(self.POLL_INTERVAL_S)
+                continue
             if reply:
                 measurement = hipot.parse_measure(reply)
                 if measurement.measured is not None or measurement.passed is not None:
                     last = measurement
+                    heard = True
                 if measurement.passed is not None:
                     return measurement
             time.sleep(self.POLL_INTERVAL_S)
+        if refusal is not None and not heard:
+            # Nothing came back and the port was the reason: say so rather than
+            # reporting a plain fail with no reading. (A pass that did hear a reading
+            # keeps it, as ever: it is recorded, and fails on the missing verdict.)
+            raise refusal
         return last
 
     # ------------------------------ the port ------------------------------

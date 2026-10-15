@@ -34,9 +34,31 @@ class _RefusingPort:
         pass
 
 
-def _thread():
-    thread = TestThread('COM3', 115200, 0.2, (), 1.0)
-    thread.serial = _RefusingPort()
+class _FlakyPort:
+    """Refuses the first `refusals` writes, then answers with `reply`."""
+
+    is_open = True
+
+    def __init__(self, refusals, reply):
+        self.refusals = refusals
+        self.reply = reply
+        self.writes = 0
+
+    def write(self, data):
+        self.writes += 1
+        if self.writes <= self.refusals:
+            raise serial.SerialException(REFUSED)
+
+    def readline(self):
+        return self.reply
+
+    def close(self):
+        pass
+
+
+def _thread(serial_port, timeout=5.0):
+    thread = TestThread('COM3', 115200, 0.2, (), timeout)
+    thread.serial = serial_port
     return thread
 
 
@@ -52,7 +74,7 @@ def _wrap(thread, command):
 def test_a_refused_write_names_the_command_that_was_being_sent():
     # Without this the operator only sees 'WriteFile failed' and cannot tell whether the
     # pass died setting the step up, starting it, or reading the verdict back.
-    message = _wrap(_thread(), 'MANU:DCW:RTIMe 1.0')
+    message = _wrap(_thread(_RefusingPort()), 'MANU:DCW:RTIMe 1.0')
     assert 'MANU:DCW:RTIMe 1.0' in message
     assert REFUSED[:20] in message
 
@@ -60,7 +82,7 @@ def test_a_refused_write_names_the_command_that_was_being_sent():
 def test_a_refused_write_stays_a_port_error():
     # run() appends PORT_ERROR_HINT to what the port refused, so what _send raises has
     # to stay recognisable as a port error for that to fire.
-    thread = _thread()
+    thread = _thread(_RefusingPort())
     try:
         thread._send('FUNCtion:TEST ON')
     except Exception as problem:
@@ -70,7 +92,35 @@ def test_a_refused_write_stays_a_port_error():
 
 
 def test_a_query_is_counted_as_a_write_too():
-    assert "'MEASure?'" in _wrap(_thread(), 'MEASure?')
+    assert "'MEASure?'" in _wrap(_thread(_RefusingPort()), 'MEASure?')
+
+
+# --- the result wait, where a refusal is survivable --------------------------
+
+def test_a_port_that_sulks_then_answers_still_reads_the_verdict():
+    # The tester's timer started when TEST ON went out, so a refused poll means the
+    # question was lost, not the pass: keep asking and the verdict comes back.
+    port = _FlakyPort(refusals=2, reply=b'ACW,PASS,1.500kV,0.005 mA ,T=002.0S\n')
+    measurement = _thread(port, timeout=5.0)._await_result()
+    assert measurement.passed is True and measurement.measured == 0.005
+
+
+def test_a_port_that_never_answers_is_reported_as_the_reason():
+    thread = _thread(_RefusingPort(), timeout=0.6)
+    try:
+        thread._await_result()
+    except Exception as problem:
+        assert "'MEASure?'" in str(problem)
+    else:
+        raise AssertionError('a dead port was reported as a verdict')
+
+
+def test_a_reading_that_arrived_before_the_port_died_is_kept():
+    # It has no verdict, so the step fails - but the reading is what gets recorded,
+    # and losing it because the port died afterwards would lose the evidence.
+    port = _FlakyPort(refusals=1, reply=b'ACW,RUNNING,1.500kV,0.017 mA,T=000.0S\n')
+    measurement = _thread(port, timeout=1.2)._await_result()
+    assert measurement.measured == 0.017 and measurement.passed is None
 
 
 def test_the_hint_is_only_for_the_port_s_own_errors():
@@ -84,5 +134,8 @@ if __name__ == '__main__':
     test_a_refused_write_names_the_command_that_was_being_sent()
     test_a_refused_write_stays_a_port_error()
     test_a_query_is_counted_as_a_write_too()
+    test_a_port_that_sulks_then_answers_still_reads_the_verdict()
+    test_a_port_that_never_answers_is_reported_as_the_reason()
+    test_a_reading_that_arrived_before_the_port_died_is_kept()
     test_the_hint_is_only_for_the_port_s_own_errors()
     print('ALL TESTS PASSED')
