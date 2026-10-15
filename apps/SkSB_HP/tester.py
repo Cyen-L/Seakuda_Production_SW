@@ -161,7 +161,7 @@ class TestThread(QThread):
     # while the test still has a moment to run would be writing during the high voltage,
     # which is the thing being avoided here.
     MAX_REFUSALS = 3
-    TEST_MARGIN_S = 0.5
+    TEST_MARGIN_S = 1.0
     DEFAULT_TEST_SECONDS = 5.0
 
     def __init__(self, port, baudrate, timeout, runs, result_timeout, parent=None):
@@ -292,9 +292,10 @@ class TestThread(QThread):
     def _wait_out_the_test(self, run):
         """Stay off the port while the tester runs this run's test. False when stopped.
 
-        The length comes from the programme - the test time plus the ramp time it sets -
-        which is why the station can leave the port alone and still know when to come
-        back. A programme that names neither time gets DEFAULT_TEST_SECONDS and then
+        The length comes from the programme's own test time (hipot.test_seconds), which
+        is why the station can leave the port alone and still know when to come back,
+        plus TEST_MARGIN_S so the ask never lands while the test still has a moment to
+        run. A programme that sets no test time gets DEFAULT_TEST_SECONDS and then
         relies on the verdict wait, the only thing left to go on.
 
         Stop is honoured here: the operator pressing it wakes this up rather than

@@ -169,8 +169,8 @@ OPERATION
    tester's answers, so a pass either died or waited for a verdict that never came.
    How long to wait comes from the run's own programme: its test time (the line ending
    `TTIMe`; the ramp time `RTIMe` is a stage inside that time, not extra - see
-   hipot.test_seconds), plus half a second of cushion. A programme that sets no test
-   time gets 5 seconds and then relies on the verdict wait (result_timeout).
+   hipot.test_seconds), plus a second of cushion. A programme that sets no test time
+   gets 5 seconds and then relies on the verdict wait (result_timeout).
 7. A run's verdict is the tester's own. If the tester answers but never says PASS or
    FAIL, the pass records the reading it did get, fails, and the Log gets a "No
    verdict" entry with the tester's last raw reply - that is what to look at when a
