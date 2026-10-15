@@ -361,6 +361,7 @@ class RunTab(QWidget):
         self.thread.connection_status.connect(self._on_connection_status)
         self.thread.awaiting_setup_change.connect(self._on_awaiting_setup_change)
         self.thread.step_started.connect(self._on_step_started)
+        self.thread.no_verdict.connect(self._on_no_verdict)
         self.thread.step_finished.connect(self._on_step_finished)
         self.thread.test_finished.connect(self._on_test_finished)
         self.thread.error_occurred.connect(self._on_error)
@@ -377,7 +378,22 @@ class RunTab(QWidget):
             self.log_signal.emit("Connection", "Tester online", message)
 
     def _on_step_started(self, kind):
-        self.status_label.setText(f"Running {kind}...")
+        # The wait for a verdict is bounded by result_timeout, and on a tester that
+        # never judges the run that wait is the whole of it - so say how long it is.
+        self.status_label.setText(
+            f"Running {kind} - waiting for the tester's verdict "
+            f"(up to {self.result_timeout:.0f}s)")
+
+    def _on_no_verdict(self, step, reply):
+        """The tester never said PASS or FAIL: record what it did say.
+
+        Only the parsed values reach the database, so without this line a tester that
+        answers without judging leaves nothing to look at but the wait itself.
+        """
+        self.log_signal.emit("Warning", "No verdict",
+                             f"step {step}: the tester never reported PASS/FAIL; last reply "
+                             f"{reply!r}")
+        self.status_label.setText("The tester did not report a verdict - see the Log")
 
     def _on_step_finished(self, outcome):
         row = len(self.results)          # runs report in order; row N is the Nth run

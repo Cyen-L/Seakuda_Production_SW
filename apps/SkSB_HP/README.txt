@@ -155,3 +155,10 @@ OPERATION
 5. Each step's measured value and verdict appear as it finishes; the overall
    PASS / FAIL is shown and saved. Press Stop to abort - an aborted pass is not
    saved.
+6. A run's verdict is the tester's own. If the tester answers but never says PASS or
+   FAIL, the pass waits out `result_timeout` and then fails, recording the reading it
+   did get; the Log gets a "No verdict" entry with the tester's last raw reply, which
+   is what to look at when a run never finishes. A refused serial write during that
+   wait is retried rather than fatal - the tester's own timer started with the test -
+   but a write the port refuses while the step is being programmed still stops the
+   pass, and the message names the command it died on.

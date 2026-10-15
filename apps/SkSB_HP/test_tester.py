@@ -12,6 +12,7 @@ sys.path.insert(0, os.getcwd())
 
 import serial
 
+import hipot
 import tester
 from tester import PORT_ERROR_HINT, TestThread
 
@@ -56,8 +57,27 @@ class _FlakyPort:
         pass
 
 
-def _thread(serial_port, timeout=5.0):
-    thread = TestThread('COM3', 115200, 0.2, (), timeout)
+class _AnsweringPort:
+    """Records the commands it is sent and answers every read with the same line."""
+
+    is_open = True
+
+    def __init__(self, reply):
+        self.reply = reply
+        self.sent = []
+
+    def write(self, data):
+        self.sent.append(data.decode('ascii').strip())
+
+    def readline(self):
+        return self.reply
+
+    def close(self):
+        pass
+
+
+def _thread(serial_port, timeout=5.0, runs=()):
+    thread = TestThread('COM3', 115200, 0.2, runs, timeout)
     thread.serial = serial_port
     return thread
 
@@ -123,6 +143,35 @@ def test_a_reading_that_arrived_before_the_port_died_is_kept():
     assert measurement.measured == 0.017 and measurement.passed is None
 
 
+# --- a whole run, with a tester that answers but never judges ------------------
+
+def test_a_run_the_tester_never_judged_is_recorded_with_its_last_reply():
+    run = hipot.Run(step=1, kind='DCW', setup_change=False,
+                    program=('MANU:DCW:VOLTage 2.200',))
+    port = _AnsweringPort(b'DCW,RUNNING,2.200kV,0.019 mA,T=000.0S\n')
+    thread = _thread(port, timeout=0.6, runs=(run,))
+    seen = []
+    thread.no_verdict.connect(lambda step, reply: seen.append((step, reply)))
+
+    results = thread._run_steps()
+
+    assert seen == [(1, 'DCW,RUNNING,2.200kV,0.019 mA,T=000.0S')]
+    assert results[0].passed is False and results[0].measured == 0.019
+
+
+def test_the_step_is_programmed_and_stopped_around_the_polling():
+    run = hipot.Run(step=2, kind='GB', setup_change=False,
+                    program=('MANU:GB:CURRent 30.00',))
+    port = _AnsweringPort(b'GB,RUNNING,30.00A,050.2m ohm,T=000.0S\n')
+    _thread(port, timeout=0.6, runs=(run,))._run_steps()
+
+    assert port.sent[:3] == ['MAIN:FUNCtion MANU', 'MANU:STEP 2', 'MANU:EDIT:MODE GB']
+    assert port.sent[3] == 'MANU:GB:CURRent 30.00'
+    assert port.sent[4] == 'FUNCtion:TEST ON'
+    assert set(port.sent[5:-1]) == {'MEASure?'}
+    assert port.sent[-1] == 'FUNCtion:TEST OFF'      # the tester is always stopped
+
+
 def test_the_hint_is_only_for_the_port_s_own_errors():
     # A bug of ours must not be dressed up as a port problem.
     assert tester._port_hint(serial.SerialException('boom')) == PORT_ERROR_HINT
@@ -137,5 +186,7 @@ if __name__ == '__main__':
     test_a_port_that_sulks_then_answers_still_reads_the_verdict()
     test_a_port_that_never_answers_is_reported_as_the_reason()
     test_a_reading_that_arrived_before_the_port_died_is_kept()
+    test_a_run_the_tester_never_judged_is_recorded_with_its_last_reply()
+    test_the_step_is_programmed_and_stopped_around_the_polling()
     test_the_hint_is_only_for_the_port_s_own_errors()
     print('ALL TESTS PASSED')

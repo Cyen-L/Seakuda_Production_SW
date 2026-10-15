@@ -125,6 +125,10 @@ class TestThread(QThread):
     awaiting_setup_change = pyqtSignal(int)
     # a run began (its kind)
     step_started = pyqtSignal(str)
+    # a run ended without the tester ever judging it (step, the last raw reply it sent).
+    # Normally only the parsed values are kept, so a tester that never says PASS/FAIL
+    # would otherwise be a wait and a quiet fail with nothing to look at.
+    no_verdict = pyqtSignal(int, str)
     # a run finished (its StepOutcome)
     step_finished = pyqtSignal(object)
     # the pass ended: the list of StepOutcome it produced (shorter than wanted when one failed).
@@ -150,6 +154,7 @@ class TestThread(QThread):
         self.serial = None
         self._stop = False
         self._resume = threading.Event()
+        self._last_reply = ''            # the tester's last answer, for a run it never judged
 
     # ------------------------------ lifecycle ------------------------------
     def run(self):
@@ -207,6 +212,8 @@ class TestThread(QThread):
             time.sleep(self.COMMAND_GAP_S)
             measurement = self._await_result()
             self._safe_stop_command()
+            if measurement.passed is None:
+                self.no_verdict.emit(run.step, self._last_reply)
             # The reply names the function the tester ran; trust it over the config.
             kind = measurement.kind or run.kind
             outcome = StepOutcome(kind=kind,
@@ -246,6 +253,7 @@ class TestThread(QThread):
         last = hipot.Measurement(None, None, None, None, None)
         refusal = None
         heard = False
+        self._last_reply = ''
         while not self._stop and time.monotonic() < deadline:
             try:
                 reply = self._ask(hipot.MEASURE_COMMAND)
@@ -255,6 +263,7 @@ class TestThread(QThread):
                 time.sleep(self.POLL_INTERVAL_S)
                 continue
             if reply:
+                self._last_reply = reply
                 measurement = hipot.parse_measure(reply)
                 if measurement.measured is not None or measurement.passed is not None:
                     last = measurement
