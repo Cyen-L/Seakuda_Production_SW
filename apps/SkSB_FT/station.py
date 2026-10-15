@@ -1,0 +1,328 @@
+"""The station: wires the test program, the devices, the runner and the database.
+
+Everything that touches hardware, the database or the test engine lives here,
+behind Qt signals, so the tabs only read state and paint it. The five-second
+health check runs on its own thread and pauses while a run is in progress - a
+probe would otherwise fight the running step for the same instrument.
+"""
+from __future__ import annotations
+
+import threading
+from datetime import datetime
+
+from PyQt5.QtCore import QObject, QThread, pyqtSignal
+
+import config
+import database
+import loader
+import tasks
+from manager import DeviceManager
+from models import TestRun
+from runner import TestRunner
+
+# The connection panel and the health check both work off this interval.
+HEALTH_CHECK_INTERVAL_SEC = 5.0
+
+
+class ConnectionMonitor(QThread):
+    """Polls every device the program names, unless a test run is in progress."""
+
+    results_ready = pyqtSignal(object)
+    failed = pyqtSignal(str)
+
+    def __init__(self, manager, tokens_provider, pause_check, parent=None):
+        super().__init__(parent)
+        self._manager = manager
+        self._tokens_provider = tokens_provider
+        self._pause_check = pause_check
+        self._stop_event = threading.Event()
+
+    def run(self):
+        while not self._stop_event.is_set():
+            if not self._pause_check():
+                try:
+                    results = self._manager.check(self._tokens_provider())
+                except Exception as exc:
+                    self.failed.emit(str(exc))
+                else:
+                    if results:
+                        self.results_ready.emit(results)
+            self._stop_event.wait(HEALTH_CHECK_INTERVAL_SEC)
+
+    def stop(self):
+        self._stop_event.set()
+        self.wait(6000)
+
+
+class Station(QObject):
+    """Owns the run lifecycle and everything it needs."""
+
+    connection_changed = pyqtSignal(object)   # {token: {'connected': bool, 'detail': str}}
+    program_ready = pyqtSignal(object)        # {'steps': [...], 'tokens': [...], ...}
+    program_error = pyqtSignal(str)
+    log_entry = pyqtSignal(str, str, str)     # (category, event, details)
+    step_completed = pyqtSignal(object)       # StepResult
+    progress = pyqtSignal(int)                # 0..100
+    run_state_changed = pyqtSignal(bool)      # True while a run is active
+    run_finished = pyqtSignal(object, str)    # (TestRun, status)
+    run_saved = pyqtSignal(bool, str)         # (ok, message)
+    wait_message = pyqtSignal(str)
+    employees_ready = pyqtSignal(object)      # [(id, name)]
+    unit_resolved = pyqtSignal(object, str)   # (item row or None, message)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.steps = []
+        self.limits = {}
+        self.device_tokens = []
+        self.program_name = ""
+        self.test_type = ""
+        self.expected_model = ""
+
+        self._active_run = None
+        self._run_active = threading.Event()
+        self._monitor = None
+
+        self.manager = DeviceManager(log_fn=self._device_log)
+        self.runner = TestRunner(
+            device_manager=self.manager,
+            log_fn=self._runner_log,
+            on_step=self.step_completed.emit,
+            on_progress=self._on_progress,
+            on_finished=self._on_finished,
+            on_wait=self.wait_message.emit,
+        )
+        # The runner reports from its own thread; saving the result is a database
+        # call, so it is handed to the GUI thread through this queued connection.
+        self.run_finished.connect(self._save_run)
+
+    # -- startup --------------------------------------------------------
+
+    def start(self):
+        """Load the program and start the health check."""
+        if not self.load_program():
+            return
+        self._monitor = ConnectionMonitor(
+            self.manager,
+            tokens_provider=lambda: list(self.device_tokens),
+            pause_check=self.is_run_active,
+            parent=self,
+        )
+        self._monitor.results_ready.connect(self.connection_changed.emit)
+        self._monitor.failed.connect(
+            lambda error: self.log_entry.emit("Devices Error", error, ""))
+        self._monitor.start()
+        self.refresh_employees()
+
+    def load_program(self) -> bool:
+        """Load the step table and its limits named by config.ini."""
+        try:
+            test_config = config.load_test_config()
+            bindings = config.load_device_bindings()
+        except Exception as exc:
+            self.program_error.emit(f"config.ini: {exc}")
+            return False
+
+        self.manager.bindings = bindings
+
+        try:
+            steps, limits, missing_limits = loader.load_program(
+                test_config['steps_csv'], test_config['limits_csv'])
+        except loader.ProgramError as exc:
+            self.program_error.emit(str(exc))
+            return False
+
+        self.steps = steps
+        self.limits = limits
+        self.device_tokens = loader.device_tokens(steps)
+        self.program_name = test_config['steps_csv']
+        self.test_type = test_config['test_type']
+        self.expected_model = test_config['model']
+
+        self.log_entry.emit("Program", "Loaded", f"{self.program_name} "
+                                                f"({len([s for s in steps if s.enabled])} steps)")
+        if missing_limits:
+            self.log_entry.emit(
+                "Program", "Limits missing",
+                "no value in the limits file for: " + ", ".join(missing_limits))
+        self.program_ready.emit({
+            'name': self.program_name,
+            'steps': steps,
+            'tokens': self.device_tokens,
+            'missing_limits': missing_limits,
+        })
+        return True
+
+    def shutdown(self):
+        if self._monitor is not None:
+            self._monitor.stop()
+            self._monitor = None
+        self.runner.stop(wait=True)
+        self.manager.shutdown()
+        tasks.wait_for_tasks(self)
+
+    # -- logging --------------------------------------------------------
+
+    def log_entry_for(self, message, level="INFO"):
+        """Turn a '[Tag] text' line from the engine into a log entry."""
+        text = str(message)
+        category = "Station"
+        if text.startswith('[') and ']' in text:
+            category, text = text[1:].split(']', 1)
+            text = text.strip()
+        if level in ("ERROR", "WARNING"):
+            category = f"{category} {level.title()}"
+        self.log_entry.emit(category, text, "")
+
+    def _device_log(self, message, level="INFO"):
+        self.log_entry_for(message, level)
+
+    def _runner_log(self, message, level="INFO"):
+        self.log_entry_for(message, level)
+
+    # -- run lifecycle --------------------------------------------------
+
+    def is_run_active(self) -> bool:
+        return self._run_active.is_set()
+
+    def start_run(self, employee_id, product_serial, item, work_order, product_id):
+        """Build the run from the loaded program and hand it to the runner."""
+        if self.is_run_active():
+            return False
+        if not self.steps:
+            self.log_entry.emit("Run", "Start refused", "no test program loaded")
+            return False
+
+        test_run = TestRun(
+            run_id=TestRun.generate_run_id(),
+            metadata={
+                'EmployeeID': employee_id,
+                'ProductSerial': product_serial,
+                'ProductID': product_id,
+                'WorkOrder': work_order,
+                'StartingTimestamp': datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                'TestStepFile': self.program_name,
+                'ItemId': item['id'] if item else None,
+            },
+            start_time=datetime.now(),
+            steps=list(self.steps),
+        )
+
+        self._active_run = test_run
+        self._run_active.set()
+        self.progress.emit(0)
+        if not self.runner.start(test_run, self.limits):
+            self._run_active.clear()
+            self._active_run = None
+            return False
+        self.run_state_changed.emit(True)
+        return True
+
+    def stop_run(self):
+        if not self.is_run_active():
+            return
+        self.runner.stop()
+
+    def _on_progress(self, completed, total):
+        percent = 100 if total <= 0 else min(100, int(completed / total * 100))
+        self.progress.emit(percent)
+
+    def _on_finished(self, test_run):
+        """Called on the runner thread once the run has ended."""
+        self._run_active.clear()
+        status = test_run.metadata.get("RunStatus", "UNKNOWN")
+        self.run_state_changed.emit(False)
+        self.run_finished.emit(test_run, status)
+
+    def _save_run(self, test_run, status):
+        """Runs on the GUI thread: queue the ft_result/ft_detail insert."""
+        item_id = test_run.metadata.get('ItemId')
+        if item_id is None:
+            self.run_saved.emit(False, "no unit resolved - the run was not saved")
+            return
+        if not self.test_type or self.test_type not in config.TEST_TYPES:
+            self.run_saved.emit(
+                False, f"config.ini [test] test_type must be one of "
+                       f"{', '.join(config.TEST_TYPES)} - the run was not saved")
+            return
+
+        passed = status == "PASS"
+        details = self._detail_rows(test_run)
+        produced_time = test_run.start_time
+
+        def work():
+            return database.save_run(
+                test_run.metadata.get('EmployeeID'), item_id, self.test_type,
+                produced_time, passed, details)
+
+        tasks.run_in_background(work, self._saved, self._save_failed, parent=self)
+
+    @staticmethod
+    def _detail_rows(test_run):
+        """One ft_detail row per step, in the tester's own column layout."""
+        rows = []
+        for step_result in test_run.results:
+            try:
+                tested_at = datetime.strptime(step_result.timestamp, "%Y-%m-%d %H:%M:%S")
+            except (TypeError, ValueError):
+                tested_at = datetime.now()
+            rows.append({
+                'step': step_result.step_number,
+                'tested_at': tested_at,
+                'device': step_result.device,
+                'action': step_result.action,
+                'command': step_result.command,
+                'result': step_result.result,
+                'measurement_items': ';'.join(str(v) for v in step_result.measurement_items),
+                'measurement_values': ';'.join(str(v) for v in step_result.measurement_values),
+                'measurement_units': ';'.join(str(v) for v in step_result.measurement_units),
+                'lower_limits': ';'.join('' if v is None else str(v)
+                                          for v in step_result.lower_limits),
+                'upper_limits': ';'.join('' if v is None else str(v)
+                                          for v in step_result.upper_limits),
+                'response': step_result.response or '',
+                'info': step_result.info,
+                'test_item': step_result.test_item,
+                'test_description': step_result.test_description,
+            })
+        return rows
+
+    def _saved(self, ft_result_id):
+        self.run_saved.emit(True, f"saved as ft_result #{ft_result_id}")
+
+    def _save_failed(self, error):
+        self.run_saved.emit(False, str(error))
+
+    # -- database queries -----------------------------------------------
+
+    def refresh_employees(self):
+        tasks.run_in_background(database.fetch_employees, self.employees_ready.emit,
+                                self._query_failed, parent=self)
+
+    def resolve_unit(self, serial):
+        """Look the scanned serial up and report the unit, or why it cannot run."""
+        def work():
+            item = database.fetch_item(serial)
+            return item
+
+        tasks.run_in_background(work, self._unit_ok, self._query_failed, parent=self)
+
+    def _unit_ok(self, item):
+        if item is None:
+            self.unit_resolved.emit(None, "serial not found in the database")
+            return
+        item_id, serial, model_id, model_name, work_order_id = item
+        if self.expected_model and model_id != self.expected_model:
+            self.unit_resolved.emit(
+                None, f"unit model {model_id} does not belong to this program "
+                      f"(expected {self.expected_model})")
+            return
+        self.unit_resolved.emit(
+            {'id': item_id, 'serial': serial, 'model_id': model_id,
+             'model_name': model_name, 'work_order_id': work_order_id},
+            "")
+
+    def _query_failed(self, error):
+        message = str(error)
+        self.log_entry.emit("Database Error", message, "")
+        self.unit_resolved.emit(None, message)

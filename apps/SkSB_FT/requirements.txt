@@ -1,0 +1,13 @@
+# SkSB_FT - Functional Test station.
+#
+# The station builds from the repository's single env\, so these are the extra
+# libraries this app needs on top of the shared set in the root requirements.txt.
+# Install once for the whole repository:
+#   python -m venv env
+#   env\Scripts\python -m pip install -r requirements.txt     (repo root)
+PyQt5==5.15.11
+psycopg2-binary==2.9.13
+pyserial==3.5        # DMM / PSU / ELD / UPS over a serial port
+PyVISA==1.16.2       # instruments behind a VISA resource
+EasyMCP2221==1.8.4   # MCP2221 I2C bridge for the BMS (0x08) and gauge (0x55)
+pyinstaller==6.22.3

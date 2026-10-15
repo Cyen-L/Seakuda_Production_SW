@@ -1,0 +1,339 @@
+"""The Run page: connections on the left, the unit and the run on the right.
+
+Three panels, as the station is worked:
+
+* Connection - one row per device the loaded program names, green when it is
+  there and red when it is not. The five-second health check paints it.
+* Current Product & Operator Info - who is working and on which unit.
+* Test Steps - the progress bar and the live step table.
+
+Start is refused until every device is green, an operator is picked and the
+scanned unit is known, so a run cannot begin against a half-connected rig.
+"""
+from datetime import datetime
+
+from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtGui import QColor
+from PyQt5.QtWidgets import (QAbstractItemView, QComboBox, QFormLayout, QGroupBox,
+                             QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+                             QMessageBox, QProgressBar, QPushButton, QTableWidget,
+                             QTableWidgetItem, QVBoxLayout, QWidget)
+
+from ui.step_table import StepTable
+
+# The whole panel is read from across the station, so the status line and the
+# buttons are larger than the application font (Arial 10).
+_STATUS_FONT_POINTS = 12
+_BUTTON_MIN_HEIGHT = 44
+
+CONNECTED_COLOUR = QColor("#d2f0d2")
+MISSING_COLOUR = QColor("#f8d2d2")
+
+CONNECTION_COLUMNS = ("Device", "Status")
+
+# Set while a run is in progress so the health check stays off the instruments.
+RUNNING_HINT = "Paused while a test runs"
+
+
+class RunTab(QWidget):
+    def __init__(self, station, parent=None):
+        super().__init__(parent)
+        self.station = station
+        self._program_loaded = False
+        self._connections_ok = False
+        self._unit = None
+        self._employee_id = None
+        self._run_active = False
+
+        self._build_ui()
+        self._connect_station()
+        self._refresh_fields()
+        self._start_clock()
+
+    # ------------------------------------------------------------------
+    # UI
+    # ------------------------------------------------------------------
+    def _build_ui(self):
+        root = QHBoxLayout()
+
+        self.connection_table = self._build_connection_panel()
+        root.addWidget(self._connection_group, 0)
+
+        right = QVBoxLayout()
+        right.addLayout(self._build_top_row())
+        right.addWidget(self._build_step_panel(), 1)
+        root.addLayout(right, 1)
+
+        self.setLayout(root)
+
+    def _build_connection_panel(self):
+        self._connection_group = QGroupBox("Connection")
+        self._connection_group.setFixedWidth(320)
+        layout = QVBoxLayout()
+
+        table = QTableWidget(0, len(CONNECTION_COLUMNS))
+        table.setHorizontalHeaderLabels(CONNECTION_COLUMNS)
+        table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        table.setSelectionMode(QAbstractItemView.NoSelection)
+        table.verticalHeader().setVisible(False)
+        table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        layout.addWidget(table)
+
+        self.connection_hint = QLabel("Waiting for the first check...")
+        self.connection_hint.setWordWrap(True)
+        layout.addWidget(self.connection_hint)
+
+        self._connection_group.setLayout(layout)
+        return table
+
+    def _build_top_row(self):
+        row = QHBoxLayout()
+
+        info_group = QGroupBox("Current Product & Operator Info")
+        info = QFormLayout()
+        self.employee_combo = QComboBox()
+        self.employee_combo.currentIndexChanged.connect(lambda _index: self._refresh_fields())
+        self.serial_edit = QLineEdit()
+        self.serial_edit.setPlaceholderText("Scan or type the unit serial, then press Enter")
+        self.serial_edit.returnPressed.connect(self.on_serial_entered)
+        self.product_id_label = QLabel("-")
+        self.work_order_label = QLabel("-")
+        self.timestamp_label = QLabel("-")
+        info.addRow("Employee:", self.employee_combo)
+        info.addRow("Product Serial:", self.serial_edit)
+        info.addRow("Product ID:", self.product_id_label)
+        info.addRow("Work Order:", self.work_order_label)
+        info.addRow("Starting Timestamp:", self.timestamp_label)
+        info_group.setLayout(info)
+        row.addWidget(info_group, 1)
+
+        control_group = QGroupBox("Test Control")
+        control = QVBoxLayout()
+        self.start_button = QPushButton("Start")
+        self.stop_button = QPushButton("Stop")
+        for button in (self.start_button, self.stop_button):
+            button.setMinimumHeight(_BUTTON_MIN_HEIGHT)
+        self.start_button.clicked.connect(self.on_start)
+        self.stop_button.clicked.connect(self.station.stop_run)
+        self.stop_button.setEnabled(False)
+        control.addWidget(self.start_button)
+        control.addWidget(self.stop_button)
+        control.addStretch(1)
+        control_group.setLayout(control)
+        control_group.setFixedWidth(140)
+        row.addWidget(control_group, 0)
+
+        return row
+
+    def _build_step_panel(self):
+        self._steps_group = QGroupBox("Test Steps")
+        layout = QVBoxLayout()
+
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(0)
+        layout.addWidget(self.progress_bar)
+
+        self.status_label = QLabel("Load a program and connect the devices to begin.")
+        self.status_label.setWordWrap(True)
+        font = self.status_label.font()
+        font.setPointSize(_STATUS_FONT_POINTS)
+        self.status_label.setFont(font)
+        layout.addWidget(self.status_label)
+
+        self.step_table = StepTable()
+        layout.addWidget(self.step_table, 1)
+
+        self._steps_group.setLayout(layout)
+        return self._steps_group
+
+    # ------------------------------------------------------------------
+    # station signals
+    # ------------------------------------------------------------------
+    def _connect_station(self):
+        station = self.station
+        station.program_ready.connect(self.on_program_ready)
+        station.program_error.connect(self.on_program_error)
+        station.connection_changed.connect(self.on_connection_changed)
+        station.employees_ready.connect(self.on_employees_ready)
+        station.unit_resolved.connect(self.on_unit_resolved)
+        station.step_completed.connect(self.step_table.add_step)
+        station.progress.connect(self.progress_bar.setValue)
+        station.run_state_changed.connect(self.on_run_state_changed)
+        station.run_finished.connect(self.on_run_finished)
+        station.run_saved.connect(self.on_run_saved)
+        station.wait_message.connect(self.on_wait_message)
+
+    def on_program_ready(self, program):
+        self._program_loaded = True
+        self._steps_group.setTitle(f"Test Steps - {program['name']}")
+        self._build_connection_rows(program['tokens'])
+        self.status_label.setText(
+            f"{program['name']}: {len([s for s in program['steps'] if s.enabled])} enabled steps. "
+            "Waiting for the devices.")
+        self._refresh_fields()
+
+    def on_program_error(self, message):
+        self._program_loaded = False
+        self.status_label.setText(f"Program error: {message}")
+        self._refresh_fields()
+        QMessageBox.critical(self, "Test program", message)
+
+    def on_employees_ready(self, employees):
+        self.employee_combo.blockSignals(True)
+        self.employee_combo.clear()
+        self.employee_combo.addItem("", None)
+        for employee_id, name in employees:
+            self.employee_combo.addItem(name or employee_id, employee_id)
+        self.employee_combo.blockSignals(False)
+        self._refresh_fields()
+
+    def on_connection_changed(self, results):
+        for token, outcome in results.items():
+            row = self._row_for(token)
+            if row is None:
+                continue
+            connected = bool(outcome[0]) if isinstance(outcome, (tuple, list)) else bool(outcome)
+            detail = outcome[1] if isinstance(outcome, (tuple, list)) and len(outcome) > 1 else ""
+            self._paint_row(row, connected, detail)
+
+        self._connections_ok = bool(results) and all(
+            (bool(value[0]) if isinstance(value, (tuple, list)) else bool(value))
+            for value in results.values())
+        self.connection_hint.setText(
+            RUNNING_HINT if self._run_active
+            else "Checked every 5 s - all devices must be green to start")
+        self._refresh_fields()
+
+    def on_unit_resolved(self, item, message):
+        self._unit = item
+        if item is None:
+            self.product_id_label.setText("-")
+            self.work_order_label.setText("-")
+            self.status_label.setText(f"Unit rejected: {message}")
+        else:
+            self.product_id_label.setText(item['model_name'] or item['model_id'])
+            self.work_order_label.setText(item['work_order_id'] or "-")
+            self.status_label.setText(f"Unit {item['serial']} ready")
+        self._refresh_fields()
+
+    def on_run_state_changed(self, active):
+        self._run_active = active
+        if active:
+            self.step_table.clear_rows()
+            self.progress_bar.setValue(0)
+            self.serial_edit.setEnabled(False)
+        else:
+            self.serial_edit.setEnabled(True)
+        self.connection_hint.setText(
+            RUNNING_HINT if active else "Checked every 5 s - all devices must be green to start")
+        self._refresh_fields()
+
+    def on_run_finished(self, test_run, status):
+        self.status_label.setText(f"Run finished: {status}")
+        self.timestamp_label.setText(test_run.metadata.get("StartingTimestamp", "-"))
+
+    def on_run_saved(self, ok, message):
+        if ok:
+            self.status_label.setText(f"{self.status_label.text()} - {message}")
+        else:
+            self.status_label.setText(f"Result not saved: {message}")
+
+    def on_wait_message(self, message):
+        if message:
+            self.status_label.setText(message)
+
+    # ------------------------------------------------------------------
+    # operator actions
+    # ------------------------------------------------------------------
+    def on_serial_entered(self):
+        serial = self.serial_edit.text().strip()
+        self.serial_edit.clear()
+        if not serial:
+            return
+        self._unit = None
+        self.product_id_label.setText("-")
+        self.work_order_label.setText("-")
+        self.status_label.setText(f"Looking up {serial}...")
+        self._refresh_fields()
+        self.station.resolve_unit(serial)
+
+    def on_start(self):
+        employee_id = self.employee_combo.currentData()
+        serial = self._unit['serial'] if self._unit else ""
+        self.station.start_run(
+            employee_id=employee_id,
+            product_serial=serial,
+            item=self._unit,
+            work_order=(self._unit or {}).get('work_order_id') or "",
+            product_id=(self._unit or {}).get('model_name') or "",
+        )
+
+    # ------------------------------------------------------------------
+    # helpers
+    # ------------------------------------------------------------------
+    def _start_clock(self):
+        self._clock = QTimer(self)
+        self._clock.setInterval(1000)
+        self._clock.timeout.connect(self._tick)
+        self._clock.start()
+
+    def _tick(self):
+        """Show the wall clock until a run starts; afterwards the start stamp stays."""
+        if not self._run_active:
+            self.timestamp_label.setText(datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+
+    def _build_connection_rows(self, tokens):
+        self.connection_table.setRowCount(0)
+        for token in tokens:
+            row = self.connection_table.rowCount()
+            self.connection_table.insertRow(row)
+            name_item = QTableWidgetItem(token)
+            status_item = QTableWidgetItem("checking...")
+            status_item.setTextAlignment(Qt.AlignCenter)
+            self.connection_table.setItem(row, 0, name_item)
+            self.connection_table.setItem(row, 1, status_item)
+            self._paint_row(row, False, "not checked yet")
+        self._connections_ok = False
+        self._refresh_fields()
+
+    def _row_for(self, token):
+        for row in range(self.connection_table.rowCount()):
+            if self.connection_table.item(row, 0).text() == token:
+                return row
+        return None
+
+    def _paint_row(self, row, connected, detail):
+        colour = CONNECTED_COLOUR if connected else MISSING_COLOUR
+        for column in range(len(CONNECTION_COLUMNS)):
+            item = self.connection_table.item(row, column)
+            if item is not None:
+                item.setBackground(colour)
+        status_item = self.connection_table.item(row, 1)
+        if status_item is not None:
+            status_item.setText("Connected" if connected else "Not connected")
+            status_item.setToolTip(detail or "")
+
+    def _refresh_fields(self):
+        """One place decides what the operator may do next."""
+        employee_id = self.employee_combo.currentData()
+        self._employee_id = employee_id
+        ready = (self._program_loaded and self._connections_ok and self._unit is not None
+                 and employee_id is not None and not self._run_active)
+        self.start_button.setEnabled(ready)
+        self.stop_button.setEnabled(self._run_active)
+        self.start_button.setToolTip("" if ready else self._blocking_reason())
+
+    def _blocking_reason(self):
+        if not self._program_loaded:
+            return "No test program loaded"
+        if self._run_active:
+            return "A test is already running"
+        if self.employee_combo.currentData() is None:
+            return "Select the operator"
+        if self._unit is None:
+            return "Scan a unit serial"
+        if not self._connections_ok:
+            return "Not every device is connected"
+        return ""

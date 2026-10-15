@@ -1,0 +1,8 @@
+# Runtime files kept on the station, not in the repository.
+data/
+config.ini
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec

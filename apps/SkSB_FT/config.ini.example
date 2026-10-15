@@ -1,0 +1,34 @@
+# config.ini.example - copy to config.ini and edit for the station.
+#
+# config.ini is read from beside the executable (or from this folder when running
+# from source) and is not committed, because it holds the database password.
+
+[database]
+host = 192.168.100.2
+port = 5432
+dbname = production_db
+user = seakuda_ft
+password =
+
+[test]
+# The step table this station runs, relative to this folder (or an absolute path).
+# It is the tester's own CSV: Step,Enabled,Device,Action,Command,...
+steps_csv = Battery Functional Test v0.1.csv
+
+# The named limits the PassCriteria column refers to. A step whose criteria names
+# a limit that is not in this file fails with "Unknown limit name".
+limits_csv = limits.csv
+
+# Optional: the item model id this program is allowed to test. Leave empty to
+# accept any unit. When set, a scanned unit of another model is refused.
+model = BAT360-8
+
+# What ft_result.test_type records for a run: PCBA (a board) or Functional.
+test_type = Functional
+
+# Optional: pin an instrument to a port when it does not identify itself with
+# *IDN? and so cannot be found automatically. One line per device:
+#   <name from the step table> = <type>,<port>
+# Type is one of DMM/PSU/ELD/UPS. The MCP2221 is always found automatically.
+# [devices]
+# PSU1 = PSU,COM7

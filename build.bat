@@ -4,11 +4,11 @@ setlocal
 rem ===========================================================================
 rem  Seakuda production line - build the workstation apps.
 rem
-rem    build.bat                 build all six apps
-rem    build.bat main|bs|pc|wd|bc|hp   build a single app
+rem    build.bat                      build all seven apps
+rem    build.bat main|bs|pc|wd|bc|hp|ft   build a single app
 
 rem  Each app is packaged from its own folder with the repository's env\ interpreter,
-rem  so all six bundles carry the same library versions (see requirements.txt).
+rem  so all seven bundles carry the same library versions (see requirements.txt).
 rem  The monorepo root is passed to PyInstaller via --paths so the shared\
 rem  package is bundled. A release lands in release\<Name>\ at the repo root, with a
 rem  version.txt beside the exe recording its version and build date.
@@ -36,6 +36,7 @@ if /i "%WHICH%"=="all" (
     call :build SkSB_WD   "Seakuda Welding Data Tool"     1.0
     call :build SkSB_BC   "Seakuda BC Assembly"           1.0
     call :build SkSB_HP   "Seakuda HiPot Station"         1.0
+    call :build SkSB_FT   "Seakuda Functional Test"       1.0
 ) else if /i "%WHICH%"=="main" (
     call :build SkSB_Main "Seakuda Production DB Manager" 1.0
 ) else if /i "%WHICH%"=="bs" (
@@ -48,8 +49,10 @@ if /i "%WHICH%"=="all" (
     call :build SkSB_BC   "Seakuda BC Assembly"           1.0
 ) else if /i "%WHICH%"=="hp" (
     call :build SkSB_HP   "Seakuda HiPot Station"         1.0
+) else if /i "%WHICH%"=="ft" (
+    call :build SkSB_FT   "Seakuda Functional Test"       1.0
 ) else (
-    echo Unknown app "%WHICH%". Use: build.bat [main^|bs^|pc^|wd^|bc^|hp]
+    echo Unknown app "%WHICH%". Use: build.bat [main^|bs^|pc^|wd^|bc^|hp^|ft]
     exit /b 1
 )
 
@@ -186,6 +189,10 @@ if /i "%APP_DIR%"=="SkSB_HP" (
     call :extra_hp
     if errorlevel 1 ( popd & exit /b 1 )
 )
+if /i "%APP_DIR%"=="SkSB_FT" (
+    call :extra_ft
+    if errorlevel 1 ( popd & exit /b 1 )
+)
 
 rem Remove the intermediate build folders and the generated spec file. Antivirus and
 rem the search indexer hold handles on the freshly written binaries for a moment, so
@@ -272,4 +279,20 @@ mkdir "%RELEASE_DIR%\data" 2>nul
 echo Resetting the activity log to its header row...
 "%PYTHON%" -c "import csv, sys; from logger import HEADERS; f=open(sys.argv[1], 'w', newline='', encoding='utf-8'); csv.writer(f).writerow(HEADERS); f.close()" "%RELEASE_DIR%\data\activity_log.csv"
 if errorlevel 1 exit /b 1
+exit /b 0
+
+rem Functional Test station: create the empty data\ folder, start the activity log
+rem with just its header row, and ship the test programs (and their limits) that
+rem config.ini names, so a program is edited next to the exe like config.ini is.
+:extra_ft
+echo Creating an empty data folder...
+mkdir "%RELEASE_DIR%\data" 2>nul
+echo Resetting the activity log to its header row...
+"%PYTHON%" -c "import csv, sys; from logger import HEADERS; f=open(sys.argv[1], 'w', newline='', encoding='utf-8'); csv.writer(f).writerow(HEADERS); f.close()" "%RELEASE_DIR%\data\activity_log.csv"
+if errorlevel 1 exit /b 1
+if exist "*.csv" (
+    echo Copying the test programs...
+    copy /y "*.csv" "%RELEASE_DIR%\" >nul
+    if errorlevel 1 exit /b 1
+)
 exit /b 0

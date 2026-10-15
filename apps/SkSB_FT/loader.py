@@ -1,0 +1,241 @@
+"""Loads the station's test program: the step table and the limits it names.
+
+The step table is the tester's own CSV (the BTS format). Only the columns the
+station understands are read; the parser is the one BTS uses, so a program that
+runs in the tester behaves the same here.
+"""
+from __future__ import annotations
+
+import csv
+import os
+from typing import Dict, List, Tuple
+
+import paths
+from models import Limit, TestStep, is_expression, resolve_limit_by_name
+
+# The step table's columns, in the tester's own order.
+STEP_COLUMNS = ("Step", "Enabled", "Device", "Action", "Command", "ResponseFormat",
+                "RequiredPassedStep", "OnFail", "PassCriteria", "DelaySec", "OnDisplay",
+                "TestItem", "TestDescription")
+
+# Actions this station implements. A program that names one that is not here is
+# refused at load time rather than failing halfway through a run.
+SUPPORTED_ACTIONS = frozenset({
+    "WRITE", "READ", "QUERY", "WAIT", "SLEEP",
+    "MCP_READ", "MCP_WRITE", "READ_UPS", "WAIT_UPS",
+    "CALCULATE", "TO_BYTE", "PACK_FLOAT", "COMPARE",
+    "GET_INFO", "WRITE_SERIAL", "READ_SERIAL", "CHECK_CONNECTION",
+})
+
+ON_FAIL_VALUES = frozenset({"STOP", "RUN", "FINAL"})
+
+
+class ProgramError(Exception):
+    """A test program that cannot be loaded; the message is shown to the operator."""
+
+
+def read_csv_rows(path, expected_columns=None) -> List[dict]:
+    """
+    Read a CSV into dicts.
+
+    Trailing extra columns are tolerated - the tester's exports carry them - but
+    a row that is short of the header is refused with a message that says so,
+    rather than failing later on whichever column happened to come up empty.
+    """
+    try:
+        with open(path, 'r', newline='', encoding='utf-8', errors='replace') as f:
+            reader = csv.DictReader(f)
+            fieldnames = reader.fieldnames or []
+            if expected_columns:
+                missing = [name for name in expected_columns if name not in fieldnames]
+                if missing:
+                    raise ProgramError(
+                        f"{os.path.basename(str(path))}: missing column(s) "
+                        f"{', '.join(missing)}; found {', '.join(fieldnames)}")
+            rows = []
+            for row_number, row in enumerate(reader, start=2):
+                if expected_columns and any(row.get(name) is None for name in expected_columns):
+                    raise ProgramError(
+                        f"Row {row_number} has fewer fields than the header "
+                        f"({len(fieldnames)} expected) - a value containing a comma "
+                        "must be wrapped in double quotes")
+                rows.append(row)
+            return rows
+    except OSError as exc:
+        raise ProgramError(f"Cannot read {path}: {exc}") from exc
+    except csv.Error as exc:
+        raise ProgramError(f"Invalid CSV in {path}: {exc}") from exc
+
+
+def _parse_binary_flag(value: object, field_name: str, row_number: int) -> bool:
+    text = str(value).strip()
+    if text not in {'0', '1'}:
+        raise ProgramError(f"Row {row_number}: {field_name} must be 0 or 1, got '{value}'")
+    return text == '1'
+
+
+def _parse_response_format(raw_text: str) -> List[Dict[str, str]]:
+    """Split the ResponseFormat column into {'measurement', 'unit'} entries."""
+    text = (raw_text or '').strip()
+    if not text:
+        return []
+
+    response_format = []
+    for item in (part.strip() for part in text.split(',') if part.strip()):
+        if ':' in item:
+            measurement, unit = item.split(':', 1)
+            measurement, unit = measurement.strip(), unit.strip()
+        elif item.startswith('<') and item.endswith('>'):
+            segments = item[1:-1].strip().split()
+            measurement = segments[0] if segments else ''
+            unit = ' '.join(segments[1:]) if len(segments) > 1 else ''
+        else:
+            measurement, unit = item, ''
+        response_format.append({'measurement': measurement, 'unit': unit})
+    return response_format
+
+
+def load_steps(steps_path) -> List[TestStep]:
+    """Parse the step table, validating every row before a run can start."""
+    if not steps_path.is_file():
+        raise ProgramError(f"Test steps file not found: {steps_path}")
+
+    steps = []
+    for row_number, row in enumerate(read_csv_rows(steps_path, STEP_COLUMNS), start=2):
+        try:
+            enabled = _parse_binary_flag(row.get('Enabled', '1'), 'Enabled', row_number)
+            on_display = _parse_binary_flag(row.get('OnDisplay', '1'), 'OnDisplay', row_number)
+            action = (row.get('Action') or '').strip().upper()
+            on_fail = (row.get('OnFail', 'STOP') or 'STOP').strip().upper()
+            delay_sec = float(row.get('DelaySec', 0) or 0)
+
+            if action and action not in SUPPORTED_ACTIONS:
+                raise ProgramError(f"Row {row_number}: unsupported Action '{action}'")
+            if enabled and not action:
+                raise ProgramError(f"Row {row_number}: an enabled step needs an Action")
+            if on_fail not in ON_FAIL_VALUES:
+                raise ProgramError(
+                    f"Row {row_number}: OnFail must be STOP, RUN or FINAL, got '{on_fail}'")
+            if delay_sec < 0:
+                raise ProgramError(f"Row {row_number}: DelaySec must be zero or more")
+
+            raw_required = (row.get('RequiredPassedStep') or '').strip()
+            required_pass_steps = [int(v.strip()) for v in raw_required.split(',') if v.strip()]
+            raw_criteria = row.get('PassCriteria') or ''
+            pass_criteria = [v.strip() for v in raw_criteria.split(',') if v.strip()]
+
+            steps.append(TestStep(
+                step_number=int(row['Step']),
+                enabled=enabled,
+                device=(row.get('Device') or '').strip(),
+                action=action,
+                command=row.get('Command', ''),
+                response_format=_parse_response_format(row.get('ResponseFormat', '')),
+                required_pass_steps=required_pass_steps,
+                on_fail=on_fail,
+                pass_criteria=pass_criteria,
+                delay_sec=delay_sec,
+                on_display=on_display,
+                test_item=row.get('TestItem', ''),
+                test_description=row.get('TestDescription', ''),
+            ))
+        except ProgramError:
+            raise
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ProgramError(f"Invalid step row {row_number}: {exc}") from exc
+
+    _validate_step_sequence(steps)
+    return steps
+
+
+def _validate_step_sequence(steps: List[TestStep]):
+    """Step numbers are unique and a dependency always names an earlier step."""
+    seen = set()
+    for step in steps:
+        if step.step_number <= 0:
+            raise ProgramError(f"Invalid step number: {step.step_number}")
+        if step.step_number in seen:
+            raise ProgramError(f"Duplicate step number: {step.step_number}")
+        for required in step.required_pass_steps:
+            if required not in seen:
+                raise ProgramError(
+                    f"Step {step.step_number} requires earlier step {required}")
+        seen.add(step.step_number)
+
+
+def load_limits(limits_path) -> Dict[str, Limit]:
+    """Read the named limits the PassCriteria column refers to."""
+    if limits_path is None or not limits_path.is_file():
+        return {}
+
+    limits: Dict[str, Limit] = {}
+    for row_number, row in enumerate(read_csv_rows(limits_path), start=2):
+        name = (row.get('LimitName') or '').strip()
+        if not name:
+            continue
+        try:
+            min_text = (row.get('Min') or '').strip()
+            max_text = (row.get('Max') or '').strip()
+            limits[name] = Limit(
+                name=name,
+                min=float(min_text) if min_text else None,
+                max=float(max_text) if max_text else None,
+            )
+        except (TypeError, ValueError) as exc:
+            raise ProgramError(
+                f"Invalid limit row {row_number} in {limits_path.name}: {exc}") from exc
+    return limits
+
+
+def named_limits_used(steps: List[TestStep]) -> List[str]:
+    """Every PassCriteria token that names a limit rather than an expression."""
+    names = []
+    for step in steps:
+        if not step.enabled:
+            continue
+        for criteria in step.pass_criteria:
+            text = criteria.strip()
+            if text and not text.startswith('==') and not is_expression(text):
+                if text not in names:
+                    names.append(text)
+    return names
+
+
+def load_program(steps_csv, limits_csv) -> Tuple[List[TestStep], Dict[str, Limit], List[str]]:
+    """
+    Load the step table and its limits.
+
+    Returns the steps, the limits, and the names the steps refer to that the
+    limits file does not define - those steps would fail with "Unknown limit
+    name", so the caller warns about them as soon as the program is loaded.
+    """
+    steps_path = paths.resolve_app_path(steps_csv)
+    limits_path = paths.resolve_app_path(limits_csv) if limits_csv else None
+
+    steps = load_steps(steps_path)
+    limits = load_limits(limits_path)
+    missing = [name for name in named_limits_used(steps)
+               if resolve_limit_by_name(limits, name) is None]
+    return steps, limits, missing
+
+
+def device_tokens(steps: List[TestStep]) -> List[str]:
+    """
+    The devices the program talks to, in the order they first appear.
+
+    Only enabled steps count, and steps without a device (CALCULATE, GET_INFO,
+    SLEEP) are skipped. This is what the Connection panel lists: one row per
+    device the program actually uses.
+    """
+    tokens = []
+    for step in steps:
+        if not step.enabled:
+            continue
+        device = (step.device or '').strip()
+        if not device:
+            continue
+        if device.upper() == 'N/A':
+            continue
+        if device not in tokens:
+            tokens.append(device)
+    return tokens
