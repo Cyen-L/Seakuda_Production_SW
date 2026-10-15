@@ -110,6 +110,15 @@
       所以**先在仓库里填对再打包**；工站机器上已经部署的那份要单独改（或整包覆盖）。
       （2026-10-15 已完成：库内 6 个角色已建、口令已设、仓库里 config.ini 已改。）
 
+      ⚠ 2026-10-15 补授：seakuda_hp 当时漏授 hp_detail 的 SELECT，而 PostgreSQL 的
+      `INSERT ... ON CONFLICT ... DO NOTHING` 对目标表**要求 SELECT**（同理
+      `INSERT ... RETURNING <列>` 要求所读列的 SELECT）—— 表现是 HP 站每趟都写不进库、
+      结果落进本地队列，日志报 `permission denied for table hp_detail`。脚本已补上这条
+      GRANT，**在服务器上重跑一次即可**（脚本幂等；自检查询仍要 0 行）：
+        sudo -u postgres psql -d production_db -f db/sql/station_roles.sql
+      以后往脚本里加表时记住这条：只写的表，只要它的 INSERT 带 ON CONFLICT 或
+      RETURNING，就得同时进那个站的 SELECT 列表。
+
   4b) SkSB_Main 是通用表编辑器（对任意表拼 SELECT/INSERT/UPDATE/DELETE），没有最小权限
       形态，继续用宽权限的 seakuda —— db/sql/grant_app_privileges.sql，内容等价于：
     sudo -u postgres psql -d production_db <<'SQL'
@@ -409,6 +418,10 @@ A: 该角色没有表权限。先确认是哪个角色（工站是 seakuda_<站>
    GRANT SELECT ON public.model TO seakuda_bs;
    （别再一律 GRANT ... TO seakuda —— 那会把这个站的权限悄悄放宽回全库读写。每张表的
     读/写清单见 db/sql/station_roles.sql，末尾那条自检查询也要重新跑成 0 行。）
+   ⚠ 2026-10-15 实例：seakuda_hp 当时只有 hp_detail 的 INSERT，语句里带
+   `ON CONFLICT (hp_result_id, step) DO NOTHING`，照样被拒 —— **`ON CONFLICT` 对目标表
+   要求 SELECT，`RETURNING <列>` 要求所读列的 SELECT**。所以"只写"的表也可能要 SELECT；
+   HP 站的表现是每趟都写不进库、结果全部落进本地队列。
 
 Q: 执行 DDL 报 "must be owner of table xxx"
 A: 你不是表 owner。查 owner：SELECT relname, pg_get_userbyid(relowner) FROM pg_class

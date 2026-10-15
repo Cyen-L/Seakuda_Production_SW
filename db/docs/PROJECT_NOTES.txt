@@ -420,6 +420,15 @@ db/sql/station_roles.sql       六个工站的最小权限角色 seakuda_bs/pc/w
                                （各站只读、只写自己代码用到的表，逐条 GRANT 都注明文件行号；
                                只有 seakuda_wd 拿到 wd_result 的 UPDATE 与 wd_detail 的
                                DELETE；SkSB_Main 是通用表编辑器，继续用 seakuda）
+                               ⚠ 2026-10-15 补授：seakuda_hp 还要 hp_detail 的 SELECT ——
+                               `INSERT ... ON CONFLICT ... DO NOTHING` 对目标表要求 SELECT
+                               （同理 RETURNING 要求所读列的 SELECT），原先只给了 INSERT，导致
+                               HP 站每趟都写不进库、进本地队列报 "permission denied for
+                               table hp_detail"。文件已补上，**服务器上要再跑一次这份文件**
+                               （幂等），或单跑：
+                               `GRANT SELECT ON public.hp_detail TO seakuda_hp;`
+                               同类排查：全库"有 INSERT 没 SELECT"的只有 ft_detail / pc_image /
+                               wd_detail（普通 INSERT，不受影响）与 hp_detail（受影响）。
 db/sql/preflight_checks.sql    只读数据预检（8 条；迁移前 / 改完主数据后都能跑）——已跑：1~6、8 为 0 行；
                                第 7 条现在也是 0 行（那 21 条手打序列号的 Testing* 已于
                                2026-10-14 前清掉；0 行是健康答案，不是检查失效）
@@ -478,6 +487,11 @@ db/docs/PROJECT_NOTES.txt      本文件
          seakuda 那串），仓库里六个 config.ini 与其 .example 已指向各自角色。
          **只剩现场部署**：各工站机器上的 config.ini 要一并改（WD 的段名是
          [PostgreSQL]，其余是 [database]；SkSB_Main 仍用 seakuda）。见 §14。
+         ⚠ 同日补授（2026-10-15 第二次）：seakuda_hp 漏了 hp_detail 的 SELECT，而
+         `INSERT ... ON CONFLICT ... DO NOTHING` 对目标表要求 SELECT，于是 HP 站写库
+         全挂、每趟进本地队列。文件已补，**服务器要再跑一次 station_roles.sql**：
+         `sudo -u postgres psql -d production_db -f db/sql/station_roles.sql`，
+         或单跑 `GRANT SELECT ON public.hp_detail TO seakuda_hp;`
 [已解决] 零件身上的 FT 结果在 SkSB_Main 的 Trace 页看不到 —— 零件节点不展开、也不查任何结果
          （2026-10-14 修：零件节点改为可展开，展开时按 item.id 读自己的 ft_result，与成品/
          电池的做法一致，所以测 PCBA 零件（410028 / 410067 / 410141）的 FT run 现在可见）。

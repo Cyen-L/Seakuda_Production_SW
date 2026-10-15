@@ -10,6 +10,14 @@
 --   apps/SkSB_WD/database.py:248  DELETE FROM wd_detail WHERE wd_result_id -> DELETE
 -- Everything else inserts with ON CONFLICT ... DO NOTHING and never modifies a row.
 --
+-- Two SQL features need SELECT on the target table as well, and neither is
+-- obvious from the word "INSERT", so a table a station only writes to still
+-- belongs in that station's SELECT list when its insert uses one:
+--   INSERT ... ON CONFLICT ... DO NOTHING   -> SELECT on the table
+--   INSERT ... RETURNING <col>              -> SELECT on the returned columns
+-- (missed for hp_detail until 2026-10-15: the station wrote nothing and every
+--  pass went to the local queue with "permission denied for table hp_detail".)
+--
 -- Run as postgres on the server:
 --   sudo -u postgres psql -d production_db -f db/sql/station_roles.sql
 --
@@ -105,12 +113,16 @@ GRANT USAGE ON SEQUENCE public.wd_result_id_seq1 TO seakuda_wd;
 -- 5) HP - apps/SkSB_HP (Seakuda HiPot Station)
 -- ===========================================================================
 -- Tests a finished unit by serial, so it needs no work-order or BOM data.
+-- hp_detail is read for no other reason than its own insert: the app writes each
+-- step with ON CONFLICT (hp_result_id, step) DO NOTHING, so re-uploading a pass
+-- whose header is already there is not an error - and ON CONFLICT needs SELECT.
 GRANT SELECT ON
     public.employee,          -- offline_store.py:231 / :259
     public.serial_rule,       -- offline_store.py:236
     public.model,             -- offline_store.py:241 / :247
     public.item,              -- offline_store.py:247 / :304
-    public.hp_result          -- offline_store.py:343 / :438 (flush looks the header up again)
+    public.hp_result,         -- offline_store.py:343 / :438 (flush looks the header up again)
+    public.hp_detail          -- offline_store.py:352 / :451 (ON CONFLICT DO NOTHING)
   TO seakuda_hp;
 GRANT INSERT ON public.hp_result, public.hp_detail TO seakuda_hp;   -- offline_store.py:335 / :349
 GRANT USAGE ON SEQUENCE public.hp_result_id_seq TO seakuda_hp;
