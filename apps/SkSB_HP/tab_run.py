@@ -11,7 +11,7 @@ locally, uploading it when the database returns.
 """
 import datetime
 
-from PyQt5.QtCore import QTimer, pyqtSignal
+from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
                              QLabel, QLineEdit, QComboBox, QPushButton, QGroupBox,
                              QTableWidget, QTableWidgetItem, QHeaderView,
@@ -28,8 +28,9 @@ from tester import TestThread
 COLUMNS = ["Test", "MANU step", "Measured", "Result"]
 
 # Start and Stop are pressed with gloves on, so they share one deliberately large
-# style rather than the Qt default.
+# style and a width worth aiming at (they are stacked, so that width is the column's).
 BUTTON_STYLE = "font-size: 16pt; padding: 16px;"
+BUTTON_WIDTH = 190
 
 _RESULT_STYLE = {
     None: "font-size: 20pt; font-weight: bold; color: #555555;",
@@ -79,6 +80,8 @@ class RunTab(QWidget):
     def init_ui(self):
         root = QVBoxLayout()
 
+        # Top: who is running the station, and what it is testing.
+        self.info_group = QGroupBox("Test Info")
         head = QFormLayout()
         self.employee_combo = QComboBox()
         self.refresh_btn = QPushButton("Refresh")
@@ -92,34 +95,26 @@ class RunTab(QWidget):
         self.serial_edit.setPlaceholderText("Scan the product serial, then press Enter")
         self.serial_edit.returnPressed.connect(self.on_start)
         head.addRow("Serial Number:", self.serial_edit)
-        root.addLayout(head)
+        self.info_group.setLayout(head)
+        root.addWidget(self.info_group)
 
-        buttons = QHBoxLayout()
-        self.start_btn = QPushButton("Start")
-        self.start_btn.setStyleSheet(BUTTON_STYLE)
-        self.start_btn.clicked.connect(self.on_start)
-        self.start_btn.setEnabled(False)          # until the poll has found the tester
-        self.stop_btn = QPushButton("Stop")
-        self.stop_btn.setStyleSheet(BUTTON_STYLE)
-        self.stop_btn.clicked.connect(self.on_stop)
-        self.stop_btn.setEnabled(False)
-        buttons.addWidget(self.start_btn, 2)
-        buttons.addWidget(self.stop_btn, 1)
-        root.addLayout(buttons)
-
-        # One line for both: the verdict (large, coloured) and, beside it, what the
-        # station is doing - one row rather than a message here and a verdict at the
-        # foot of the screen.
+        # Between the panels: the verdict (large, coloured) at the left, and what the
+        # station is doing out at the right edge.
         state_row = QHBoxLayout()
         self.result_label = QLabel("IDLE")
         self.result_label.setStyleSheet(_RESULT_STYLE[None])
         self.status_label = QLabel("Looking for the tester...")
         self.status_label.setStyleSheet("font-size: 13pt;")
+        self.status_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         state_row.addWidget(self.result_label)
-        state_row.addWidget(self.status_label, 1)
+        state_row.addStretch(1)
+        state_row.addWidget(self.status_label)
         root.addLayout(state_row)
 
-        self.steps_group = QGroupBox("Test steps")
+        # Bottom left: the steps this pass will run. Bottom right: the two buttons,
+        # stacked, with no frame of their own.
+        bottom = QHBoxLayout()
+        self.steps_group = QGroupBox("Test Step")
         steps_layout = QVBoxLayout()
         self.steps_table = QTableWidget()
         self.steps_table.setColumnCount(len(COLUMNS))
@@ -132,7 +127,26 @@ class RunTab(QWidget):
         self.steps_table.horizontalHeader().setSectionResizeMode(len(COLUMNS) - 1, QHeaderView.Stretch)
         steps_layout.addWidget(self.steps_table)
         self.steps_group.setLayout(steps_layout)
-        root.addWidget(self.steps_group, 1)
+        bottom.addWidget(self.steps_group, 1)
+
+        actions = QVBoxLayout()
+        self.start_btn = QPushButton("Start")
+        self.start_btn.setStyleSheet(BUTTON_STYLE)
+        self.start_btn.setMinimumWidth(BUTTON_WIDTH)
+        self.start_btn.clicked.connect(self.on_start)
+        self.start_btn.setEnabled(False)          # until the poll has found the tester
+        self.stop_btn = QPushButton("Stop")
+        self.stop_btn.setStyleSheet(BUTTON_STYLE)
+        self.stop_btn.setMinimumWidth(BUTTON_WIDTH)
+        self.stop_btn.clicked.connect(self.on_stop)
+        self.stop_btn.setEnabled(False)
+        actions.addWidget(self.start_btn)
+        actions.addWidget(self.stop_btn)
+        # Without this the pair is spread over the column's height instead of sitting
+        # together at the top.
+        actions.addStretch(1)
+        bottom.addLayout(actions)
+        root.addLayout(bottom, 1)
 
         self.setLayout(root)
         self.load_test_recipe()
@@ -172,7 +186,6 @@ class RunTab(QWidget):
         self.station = recipe['station']
         self.runs = recipe['runs']
         self.result_timeout = recipe['result_timeout']
-        self.steps_group.setTitle(f"Test steps - {self.station}")
         self._fill_runs()
 
     def load_employees(self):
