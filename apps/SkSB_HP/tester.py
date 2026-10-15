@@ -44,12 +44,12 @@ class InstrumentNotFound(Exception):
 
 
 # A read or write the operating system refuses mid-pass - Windows answers that with
-# 'The device does not recognize the command' (error 22) - is almost always a second
-# program holding the port: the tester's own software, a terminal, or another copy of
-# this app. The operator's fix is to close that and start the pass again, so the
-# message says so.
-PORT_ERROR_HINT = (' - another program may be holding the port; close it and press'
-                   ' Start again')
+# 'The device does not recognize the command' (error 22) - is either a second program
+# holding the port (the tester's own software, a terminal, another copy of this app) or
+# the tester's own link giving up. The message says which command was being sent, so
+# the phase it died in is visible, and what to try first.
+PORT_ERROR_HINT = (' - the port refused a write; close any other program using it, then'
+                   ' press Start again')
 
 
 def _port_hint(error):
@@ -201,9 +201,9 @@ class TestThread(QThread):
                     break
             self.step_started.emit(run.kind)
             for line in hipot.manu_commands(run):
-                self.serial.write(hipot.encode(line))
+                self._send(line)
                 time.sleep(self.COMMAND_GAP_S)
-            self.serial.write(hipot.encode(hipot.TEST_ON_COMMAND))
+            self._send(hipot.TEST_ON_COMMAND)
             time.sleep(self.COMMAND_GAP_S)
             measurement = self._await_result()
             self._safe_stop_command()
@@ -251,9 +251,20 @@ class TestThread(QThread):
         return last
 
     # ------------------------------ the port ------------------------------
+    def _send(self, command):
+        """Write one command, naming it if the operating system refuses the write.
+
+        A refused write says nothing about where the pass had got to - 'WriteFile
+        failed' could be any of a dozen lines - so the command goes into the message.
+        """
+        try:
+            self.serial.write(hipot.encode(command))
+        except Exception as e:
+            raise serial.SerialException(f'{e} (while sending {command!r})') from None
+
     def _ask(self, command):
         """Write a query and read one line back; '' when the tester stays silent."""
-        self.serial.write(hipot.encode(command))
+        self._send(command)
         return self.serial.readline().decode('ascii', errors='replace').strip()
 
     def _identify(self):
