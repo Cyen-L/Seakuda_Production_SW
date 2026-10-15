@@ -1,11 +1,13 @@
 """The HiPot operator screen: scan the product, run the station's steps, see the verdict.
 
-One serial box and one button. Entering a product serial and pressing Start runs
-the station program named in config.ini - MANU steps stored on the tester - over
-the serial link, and writes hp_result + hp_detail when the pass ends. The station
-is offline-first (see offline_store): with the database unreachable it checks the
-scanned product against a cached list and queues the pass locally, uploading it
-when the database returns.
+An employee and a product serial, then Start. Entering a serial and pressing Start
+runs the station program named in config.ini - MANU steps stored on the tester -
+over the serial link, and writes hp_result + hp_detail when the pass ends. The
+tester is found, and kept an eye on, by a poll (see check_instrument): there is no
+port setting and no button, and Start stays off until the tester answers. The
+station is offline-first (see offline_store): with the database unreachable it
+checks the scanned product against a cached list and queues the pass locally,
+uploading it when the database returns.
 """
 import datetime
 
@@ -42,6 +44,10 @@ def _format_measured(kind, value):
 class RunTab(QWidget):
     log_signal = pyqtSignal(str, str, str)   # category, event, details
 
+    # How often the tester is looked at, in milliseconds. A pass owns the port while
+    # it runs, so the poll only works between passes.
+    INSTRUMENT_POLL_MS = 5_000
+
     def __init__(self, store):
         super().__init__()
         self.store = store
@@ -51,8 +57,11 @@ class RunTab(QWidget):
         self.product_serial = None
         self.results = []          # StepOutcome rows from the current pass
         self._aborted = False
-        self.instrument_port = None      # the COM port detect() settled on
+        self.instrument_port = None      # the COM port the poll settled on, None while missing
         self.instrument_identity = None  # what that instrument said it is
+        self._checking = False           # a poll holds the port for a moment
+        self._instrument_state = ''      # '' before the first poll, then 'connected'/'missing'
+        self._start_pending = False      # an Enter pressed while a poll held the port
         self.station = None        # 'hipot' or 'ground', from config
         self.runs = []             # hipot.Run list from config, in order
         self.result_timeout = 60.0
@@ -71,24 +80,17 @@ class RunTab(QWidget):
         emp_row.addWidget(self.refresh_btn)
         head.addRow("Employee:", emp_row)
 
-        instrument_row = QHBoxLayout()
-        self.instrument_label = QLabel("Not connected")
-        self.find_btn = QPushButton("Find Instrument")
-        self.find_btn.clicked.connect(self.detect_instrument)
-        instrument_row.addWidget(self.instrument_label, 1)
-        instrument_row.addWidget(self.find_btn)
-        head.addRow("Instrument:", instrument_row)
-        root.addLayout(head)
-
         self.serial_edit = QLineEdit()
         self.serial_edit.setPlaceholderText("Scan the product serial, then press Enter")
         self.serial_edit.returnPressed.connect(self.on_start)
-        root.addWidget(self.serial_edit)
+        head.addRow("Serial Number:", self.serial_edit)
+        root.addLayout(head)
 
         buttons = QHBoxLayout()
         self.start_btn = QPushButton("Start HiPot Test")
         self.start_btn.setStyleSheet("font-size: 14pt; padding: 8px;")
         self.start_btn.clicked.connect(self.on_start)
+        self.start_btn.setEnabled(False)          # until the poll has found the tester
         self.stop_btn = QPushButton("Stop")
         self.stop_btn.clicked.connect(self.on_stop)
         self.stop_btn.setEnabled(False)
@@ -96,7 +98,7 @@ class RunTab(QWidget):
         buttons.addWidget(self.stop_btn, 1)
         root.addLayout(buttons)
 
-        self.status_label = QLabel("Select an employee and scan a product serial")
+        self.status_label = QLabel("Looking for the tester...")
         self.status_label.setStyleSheet("font-size: 13pt;")
         root.addWidget(self.status_label)
 
@@ -122,9 +124,14 @@ class RunTab(QWidget):
         self.setLayout(root)
         self.load_test_recipe()
 
-        # Find the tester once, as soon as the event loop is running. The port is
-        # never chosen by hand: the station asks every COM port who it is.
-        QTimer.singleShot(0, self.detect_instrument)
+        # Watch the tester from the moment the window is up. The port is never chosen
+        # by hand and there is no button: the poll finds the tester, and notices when
+        # one that was found stops answering.
+        self.instrument_timer = QTimer(self)
+        self.instrument_timer.setInterval(self.INSTRUMENT_POLL_MS)
+        self.instrument_timer.timeout.connect(self.check_instrument)
+        self.instrument_timer.start()
+        QTimer.singleShot(0, self.check_instrument)
 
     # ------------------------------ loading ------------------------------
     def reload(self):
@@ -181,51 +188,74 @@ class RunTab(QWidget):
         self.log_signal.emit("Error", "Load failed", str(error))
 
     # ------------------------------ instrument ------------------------------
-    def detect_instrument(self):
-        """Find the tester: ask every COM port *IDN? and keep the one that answers.
+    def check_instrument(self):
+        """Every few seconds: confirm the tester is on the link, or look for it again.
 
-        Runs once at startup and again from the button. The port it settles on is
-        remembered and used by Start, so the operator never picks a port.
+        A station that already found its port asks that one port *IDN? again, which is
+        cheap; one without a port - or whose port stayed silent - has every COM port
+        scanned (tester.probe). A pass owns the port while it runs, so the poll stands
+        aside for one, and for its own previous poll. The operator is told only when
+        the answer changes (see _instrument_ready / _instrument_missing).
         """
-        if self.thread is not None:
+        if self.thread is not None or self._checking:
             return
         try:
             cfg = config.load_serial_config()
         except Exception as e:
             self._warn(f"could not read the serial settings: {e}")
             return
+        self._checking = True
+        tasks.run_in_background(lambda: tester.probe(cfg, self.instrument_port),
+                                self._instrument_ready, self._instrument_missing, parent=self)
 
-        self.find_btn.setEnabled(False)
-        self.instrument_label.setText("Searching for the tester...")
-        tasks.run_in_background(lambda: tester.detect(cfg),
-                                self._instrument_found, self._instrument_not_found, parent=self)
-
-    def _instrument_found(self, found):
+    def _instrument_ready(self, found):
+        """The tester answered: allow Start, and report it the first time only."""
+        self._checking = False
         self.instrument_port, self.instrument_identity = found
-        self.find_btn.setEnabled(True)
-        self.instrument_label.setText(f"{self.instrument_identity}  ({self.instrument_port})")
-        self.log_signal.emit("Connection", "Instrument found",
-                             f"{self.instrument_port}: {self.instrument_identity}")
-        self.status_label.setText(f"Tester ready on {self.instrument_port} - scan a product serial")
+        self.start_btn.setEnabled(self.thread is None)
+        self.status_label.setToolTip("")
+        if self._instrument_state != 'connected':
+            self._instrument_state = 'connected'
+            self.status_label.setText(f"Tester ready on {found[0]} - scan a product serial")
+            self.log_signal.emit("Connection", "Tester ready", f"{found[0]}: {found[1]}")
+        if self._start_pending:
+            self._start_pending = False
+            self.on_start()
 
-    def _instrument_not_found(self, error):
+    def _instrument_missing(self, error):
+        """Nothing answered: Start stays off, and report the change once.
+
+        A start that was waiting for this poll has nothing to run against, so it is
+        reported even when the tester was already known to be missing.
+        """
+        self._checking = False
         self.instrument_port = None
         self.instrument_identity = None
-        self.find_btn.setEnabled(True)
-        self.instrument_label.setText("No tester found")
-        self.instrument_label.setToolTip(str(error))
-        self.log_signal.emit("Connection", "Instrument not found", str(error))
+        self.start_btn.setEnabled(False)
+        self.status_label.setToolTip(str(error))
+        if self._start_pending or self._instrument_state != 'missing':
+            self._start_pending = False
+            self.status_label.setText("No tester connected - looking for it")
+            self.log_signal.emit("Connection",
+                                 "Tester lost" if self._instrument_state == 'connected'
+                                 else "No tester found", str(error))
+        self._instrument_state = 'missing'
 
     # ------------------------------ the pass ------------------------------
     def on_start(self):
         if self.thread is not None:
+            return
+        if self._checking:
+            # A poll has the port open for a moment. Start once it lands, rather than
+            # racing it for the port.
+            self._start_pending = True
             return
         employee_id = self.employee_combo.currentData()
         if not employee_id:
             self._warn("select an employee first")
             return
         if self.instrument_port is None:
-            self._warn("no tester found - press 'Find Instrument'")
+            self._warn("no tester connected yet - waiting for it")
             return
         if not self.runs:
             self._warn("no station program loaded - check config.ini")
@@ -297,8 +327,9 @@ class RunTab(QWidget):
                              f"port={self.instrument_port}")
 
     def _on_connection_status(self, connected, message):
+        """The pass opened the port, then named the tester: the log keeps both."""
         if connected:
-            self.instrument_label.setText(f"Connected: {message}")
+            self.log_signal.emit("Connection", "Tester online", message)
 
     def _on_step_started(self, kind):
         self.status_label.setText(f"Running {kind}...")
@@ -387,12 +418,14 @@ class RunTab(QWidget):
         self._set_running(False)
         self.serial_edit.clear()
         self.serial_edit.setFocus()
+        # The port is free again, and the pass may have ended because the tester went
+        # away: look at it now rather than up to a poll from now.
+        self.check_instrument()
 
     # ------------------------------ helpers ------------------------------
     def _set_running(self, running):
-        self.start_btn.setEnabled(not running)
+        self.start_btn.setEnabled(not running and self.instrument_port is not None)
         self.stop_btn.setEnabled(running)
-        self.find_btn.setEnabled(not running)
         self.employee_combo.setEnabled(not running)
         self.refresh_btn.setEnabled(not running)
         self.serial_edit.setEnabled(not running)
@@ -426,6 +459,7 @@ class RunTab(QWidget):
         self.serial_edit.setFocus()
 
     def shutdown(self):
+        self.instrument_timer.stop()
         if self.thread is not None:
             self.thread.stop()
             self.thread.wait(5000)

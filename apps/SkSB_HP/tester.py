@@ -6,9 +6,10 @@ is I/O bound and runs on a QThread, reporting through signals, so the GUI never
 blocks. hipot.py owns the command vocabulary and the reply parser; this module
 owns the port.
 
-The tester's port is not configured either: `detect` asks every COM port for its
-identity (*IDN?) and the one that names the instrument is the one used. That runs
-at startup and from the station's button.
+The tester's port is not configured either: `probe` (and, under it, `detect`) asks
+every COM port for its identity (*IDN?) and the one that names the instrument is the
+one used. The station runs that every few seconds while it is idle, so a tester that
+is plugged in is picked up on its own, and one that is unplugged is noticed.
 
 A run may ask for a setup change before it (the ground test measures the earth
 path a second time through new leads). The thread then pauses and waits for the
@@ -52,6 +53,27 @@ def _identify(port, baudrate, timeout):
         return ''
 
 
+def _matches(reply, cfg):
+    """True when an *IDN? reply names the instrument config.ini asks for."""
+    return hipot.identity_matches(reply, cfg.get('idn_match') or hipot.DEFAULT_IDN_MATCH)
+
+
+def probe(cfg, known_port=None):
+    """Where the instrument is now and what it says it is, as (port, identity).
+
+    The station calls this every few seconds, so it takes the cheap path first: when
+    it already knows the port, that one port alone is asked *IDN? again and is kept if
+    it still answers. Anything else - no port known yet, or a known port that stayed
+    silent (unplugged, or moved to another port) - falls back to a full scan, `detect`.
+    Raises InstrumentNotFound when nothing answers.
+    """
+    if known_port:
+        reply = _identify(known_port, cfg['baudrate'], cfg['timeout'])
+        if _matches(reply, cfg):
+            return known_port, reply
+    return detect(cfg)
+
+
 def detect(cfg):
     """Find the instrument and return (port, identity).
 
@@ -61,7 +83,6 @@ def detect(cfg):
     faster. Raises InstrumentNotFound, carrying a short report of each port.
     """
     preferred = (cfg.get('port') or '').strip()
-    marker = cfg.get('idn_match') or hipot.DEFAULT_IDN_MATCH
     ports = [p.device for p in serial.tools.list_ports.comports()]
     if preferred in ports:
         ports.sort(key=lambda device: device != preferred)
@@ -71,9 +92,10 @@ def detect(cfg):
     tried = []
     for port in ports:
         reply = _identify(port, cfg['baudrate'], cfg['timeout'])
-        if hipot.identity_matches(reply, marker):
+        if _matches(reply, cfg):
             return port, reply
         tried.append(f'{port}: {reply or "no reply"}')
+    marker = cfg.get('idn_match') or hipot.DEFAULT_IDN_MATCH
     raise InstrumentNotFound(f'no instrument ({marker}) on: ' + '; '.join(tried))
 
 

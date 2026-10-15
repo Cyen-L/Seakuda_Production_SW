@@ -70,8 +70,9 @@ FILES
     main_window.py      Window: Run + Log tabs, Online/Offline mode, activity log
     tab_run.py          "Run" tab: employee, product serial, Start/Stop, step table, verdict
     tab_log.py          "Log" tab: the activity log (up to 2000 entries), clear button
-    tester.py           QThread that runs the station's MANU runs, plus detect(),
-                        which finds the tester by asking every COM port *IDN?
+    tester.py           QThread that runs the station's MANU runs, plus probe(),
+                        which re-confirms the tester on the port the station knows,
+                        and detect(), which finds it by asking every COM port *IDN?
     hipot.py            MANU commands, the station programs, the MEASURE? reply
                         parser and the *IDN? match (pure logic)
     offline_store.py    Offline-first data layer: local CSV cache + upload queue
@@ -105,10 +106,12 @@ OPERATION
 1. The window shows Online when the database answers, Offline otherwise. This
    station cannot test while Offline.
 2. Pick the operator (only employees with hp_access = TRUE and active appear).
-3. The tester is found automatically: on startup - and whenever "Find Instrument"
-   is pressed - the station asks every COM port *IDN? and connects to the one
-   whose reply names a GPT-9804. The port is never chosen by hand; Start needs
-   that search to have succeeded.
+3. The tester is found automatically and watched automatically: the station asks
+   every COM port *IDN? when it starts, and every 5 seconds after that it either
+   re-confirms the port it is using or scans for the tester again. There is no
+   "Find Instrument" button and no port setting: the port is never chosen by hand.
+   Start stays disabled until a tester answers; the status line says which port it
+   is on, and says so when a tester that was connected stops answering.
 4. Scan the finished-product serial and press Start (or Enter). The station
    checks the serial's shape (20 digits, product prefix) and that the product is
    already registered, then runs the station program from config.ini. The ground
