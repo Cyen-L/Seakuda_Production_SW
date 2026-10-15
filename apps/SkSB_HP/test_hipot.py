@@ -4,15 +4,19 @@ Pure logic - no Qt and no serial port - so they run with a bare
 `python test_hipot.py`.
 """
 import hipot
-from hipot import (ACW, GB, KINDS, STEP_COMMANDS, Measurement, Run, manu_commands,
+from hipot import (ACW, DCW, GB, KINDS, Measurement, Run, manu_commands,
                    station_program, encode, parse_measure, verdict, identity_matches)
 
-# The two steps this station ships with; config.py reads the same values out of
-# config.ini's [hipot] / [ground] sections.
+# The two steps this station ships with. The programme is config.ini's, so it is
+# carried here as the lines the station would send.
 HIPOT_STEP = Run(step=1, kind=ACW, setup_change=False,
-                 set_value=1.500, high_limit=9.00, test_time=2.0)
+                 program=('MANU:ACW:VOLTage 1.500',
+                          'MANU:ACW:CHISet 9.00',
+                          'MANU:ACW:TTIMe 2.0'))
 GROUND_STEP = Run(step=2, kind=GB, setup_change=False,
-                  set_value=30.00, high_limit=100.0, test_time=1.0)
+                  program=('MANU:GB:CURRent 30.00',
+                           'MANU:GB:RHISet 100.0',
+                           'MANU:GB:TTIMe 1.0'))
 
 
 # --- the command sequence: switch to MANU, programme the step, start it -------
@@ -39,37 +43,42 @@ def test_the_ground_step_is_selected_and_programmed():
     ]
 
 
-def test_the_values_come_from_the_step_it_is_given():
-    # What config.ini says is what goes out: the same command, a different value.
-    changed = HIPOT_STEP._replace(set_value=2.0, high_limit=3.5, test_time=60.0)
-    assert manu_commands(changed)[3:] == [
-        'MANU:ACW:VOLTage 2.000',
-        'MANU:ACW:CHISet 3.50',
-        'MANU:ACW:TTIMe 60.0',
+def test_the_programme_the_step_carries_is_what_goes_out():
+    # The programme is config.ini's lines, verbatim and in order - including a
+    # parameter this file has never heard of.
+    edited = HIPOT_STEP._replace(program=('MANU:ACW:VOLTage 2.200',
+                                          'MANU:ACW:CHISet 1.00',
+                                          'MANU:ACW:TTIMe 2.0',
+                                          'MANU:ACW:RTIMe 1.0'))
+    assert manu_commands(edited)[3:] == [
+        'MANU:ACW:VOLTage 2.200',
+        'MANU:ACW:CHISet 1.00',
+        'MANU:ACW:TTIMe 2.0',
+        'MANU:ACW:RTIMe 1.0',
     ]
 
 
-def test_a_value_is_written_the_tester_s_way():
-    # config.ini says 1.5; the tester is told 1.500, as its own display shows it.
-    assert manu_commands(HIPOT_STEP._replace(set_value=1.5))[3] == 'MANU:ACW:VOLTage 1.500'
-    assert manu_commands(GROUND_STEP._replace(high_limit=50))[4] == 'MANU:GB:RHISet 50.0'
+def test_a_dc_step_is_selected_as_such():
+    dc = Run(step=1, kind=DCW, setup_change=False,
+             program=('MANU:DCW:VOLTage 2.200', 'MANU:DCW:CHISet 1.00',
+                      'MANU:DCW:TTIMe 2.0'))
+    assert manu_commands(dc)[:3] == ['MAIN:FUNCtion MANU', 'MANU:STEP 1',
+                                     'MANU:EDIT:MODE DCW']
 
 
 def test_the_mode_line_follows_the_run_kind():
     # The tester runs what MANU:EDIT:MODE names, and the result is labelled with
-    # run.kind, so the two must not be able to drift apart.
+    # run.kind, so the two must not be able to drift apart: the mode line is built
+    # from the kind, never from the programme's own lines.
     for run in station_program('hipot', HIPOT_STEP) + station_program('ground', GROUND_STEP):
-        assert f'MANU:EDIT:MODE {run.kind}' in manu_commands(run)
+        assert manu_commands(run)[2] == f'MANU:EDIT:MODE {run.kind}'
         assert manu_commands(run)[1] == f'MANU:STEP {run.step}'
 
 
-def test_each_kind_is_programmed_with_its_own_commands():
-    for kind in KINDS:
-        run = HIPOT_STEP._replace(kind=kind, set_value=1.0, high_limit=2.0, test_time=3.0)
-        lines = manu_commands(run)
-        assert f'MANU:EDIT:MODE {kind}' in lines
-        assert all(any(line.startswith(command) for line in lines)
-                   for command, _fmt in STEP_COMMANDS[kind])
+def test_the_commands_are_sent_before_the_test_starts():
+    # FUNCtion:TEST ON is the station's, not the programme's, and comes last.
+    for run in station_program('hipot', HIPOT_STEP) + station_program('ground', GROUND_STEP):
+        assert 'FUNCtion:TEST ON' not in manu_commands(run)
 
 
 def test_a_command_is_written_with_a_terminator():
@@ -95,11 +104,17 @@ def test_only_the_ground_second_run_asks_for_a_setup_change():
     assert [run.setup_change for run in station_program('ground', GROUND_STEP)] == [False, True]
 
 
-def test_a_station_runs_both_its_times_on_the_same_values():
+def test_a_station_runs_both_its_times_on_the_same_programme():
     # The second ground run is the same step again, not a differently-set one.
     first, second = station_program('ground', GROUND_STEP)
-    for field in ('step', 'kind', 'set_value', 'high_limit', 'test_time'):
+    for field in ('step', 'kind', 'program'):
         assert getattr(first, field) == getattr(second, field), field
+
+
+def test_the_kinds_are_the_ones_the_result_table_takes():
+    # hp_detail.test_kind has a CHECK for exactly these (db/sql/station_roles.sql's
+    # neighbour, hp_detail_dcw_kind_migration.sql last touched it).
+    assert KINDS == ('ACW', 'DCW', 'GB')
 
 
 def test_the_station_name_is_case_insensitive():
@@ -200,15 +215,16 @@ def test_the_marker_can_be_overridden():
 if __name__ == '__main__':
     test_the_hipot_step_is_selected_and_programmed()
     test_the_ground_step_is_selected_and_programmed()
-    test_the_values_come_from_the_step_it_is_given()
-    test_a_value_is_written_the_tester_s_way()
+    test_the_programme_the_step_carries_is_what_goes_out()
+    test_a_dc_step_is_selected_as_such()
     test_the_mode_line_follows_the_run_kind()
-    test_each_kind_is_programmed_with_its_own_commands()
+    test_the_commands_are_sent_before_the_test_starts()
     test_a_command_is_written_with_a_terminator()
     test_the_hipot_station_runs_one_withstand_step()
     test_the_ground_station_runs_the_step_twice()
     test_only_the_ground_second_run_asks_for_a_setup_change()
-    test_a_station_runs_both_its_times_on_the_same_values()
+    test_a_station_runs_both_its_times_on_the_same_programme()
+    test_the_kinds_are_the_ones_the_result_table_takes()
     test_the_station_name_is_case_insensitive()
     test_an_unknown_station_is_refused()
     test_an_acw_pass_reply_is_read()

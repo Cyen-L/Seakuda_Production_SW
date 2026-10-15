@@ -4,7 +4,7 @@ import configparser
 from pathlib import Path
 
 import paths
-from hipot import DEFAULT_IDN_MATCH, KINDS, Run, station_program
+from hipot import ACW, DEFAULT_IDN_MATCH, GB, KINDS, Run, station_program
 
 CONFIG_FILE = paths.app_dir() / "config.ini"
 
@@ -35,20 +35,32 @@ TEST_DEFAULTS = {
     'result_timeout': '60',
 }
 
-# Each station's step: which MANU step to select, the function to programme it as,
-# and the values to programme into it. These are the same quantities hp_detail
-# records, and they live here so a station can be re-parameterised without
-# rebuilding the app:
-#   set_value   ACW: the applied voltage in kV.  GB: the applied current in A.
-#   high_limit  ACW: the leakage-current limit in mA.  GB: the resistance limit in mΩ.
-#   test_time   the run's length in seconds.
-# A station whose section is present but leaves a key out runs that key's default;
-# the command names these values are written with are hipot.STEP_COMMANDS.
+# Each station's step: which MANU step to select, the function to run it as, and the
+# SCPI lines that set that step up. They live here so a station can be
+# re-parameterised without rebuilding the app, and the lines are sent verbatim, so a
+# setting this app has never heard of is still settable.
+#
+#   step      the MANU step on the tester to select and programme
+#   kind      ACW (AC withstand), DCW (DC withstand) or GB (ground bond): the
+#             function the step is run as, and what the result is recorded as
+#   program   the lines that programme the step, sent in this order after the mode
+#             line - one command per line. Use the tester's own units: kV for the
+#             voltage, mA for the ACW/DCW leakage-current limit, A for the GB
+#             current, mΩ for the GB resistance limit, seconds for the times.
+#
+# The mode line (MANU:EDIT:MODE <kind>) is deliberately NOT part of `program`: it is
+# written from `kind`, so the function the tester runs and the function the result is
+# recorded as cannot drift apart. A station whose section is present but leaves a key
+# out runs that key's default; a fresh config.ini is written with these.
 STATION_DEFAULTS = {
-    'hipot': {'step': '1', 'kind': 'ACW', 'set_value': '1.500',
-              'high_limit': '9.00', 'test_time': '2.0'},
-    'ground': {'step': '2', 'kind': 'GB', 'set_value': '30.00',
-               'high_limit': '100.0', 'test_time': '1.0'},
+    'hipot': {'step': '1', 'kind': ACW,
+              'program': 'MANU:ACW:VOLTage 1.500\n'
+                         'MANU:ACW:CHISet 9.00\n'
+                         'MANU:ACW:TTIMe 2.0'},
+    'ground': {'step': '2', 'kind': GB,
+               'program': 'MANU:GB:CURRent 30.00\n'
+                          'MANU:GB:RHISet 100.0\n'
+                          'MANU:GB:TTIMe 1.0'},
 }
 
 
@@ -125,31 +137,50 @@ def load_test_config():
 
 
 def _step_settings(config, station):
-    """One station's step as a hipot.Run: its own section's values over the defaults.
+    """One station's step as a hipot.Run: its own section's settings over the defaults.
 
-    The station name is checked by station_program, so an unknown one is read with
-    the defaults here and reported there instead.
+    Only step, kind and program are read. Anything else in the section is refused
+    rather than quietly ignored - a test setting the station does not act on is worse
+    than one it complains about. The station name is checked by station_program, so an
+    unknown one is read with the defaults here and reported there.
     """
     default = STATION_DEFAULTS.get(station) or STATION_DEFAULTS[TEST_DEFAULTS['station']]
     section = config[station] if station in config else {}
+    unknown = set(section) - {'step', 'kind', 'program'}
+    if unknown:
+        raise ValueError(f'[{station}] unknown setting(s): {", ".join(sorted(unknown))}'
+                         ' - only step, kind and program are read, and the values go in'
+                         ' the program lines')
     kind = (section.get('kind') or default['kind']).strip().upper()
     if kind not in KINDS:
         raise ValueError(f'[{station}] kind: {kind!r} is not one of {", ".join(KINDS)}')
-    return Run(step=int(_setting(section, station, 'step', default)),
+    return Run(step=int(_manu_step(section, station, default)),
                kind=kind,
                setup_change=False,
-               set_value=_setting(section, station, 'set_value', default),
-               high_limit=_setting(section, station, 'high_limit', default),
-               test_time=_setting(section, station, 'test_time', default))
+               program=_program_lines(section, station, default))
 
 
-def _setting(section, station, key, default):
-    """One numeric setting from a station's section, or that key's default.
-
-    Raises ValueError naming the section, so a typo in config.ini is reported when
-    the station starts, not when the operator presses Start.
-    """
+def _manu_step(section, station, default):
+    """The MANU step to select. Raises ValueError naming the section on a typo."""
     try:
-        return float(section.get(key, default[key]))
+        return float(section.get('step', default['step']))
     except ValueError:
-        raise ValueError(f'[{station}] {key}: {section.get(key)!r} is not a number') from None
+        value = section.get('step')
+        raise ValueError(f'[{station}] step: {value!r} is not a number') from None
+
+
+def _program_lines(section, station, default):
+    """The programme, as the tuple of lines the tester is sent.
+
+    configparser hands a multi-line value back with its continuation lines indented,
+    and the tester wants the commands themselves, so each line is stripped and blank
+    lines are dropped. An empty programme is refused: without it the station would
+    run whatever the tester happens to hold.
+    """
+    lines = tuple(line.strip() for line in
+                  (section.get('program', default['program'])).splitlines()
+                  if line.strip())
+    if not lines:
+        raise ValueError(f'[{station}] program: no lines - the station has nothing to'
+                         ' programme the tester with')
+    return lines

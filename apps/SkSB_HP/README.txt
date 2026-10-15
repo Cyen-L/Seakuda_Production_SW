@@ -12,18 +12,20 @@ Nothing is left to what happens to be stored on the tester. The steps run in ord
 the first failure stops the pass.
 
 Those values are NOT baked into the app: they are config.ini's [hipot] / [ground]
-section (which MANU step, the function, and the three values), so a station can be
-re-parameterised on the machine without rebuilding anything. See CONFIGURATION.
+section - which MANU step, the function, and the lines that programme it - so a
+station can be re-parameterised on the machine without rebuilding anything. See
+CONFIGURATION.
 
-Two kinds of step are recorded, so a result can be labelled:
+Three kinds of step are recorded, so a result can be labelled:
 
     ACW  AC withstand - a high AC voltage across the insulation; leakage current
+    DCW  DC withstand - the same, with a DC voltage
     GB   ground bond  - a high current through the earth path; ground resistance
 
 The SAME application runs at two stations; config.ini's [test] station picks which,
 and that station's section holds its step:
 
-    hipot    one MANU step: the AC withstand, 1.500 kV for 2.0 s as shipped
+    hipot    one MANU step: the withstand - ACW 1.500 kV for 2.0 s as shipped
     ground   one MANU step twice: the ground bond, 30.00 A for 1.0 s as shipped,
              with the operator changing the physical setup (the leads) in between -
              the station pauses and waits for OK
@@ -31,7 +33,7 @@ and that station's section holds its step:
 RESULTS GO TO THE DATABASE
 --------------------------
 One pass writes one `hp_result` row (who, which product, when, overall verdict)
-and one `hp_detail` row per run: the run's ordinal, the kind (ACW or GB), the
+and one `hp_detail` row per run: the run's ordinal, the kind (ACW, DCW or GB), the
 applied setpoint, the measured value, the duration and its verdict - all read from
 the tester's `MEASure?` reply. Only the high limit stays NULL: the tester does not
 echo it. The reply format is
@@ -78,9 +80,9 @@ FILES
     tester.py           QThread that runs the station's MANU runs, plus probe(),
                         which re-confirms the tester on the port the station knows,
                         and detect(), which finds it by asking every COM port *IDN?
-    hipot.py            MANU commands, the SCPI lines each step is programmed with
-                        (STEP_COMMANDS), how many runs each station makes, the
-                        MEASURE? reply parser and the *IDN? match (pure logic)
+    hipot.py            The command vocabulary (MANU / MEASURE? / the *IDN? match),
+                        how many runs each station makes, and the reply parser
+                        (pure logic; what each station programmes is config.ini's)
     offline_store.py    Offline-first data layer: local CSV cache + upload queue
     store.py            Online/Offline mode, cache/queue timers, background calls
     serials.py          Re-exports the shared serial rules (shared/serials.py)
@@ -114,15 +116,22 @@ CONFIGURATION (config.ini, next to the executable)
                          so the machine can be moved between stations by editing
                          that one line.
     step        which MANU step on the tester to select and programme
-    kind        ACW (AC withstand) or GB (ground bond): it decides which commands
-                the values are written into, and what the result is recorded as
-    set_value   ACW: applied voltage in kV.  GB: applied current in A.
-    high_limit  ACW: leakage-current limit in mA.  GB: resistance limit in mΩ.
-    test_time   the run's length in seconds
+    kind        ACW (AC withstand), DCW (DC withstand) or GB (ground bond): the
+                function the step is run as, and what the result is recorded as
+    program     the lines that programme the step, one command per line, sent in
+                this order - INDENT every line, an unindented one ends the list.
+                These are the tester's own SCPI lines, so a setting this app has
+                never heard of (a ramp time, say) can be added here, and the
+                numbers use the tester's units: kV for the voltage, mA for the
+                ACW/DCW leakage-current limit, A for the GB current, mΩ for the GB
+                resistance limit, seconds for the times.
 
-    A key left out falls back to the value the app ships with. Something that is
-    not a number, or a kind that is not ACW/GB, stops the station at startup and
-    names the line at fault.
+    The station sends MAIN:FUNCtion MANU, MANU:STEP <step>, MANU:EDIT:MODE <kind>
+    (built from `kind`, not listed), then your lines, then FUNCtion:TEST ON.
+
+    Anything but step / kind / program in a station's section stops the station at
+    startup and names the key, rather than ignoring it; so does an empty `program`
+    (it would leave the tester running whatever it happens to hold).
 
 OPERATION
 ---------

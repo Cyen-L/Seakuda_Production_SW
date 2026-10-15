@@ -334,6 +334,9 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
     hp_access 列。成品电气安全测试按成品序列号挂 item.serial；**允许复测**
     （UNIQUE(product_serial, produced_time)），与 BS/PC/WD 的"一测定终身"相反。
     详见 db/sql/migrations/hipot_tables_migration.sql、README.md §5(22)。
+    （2026-10-15 后续：hp_detail.test_kind 的 CHECK 由 (ACW,GB) 扩到 (ACW,DCW,GB) ——
+     withstand 站的 kind 现在配在 config.ini 里，可以跑 DC 耐压。见
+    db/sql/migrations/hp_detail_dcw_kind_migration.sql、README.md §5(32)。）
 (19) serial_length_default_migration.sql（以 postgres 执行，已生效，2026-10-09）：
     serial_rule.length 的语义两处改动：
     - **product 由 23 位改成 20 位** —— 印刷的成品条码是 20 位。改时库里一条成品 item
@@ -444,6 +447,7 @@ db/sql/migrations/serial_rule_and_dates_migration.sql 序列号规则入库（se
 db/sql/migrations/bs_result_missing_cells_note.sql bs_result 空数组的库内注释（历史遗留，别删那些行）——已执行
 db/sql/migrations/model_battery_view_migration.sql 视图 model_battery（某型号含子成品用哪颗电池；BS/PC/WD 六处统一读它）——已执行
 db/sql/migrations/ft_tables_migration.sql      FC→FT：DROP 空的 fc_*，建 ft_result / ft_detail（挂 item.id）；fc_access→ft_access；ops_metrics.fc_rows→ft_rows ——已执行
+db/sql/migrations/hp_detail_dcw_kind_migration.sql  hp_detail.test_kind 的 CHECK 由 (ACW,GB) 扩到 (ACW,DCW,GB)（DC 耐压）+ 列注释 ——已执行（2026-10-15）
 db/sql/import_ft_csvs.py       temp/ 下 60 个测试程序 CSV → ft_result / ft_detail    ——已跑（60 + 9130 行）
 db/ops/backup_production_db.sh 备份脚本（deploy_ops.sh 会内嵌一份）
 db/ops/deploy_ops.sh           一键部署备份/WAL/监控（自包含）   ——已运行（第7步待补）

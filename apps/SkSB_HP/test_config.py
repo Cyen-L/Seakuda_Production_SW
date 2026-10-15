@@ -44,45 +44,76 @@ HIPOT_SECTION = """
 [hipot]
 step = 1
 kind = ACW
-set_value = 1.500
-high_limit = 9.00
-test_time = 2.0
+program =
+    MANU:ACW:VOLTage 1.500
+    MANU:ACW:CHISet 9.00
+    MANU:ACW:TTIMe 2.0
 """
 
 GROUND_SECTION = """
 [ground]
 step = 2
 kind = GB
-set_value = 30.00
-high_limit = 100.0
-test_time = 1.0
+program =
+    MANU:GB:CURRent 30.00
+    MANU:GB:RHISet 100.0
+    MANU:GB:TTIMe 1.0
 """
 
 
-# --- where the values come from ----------------------------------------------
+# --- where the step comes from ----------------------------------------------
 
 def test_the_step_comes_from_the_station_s_own_section():
     recipe = _load(BASE.format(station='hipot') + HIPOT_SECTION)
     assert recipe['station'] == 'hipot'
     assert recipe['runs'] == (
         hipot.Run(step=1, kind='ACW', setup_change=False,
-                  set_value=1.5, high_limit=9.0, test_time=2.0),
+                  program=('MANU:ACW:VOLTage 1.500',
+                           'MANU:ACW:CHISet 9.00',
+                           'MANU:ACW:TTIMe 2.0')),
     )
 
 
+def test_the_lines_are_sent_verbatim_and_in_order():
+    recipe = _load(BASE.format(station='hipot') + HIPOT_SECTION)
+    assert hipot.manu_commands(recipe['runs'][0]) == [
+        'MAIN:FUNCtion MANU',
+        'MANU:STEP 1',
+        'MANU:EDIT:MODE ACW',
+        'MANU:ACW:VOLTage 1.500',
+        'MANU:ACW:CHISet 9.00',
+        'MANU:ACW:TTIMe 2.0',
+    ]
+
+
 def test_editing_the_section_changes_what_the_station_programmes():
-    edited = HIPOT_SECTION.replace('set_value = 1.500', 'set_value = 0.500')
-    edited = edited.replace('test_time = 2.0', 'test_time = 5.0')
+    edited = HIPOT_SECTION.replace('MANU:ACW:VOLTage 1.500', 'MANU:ACW:VOLTage 0.500')
     run = _load(BASE.format(station='hipot') + edited)['runs'][0]
-    assert (run.set_value, run.test_time) == (0.5, 5.0)
     assert hipot.manu_commands(run)[3] == 'MANU:ACW:VOLTage 0.500'
+
+
+def test_a_setting_the_app_has_never_heard_of_goes_out_too():
+    # The point of putting the programme in config.ini: ramp time, fall time, or
+    # anything else the tester takes needs no change to the app.
+    extra = HIPOT_SECTION.replace('    MANU:ACW:TTIMe 2.0\n',
+                                  '    MANU:ACW:TTIMe 2.0\n    MANU:ACW:RTIMe 1.0\n')
+    run = _load(BASE.format(station='hipot') + extra)['runs'][0]
+    assert run.program[-1] == 'MANU:ACW:RTIMe 1.0'
+    assert hipot.manu_commands(run)[-1] == 'MANU:ACW:RTIMe 1.0'
+
+
+def test_a_dc_step_is_a_step_like_any_other():
+    dc = HIPOT_SECTION.replace('kind = ACW', 'kind = DCW').replace('ACW:', 'DCW:')
+    recipe = _load(BASE.format(station='hipot') + dc)
+    assert recipe['runs'][0].kind == 'DCW'
+    assert hipot.manu_commands(recipe['runs'][0])[2] == 'MANU:EDIT:MODE DCW'
 
 
 def test_the_ground_section_is_the_one_the_ground_station_runs():
     recipe = _load(BASE.format(station='ground') + HIPOT_SECTION + GROUND_SECTION)
     assert [run.kind for run in recipe['runs']] == ['GB', 'GB']
     assert [run.setup_change for run in recipe['runs']] == [False, True]
-    assert recipe['runs'][0].high_limit == 100.0
+    assert recipe['runs'][0].program[1] == 'MANU:GB:RHISet 100.0'
 
 
 def test_the_station_name_is_read_case_insensitively():
@@ -101,31 +132,38 @@ def test_the_result_timeout_comes_from_the_test_section():
 
 def test_a_missing_station_section_runs_the_defaults():
     # An older config.ini, from before the sections existed, still runs the station
-    # it names - on the values this app ships with.
+    # it names - on the programme this app ships with.
     recipe = _load(BASE.format(station='ground'))
     assert recipe['runs'][0].step == 2
-    assert recipe['runs'][0].set_value == 30.00
-    assert recipe['runs'][0].test_time == 1.0
+    assert recipe['runs'][0].kind == 'GB'
+    assert recipe['runs'][0].program == ('MANU:GB:CURRent 30.00',
+                                         'MANU:GB:RHISet 100.0',
+                                         'MANU:GB:TTIMe 1.0')
 
 
-def test_a_missing_key_falls_back_to_its_own_default():
-    section = '\n[hipot]\nstep = 4\nset_value = 2.000\n'
+def test_a_key_left_out_falls_back_to_its_own_default():
+    section = '\n[hipot]\nstep = 4\nkind = DCW\n'
     run = _load(BASE.format(station='hipot') + section)['runs'][0]
-    assert (run.step, run.set_value) == (4, 2.0)
-    assert (run.kind, run.high_limit, run.test_time) == ('ACW', 9.0, 2.0)
+    assert (run.step, run.kind) == (4, 'DCW')
+    assert run.program == ('MANU:ACW:VOLTage 1.500',
+                           'MANU:ACW:CHISet 9.00',
+                           'MANU:ACW:TTIMe 2.0')
 
 
 def test_a_file_this_app_creates_carries_both_stations():
+    # It must also read back the way it was written: the programme is a multi-line
+    # value, and configparser indents its continuation lines on the way out.
     with tempfile.TemporaryDirectory() as folder:
         config.CONFIG_FILE = Path(folder) / 'config.ini'
         try:
             recipe = config.load_test_config()        # no config.ini: one is written
             written = config.CONFIG_FILE.read_text(encoding='utf-8')
+            again = config.load_test_config()         # read the file just written
         finally:
             config.CONFIG_FILE = _REAL_CONFIG_FILE
     assert '[hipot]' in written and '[ground]' in written
-    assert 'set_value = 1.500' in written
-    assert recipe['runs'][0].set_value == 1.5
+    assert recipe['runs'] == again['runs']
+    assert again['runs'][0].program[0] == 'MANU:ACW:VOLTage 1.500'
 
 
 def test_an_existing_file_is_not_rewritten_for_the_station_sections():
@@ -155,34 +193,60 @@ def test_an_unknown_station_is_refused():
 
 def test_an_unknown_function_is_refused():
     try:
-        _load(BASE.format(station='hipot') + '\n[hipot]\nkind = DCW\n')
+        _load(BASE.format(station='hipot') + '\n[hipot]\nkind = XYZW\n')
     except ValueError as problem:
-        assert 'DCW' in str(problem) and 'kind' in str(problem)
+        assert 'XYZW' in str(problem) and 'kind' in str(problem)
     else:
         raise AssertionError('an unknown function was accepted')
 
 
-def test_a_value_that_is_not_a_number_is_refused():
-    for key in ('step', 'set_value', 'high_limit', 'test_time'):
+def test_a_step_that_is_not_a_number_is_refused():
+    try:
+        _load(BASE.format(station='hipot') + '\n[hipot]\nstep = the first one\n')
+    except ValueError as problem:
+        assert 'step' in str(problem) and 'not a number' in str(problem)
+    else:
+        raise AssertionError('step = the first one was accepted')
+
+
+def test_a_setting_the_app_does_not_read_is_refused():
+    # Quietly ignoring a test setting is worse than refusing it: the operator would
+    # believe the station used it.
+    try:
+        _load(BASE.format(station='hipot') + HIPOT_SECTION + 'ramp_time = 1.0\n')
+    except ValueError as problem:
+        assert 'ramp_time' in str(problem)
+    else:
+        raise AssertionError('ramp_time was quietly ignored')
+
+
+def test_an_empty_programme_is_refused():
+    # Without a programme the station would run whatever the tester happens to hold.
+    for section in ('\n[hipot]\nprogram =\n', '\n[hipot]\nprogram =   \n'):
         try:
-            _load(BASE.format(station='hipot') + f'\n[hipot]\n{key} = very high\n')
+            _load(BASE.format(station='hipot') + section)
         except ValueError as problem:
-            assert key in str(problem) and 'not a number' in str(problem)
+            assert 'program' in str(problem)
         else:
-            raise AssertionError(f'{key} = very high was accepted')
+            raise AssertionError(f'{section!r} was accepted')
 
 
 if __name__ == '__main__':
     test_the_step_comes_from_the_station_s_own_section()
+    test_the_lines_are_sent_verbatim_and_in_order()
     test_editing_the_section_changes_what_the_station_programmes()
+    test_a_setting_the_app_has_never_heard_of_goes_out_too()
+    test_a_dc_step_is_a_step_like_any_other()
     test_the_ground_section_is_the_one_the_ground_station_runs()
     test_the_station_name_is_read_case_insensitively()
     test_the_result_timeout_comes_from_the_test_section()
     test_a_missing_station_section_runs_the_defaults()
-    test_a_missing_key_falls_back_to_its_own_default()
+    test_a_key_left_out_falls_back_to_its_own_default()
     test_a_file_this_app_creates_carries_both_stations()
     test_an_existing_file_is_not_rewritten_for_the_station_sections()
     test_an_unknown_station_is_refused()
     test_an_unknown_function_is_refused()
-    test_a_value_that_is_not_a_number_is_refused()
+    test_a_step_that_is_not_a_number_is_refused()
+    test_a_setting_the_app_does_not_read_is_refused()
+    test_an_empty_programme_is_refused()
     print('ALL TESTS PASSED')

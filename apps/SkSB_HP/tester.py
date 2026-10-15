@@ -30,7 +30,7 @@ from PyQt5.QtCore import QThread, pyqtSignal
 import hipot
 
 # One finished run, ready to display and to store in hp_detail.
-# kind: 'ACW'/'GB' as the tester reported it (falling back to the configured kind);
+# kind: 'ACW'/'DCW'/'GB' as the tester reported it (falling back to the configured kind);
 # step: the MANU step on the tester that ran; set_value: the applied voltage (kV) or
 # current (A); measured: the leakage current (mA) or ground resistance (mΩ);
 # test_time: the test/ramp time in seconds; passed: the tester's verdict.

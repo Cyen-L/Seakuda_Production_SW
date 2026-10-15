@@ -92,6 +92,8 @@ battery_serial_14_id54_migration.sql  补改上一批漏下的那一行（id 54�
 ft_tables_migration.sql              FC 站改名 FT；DROP 空的 fc_result / fc_detail，建
                                      ft_result / ft_detail（外键挂 item.id）；fc_access →
                                      ft_access；ops_metrics.fc_rows → ft_rows        ✅ 已执行
+hp_detail_dcw_kind_migration.sql     hp_detail.test_kind 的 CHECK 从 (ACW,GB) 扩到
+                                     (ACW,DCW,GB)（DC 耐压；app 侧 config.ini 配 kind）
 ```
 
 导完 CSV 之后（`ft_result` 必须是空的，脚本自己会检查）：

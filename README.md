@@ -250,9 +250,9 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                   （逗号/分号分开），而且测试程序怎么写就怎么存（如 4.505972E+01）
   hp_result    id, employee_id, product_serial(FK→item.serial), produced_time, pass
                —— 成品 HiPot 电气安全测试（SkSB_HP）；整机判定；允许同一序列号多次
-  hp_detail    hp_result_id + step(PK：第几次 run), test_kind∈(ACW,GB), set_value,
+  hp_detail    hp_result_id + step(PK：第几次 run), test_kind∈(ACW,DCW,GB), set_value,
                measured_value, test_time, pass；high_limit 留 NULL（测试仪不回显限值）
-               —— 每次 run 一行，取自 `MEASure?` 回复（ACW 漏电流 / GB 接地电阻）
+               —— 每次 run 一行，取自 `MEASure?` 回复（ACW/DCW 漏电流 / GB 接地电阻）
 
 关键约束/索引（摘要）
   uq_composition_live      (component_item_id) WHERE removed_at IS NULL
@@ -262,7 +262,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   fk_hp_result_item        product_serial → item.serial；uq_hp_result_serial_time(序列号,时间)
   ck_model_kind、fk_battery_spec_model（规格只能挂电池型号）、ck_bom_line_not_self
   ck_composition_window（removed_at ≥ installed_at）、ck_composition_not_self
-  uq_ft_result_item_time、ck_hp_detail_test_kind（ACW/GB）、ck_wd_detail_result、ck_battery_spec_*
+  uq_ft_result_item_time、ck_hp_detail_test_kind（ACW/DCW/GB）、ck_wd_detail_result、ck_battery_spec_*
   idx_*_produced_time（bs/pc/wd）、idx_*_employee、idx_wd_detail_welding_time、
   idx_item_model、idx_item_wo、idx_composition_parent/component
 
@@ -333,14 +333,18 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
      + hp_detail（每步一行：ACW 漏电流 / GB 接地电阻），并给 employee 加 hp_access 列。
      成品电气安全测试按成品序列号挂 item.serial；**允许复测**（同 FC，UNIQUE 是
      (product_serial, produced_time)），与 BS/PC/WD 的"一测定终身"相反。
-     ※ 应用侧：测试参数**现在写在 config.ini 里**（`[hipot]` / `[ground]` 段：`step` /
-       `kind` / `set_value` / `high_limit` / `test_time`，`[test] station` 选读哪一段；
-       2026-10-15 之前硬编码在 app 的 `hipot.STEP_SETTINGS`，同日挪进配置）—— 连
-       `MANU:EDIT:MODE` 和这些值一起发下去，不再依赖测试仪 MANU 内存里存着什么；再从
-       `MEASURE?` 回复取 `<function>,<judgment>,<test voltage/current>,<measured>,<time>`
+     ※ 应用侧：测试参数**现在写在 config.ini 里**：`[hipot]` / `[ground]` 各一节
+       （`step` / `kind` / `program`，`[test] station` 选读哪一段）—— `program` 就是
+       **发给测试仪的那几行 SCPI，逐行原样发出**；`MANU:EDIT:MODE <kind>` 由 app 按
+       `kind` 生成（所以"测试仪跑的"和"结果记的"不会不一致），`MAIN:FUNCtion MANU` /
+       `MANU:STEP n` / `FUNCtion:TEST ON` 也在 app 侧。这样**这个 app 没听说过的参数**
+       （ramp time 之类）照样能配，不用改代码；数值用测试仪自己的单位（kV / mA / A /
+       mΩ / 秒）。2026-10-15 之前参数硬编码在 app 的 `hipot.STEP_SETTINGS`，同日先挪成
+       命名键、再改成现在的命令行形式；`kind` 也从 (ACW,GB) 扩到 ACW/DCW/GB，见 (32)。
+       再从 `MEASURE?` 回复取 `<function>,<judgment>,<test voltage/current>,<measured>,<time>`
        （例 `GB,PASS,30.00A,050.2m ohm,T=001.0S`；**测量值在第 4 段**）。**同一份 app 上两站**，
-       config.ini `[test] station` 选 `hipot`（一步 ACW）或 `ground`（同一步跑两次，中间
-       提示操作员换 Setup）；端口也不配，枚举 COM 口发 `*IDN?`，认到 GPT-9804 就连它
+       config.ini `[test] station` 选 `hipot`（一步，ACW 或 DCW）或 `ground`（同一步跑两次，
+       中间提示操作员换 Setup）；端口也不配，枚举 COM 口发 `*IDN?`，认到 GPT-9804 就连它
        （2026-10-15 起：开机后每 5 秒轮询——连着的确认还在线，没连上的接着找）。      ⬜
 (23) serial_length_default_migration.sql  serial_rule.length 的语义改了两点：
      ① product 从 **23 位改成 20 位**（印刷条码是 20 位；库里当时一条成品 item 都还没有，
@@ -406,6 +410,11 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
      ※ 应用侧：Trace 页的工站标签与 `PRODUCT_STATIONS` 改成 FT、`fetch_fc_*` →
        `fetch_ft_*`（FT 按 item.id 查）；BS / HP 的 employee 缓存表头改 `ft_access`；
        Metabase 第 5 / 6 / 9 段、Grafana 的行数曲线、collect_ops_metrics.sh 跟着改。
+(32) hp_detail_dcw_kind_migration.sql  `hp_detail.test_kind` 的 CHECK 从 (ACW, GB) 扩到
+     **(ACW, DCW, GB)**：withstand 站现在可以跑 **DC 耐压**（起因见 (22) 的 2026-10-15
+     追记 —— step 挪进 config.ini 之后，`[hipot] kind = DCW` 就得能记下来）。单位不变，
+     DCW 的漏电流与 ACW 一样按 mA 记（列注释同步更新）。**只有 CHECK 和注释变，一行数据
+     都没动，存量 ACW/GB 行照旧。**                                             ✅ 已执行
 
 ================================================================================
 6. 关键设计决策

@@ -381,7 +381,7 @@ CREATE TABLE public.hp_detail (
     test_time numeric(6,2),
     measured_value numeric(12,4),
     pass boolean,
-    CONSTRAINT ck_hp_detail_test_kind CHECK (((test_kind)::text = ANY ((ARRAY['ACW'::character varying, 'GB'::character varying])::text[])))
+    CONSTRAINT ck_hp_detail_test_kind CHECK (((test_kind)::text = ANY ((ARRAY['ACW'::character varying, 'DCW'::character varying, 'GB'::character varying])::text[])))
 );
 
 
@@ -389,28 +389,28 @@ CREATE TABLE public.hp_detail (
 -- Name: TABLE hp_detail; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public.hp_detail IS 'One row per HiPot step. ACW = AC withstand (high voltage), GB = ground bond (earth continuity); ck_hp_detail_test_kind holds the list. Units differ by kind, see the column notes.';
+COMMENT ON TABLE public.hp_detail IS 'One row per HiPot step. ACW = AC withstand (high voltage), DCW = DC withstand, GB = ground bond (earth continuity); ck_hp_detail_test_kind holds the list. Units differ by kind, see the column notes.';
 
 
 --
 -- Name: COLUMN hp_detail.test_kind; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.hp_detail.test_kind IS 'ACW (AC withstand) or GB (ground bond).';
+COMMENT ON COLUMN public.hp_detail.test_kind IS 'ACW (AC withstand), DCW (DC withstand) or GB (ground bond).';
 
 
 --
 -- Name: COLUMN hp_detail.set_value; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.hp_detail.set_value IS 'ACW: applied voltage in kV. GB: applied current in A.';
+COMMENT ON COLUMN public.hp_detail.set_value IS 'ACW/DCW: applied voltage in kV. GB: applied current in A.';
 
 
 --
 -- Name: COLUMN hp_detail.high_limit; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.hp_detail.high_limit IS 'ACW: leakage-current high limit in mA. GB: resistance high limit in mΩ.';
+COMMENT ON COLUMN public.hp_detail.high_limit IS 'ACW/DCW: leakage-current high limit in mA. GB: resistance high limit in mΩ.';
 
 
 --
@@ -424,7 +424,7 @@ COMMENT ON COLUMN public.hp_detail.test_time IS 'Test duration in seconds.';
 -- Name: COLUMN hp_detail.measured_value; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.hp_detail.measured_value IS 'ACW: measured leakage current in mA. GB: measured ground resistance in mΩ.';
+COMMENT ON COLUMN public.hp_detail.measured_value IS 'ACW/DCW: measured leakage current in mA. GB: measured ground resistance in mΩ.';
 
 
 --

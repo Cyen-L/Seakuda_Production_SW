@@ -21,7 +21,7 @@ import config
 import serials
 import tasks
 import tester
-from hipot import ACW
+from hipot import GB
 from serials import SerialProblem, SerialRules
 from tester import TestThread
 
@@ -39,10 +39,14 @@ _RESULT_STYLE = {
 
 
 def _format_measured(kind, value):
-    """The measured value with its own unit, or an em dash when there is none."""
+    """The measured value with its own unit, or an em dash when there is none.
+
+    Only the ground bond measures a resistance; both withstands measure leakage
+    current, so anything that is not GB is shown in mA.
+    """
     if value is None:
         return "—"
-    return f"{value:.4f} mA" if kind == ACW else f"{value:.2f} mΩ"
+    return f"{value:.2f} mΩ" if kind == GB else f"{value:.4f} mA"
 
 
 class RunTab(QWidget):

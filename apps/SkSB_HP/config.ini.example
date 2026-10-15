@@ -28,27 +28,43 @@ result_timeout = 60
 ; names is used; the other is carried so a machine can be moved between the two
 ; stations by changing that one line.
 ;
-;   step        which MANU step on the tester to select and programme
-;   kind        ACW (AC withstand) or GB (ground bond): it decides which commands
-;               the values are written into, and what the result is recorded as
-;   set_value   ACW: applied voltage in kV.  GB: applied current in A.
-;   high_limit  ACW: leakage-current limit in mA.  GB: resistance limit in mΩ.
-;   test_time   the run's length in seconds
+;   step      the MANU step on the tester to select and programme
+;   kind      ACW (AC withstand), DCW (DC withstand) or GB (ground bond)
+;   program   the lines that programme the step, one command per line, sent in
+;             this order. INDENT every line: an unindented line ends the list.
 ;
-; A key left out falls back to the value the app ships with. Something that is not
-; a number, or a kind that is not ACW/GB, stops the station at startup and names
-; the line at fault - rather than programming the tester with something
-; unintended.
+; The station sends, in order:
+;
+;   MAIN:FUNCtion MANU          (the station)
+;   MANU:STEP <step>            (the station)
+;   MANU:EDIT:MODE <kind>       (the station, built from `kind` - not below)
+;   <the program lines>         (this file)
+;   FUNCtion:TEST ON            (the station - starts the test)
+;
+; The mode line is built from `kind` rather than listed, so the function the
+; tester runs and the function the result is recorded as cannot drift apart.
+; Everything else is yours: a setting this app has never heard of (a ramp time,
+; say) works as long as the tester takes it.
+;
+; Use the tester's own units: kV for the voltage (ACW and DCW), mA for their
+; leakage-current limit, A for the GB current, mΩ for the GB resistance limit,
+; and seconds for every time.
+;
+; Anything but step / kind / program in a station's section is refused at startup
+; (rather than ignored), and so is an empty `program` - that would leave the
+; tester running whatever it happens to hold.
 [hipot]
 step = 1
 kind = ACW
-set_value = 1.500
-high_limit = 9.00
-test_time = 2.0
+program =
+    MANU:ACW:VOLTage 1.500
+    MANU:ACW:CHISet 9.00
+    MANU:ACW:TTIMe 2.0
 
 [ground]
 step = 2
 kind = GB
-set_value = 30.00
-high_limit = 100.0
-test_time = 1.0
+program =
+    MANU:GB:CURRent 30.00
+    MANU:GB:RHISet 100.0
+    MANU:GB:TTIMe 1.0

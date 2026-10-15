@@ -6,22 +6,24 @@ calls in here.
 
 The tester is a GPT-9800-series safety analyser (or a clone of it) driven over
 SCPI. The station programmes each step itself: it switches the tester to MANU,
-selects the step, writes that step's function and its values into it
-(STEP_COMMANDS), then starts it and reads the verdict. Nothing is left to what
-happens to be stored on the instrument.
+selects the step, switches it to the run's function, writes the rest of that step's
+programme, then starts it and reads the verdict. Nothing is left to what happens to
+be stored on the instrument.
 
-Which values - the applied voltage or current, the high limit, the test time, and
-the step itself - are config.ini's business, not this file's: config.py reads them
-per station, this file turns them into SCPI. What stays here is the command
-vocabulary and the shape of each station's pass:
+The programme - the lines that set the voltage or current, the limit and the times -
+is config.ini's business, not this file's: the station's own section holds them
+verbatim, so a parameter this file has never heard of is still settable without
+touching the code. What stays here is the command vocabulary and the shape of each
+station's pass:
 
-  hipot   one MANU step: the AC withstand
+  hipot   one MANU step: the withstand
   ground  the same MANU step twice (the ground bond), with the operator changing the
           physical setup (the leads) in between - hence the setup_change flag.
 
-Two kinds of step are recorded, so a result can be labelled:
+Three kinds of step are recorded, so a result can be labelled:
 
   ACW  AC withstand - a high AC voltage across the insulation; leakage current.
+  DCW  DC withstand - the same, with a DC voltage.
   GB   ground bond  - a high current through the earth path; ground resistance.
 """
 import re
@@ -31,31 +33,22 @@ from collections import namedtuple
 # makes a tester that wants CRLF a one-line change.
 LINE_TERMINATOR = '\n'
 
-# The two kinds of step, exactly as hp_detail.test_kind stores them.
+# The kinds of step, exactly as hp_detail.test_kind stores them. The kind names the
+# function the step is run as (MANU:EDIT:MODE <kind>) and is what the result is
+# recorded as; the programme's own lines carry the values.
 ACW = 'ACW'
+DCW = 'DCW'
 GB = 'GB'
-KINDS = (ACW, GB)
+KINDS = (ACW, DCW, GB)
 
-# The SCPI lines this station sends. It programmes the values itself, so what a pass
-# applies is set on the station rather than left to the instrument's memory.
+# The SCPI lines this station sends around the programme. `program` holds the rest,
+# from config.ini.
 IDENTITY_COMMAND = '*IDN?'
 MANU_MODE_COMMAND = 'MAIN:FUNCtion MANU'
 MANU_EDIT_COMMAND = 'MANU:EDIT:MODE'
 TEST_ON_COMMAND = 'FUNCtion:TEST ON'
 MEASURE_COMMAND = 'MEASure?'
 STOP_COMMAND = 'FUNCtion:TEST OFF'
-
-# The SCPI commands that programme a step - after the mode line - in the order they
-# are sent, with how each value is written: the applied voltage (kV) for ACW or
-# current (A) for GB, the high limit (mA or mΩ) and the test time (s). The decimals
-# are the tester's own style, so a value typed into config.ini as 1.5 goes out as
-# 1.500 and the wire format does not drift with the configuration.
-STEP_COMMANDS = {
-    ACW: (('MANU:ACW:VOLTage', '{:.3f}'), ('MANU:ACW:CHISet', '{:.2f}'),
-          ('MANU:ACW:TTIMe', '{:.1f}')),
-    GB: (('MANU:GB:CURRent', '{:.2f}'), ('MANU:GB:RHISet', '{:.1f}'),
-         ('MANU:GB:TTIMe', '{:.1f}')),
-}
 
 # The identity substring that names the instrument this station drives: *IDN? on
 # a GW Instek GPT-9804 answers something like 'GW INSTEK,GPT-9804,XXXX,V1.00', so
@@ -74,12 +67,10 @@ def identity_matches(reply, marker=DEFAULT_IDN_MATCH):
 
 # --- the station programs --------------------------------------------------
 
-# One run at a station: the MANU step to select, the function to programme it as,
-# the values to programme into it - the same three hp_detail records, the applied
-# voltage (kV) for ACW or current (A) for GB, the high limit (mA or mΩ) and the test
-# time (s) - and whether the operator changes the physical setup (the leads) before
-# it. config.py builds these from config.ini.
-Run = namedtuple('Run', 'step kind setup_change set_value high_limit test_time')
+# One run at a station: the MANU step to select, the function to run it as, the
+# programme to write into it - the SCPI lines from config.ini, sent in order - and
+# whether the operator changes the physical setup (the leads) before it.
+Run = namedtuple('Run', 'step kind setup_change program')
 
 STATIONS = ('hipot', 'ground')
 
@@ -95,11 +86,11 @@ STATION_RUNS = {
 def station_program(station, settings):
     """The runs a station makes, in order: one per STATION_RUNS entry.
 
-    `settings` is the Run holding this station's step and values, as read from
+    `settings` is the Run holding this station's step and programme, as read from
     config.ini; every run returned is those settings plus its own setup_change flag,
-    so a station that runs its step twice runs it with the same values both times.
-    Raises ValueError for an unknown station, so a bad configuration stops the
-    station at startup.
+    so a station that runs its step twice runs it with the same programme both
+    times. Raises ValueError for an unknown station, so a bad configuration stops
+    the station at startup.
     """
     name = (station or '').strip().lower()
     if name not in STATION_RUNS:
@@ -110,18 +101,16 @@ def station_program(station, settings):
 def manu_commands(run):
     """The SCPI lines that select one MANU step, and programme it.
 
-    Switch to MANU, select the step, then write the function and its values into it,
-    so the pass applies what this station is configured with rather than whatever the
-    instrument happens to hold. The mode line carries the run's kind, so the tester
-    runs the function the result will be labelled with. Starting the test is a
-    separate command (TEST_ON_COMMAND).
+    Switch to MANU, select the step, switch it to the run's function, then write the
+    rest of the programme - the lines config.ini gives, verbatim, in the order they
+    are listed. The mode line comes from the run's kind rather than the programme, so
+    the tester runs the function the result will be labelled with. Starting the test
+    is a separate command (TEST_ON_COMMAND).
     """
-    values = (run.set_value, run.high_limit, run.test_time)
     return [MANU_MODE_COMMAND,
             f'MANU:STEP {int(run.step)}',
             f'{MANU_EDIT_COMMAND} {run.kind}',
-            *(f'{command} {fmt.format(value)}'
-              for (command, fmt), value in zip(STEP_COMMANDS[run.kind], values))]
+            *run.program]
 
 
 def encode(line):
@@ -140,7 +129,7 @@ _NUMBER = re.compile(r'[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?')
 _PASS_WORDS = ('PASS', 'OK')
 _FAIL_WORDS = ('FAIL', 'NG', 'ERROR')
 
-# One MEASure? reply. `kind` is the function the tester ran (ACW/GB), `passed` its
+# One MEASure? reply. `kind` is the function the tester ran (ACW/DCW/GB), `passed` its
 # judgement, `set_value` the applied test voltage (kV) or current (A), `measured`
 # the leakage current (mA) or ground resistance (mΩ), `duration` the test (T=) or
 # ramp (R=) time in seconds. A field the reply did not carry is None.

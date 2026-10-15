@@ -56,7 +56,7 @@ MODEL_HEADER = ['id', 'name', 'kind']
 PRODUCT_ITEM_HEADER = ['serial']
 HP_RESULT_HEADER = ['employee_id', 'product_serial', 'produced_time', 'pass']
 # A run is linked to its header by (product_serial, produced_time); `step` is the
-# run's ordinal, `test_kind` is ACW or GB, `set_value` the applied voltage (kV) or
+# run's ordinal, `test_kind` is ACW, DCW or GB, `set_value` the applied voltage (kV) or
 # current (A), `measured_value` the leakage current (mA) or ground resistance (mΩ),
 # `test_time` the run's duration in seconds.
 HP_DETAIL_HEADER = ['product_serial', 'produced_time', 'step', 'test_kind',
