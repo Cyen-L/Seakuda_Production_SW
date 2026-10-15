@@ -459,7 +459,9 @@ db/docs/PROJECT_NOTES.txt      本文件
      1) 七个应用重新打包（build.bat）并重新部署到各工站；
      2) BS 工站 data/ 里 product_unit.csv → item.csv，表头 work_order_id,serial
         （列顺序不变，只是名字换了）；
-     3) 现场核对一次：BS 扫电池能写进去、BC 能扫成品序列 + 电池 + 零件。
+     3) 现场核对一次：BS 扫电池能写进去、BC 能扫成品序列 + 电池 + 零件；
+     4) 各工站机器上的 config.ini：`[database] user` 改成 seakuda_<站>（WD 段名是
+        [PostgreSQL]；SkSB_Main 保持 seakuda）—— 库里的 6 个角色 2026-10-15 已建好。
 [高] 🔐 轮换 postgres 口令（明文口令仍在 git 历史与旧的四个 GitHub 仓库中）
 [中] 运维：补跑首次备份；配置 NTP(chrony)；确认 archived_count 开始增长。
 [已解决] 看板只读角色 dash_ro 已建并生效（dashboard_readonly_role.sql 已执行；

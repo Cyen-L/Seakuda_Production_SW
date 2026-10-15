@@ -480,6 +480,9 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
         hp_detail + employee.hp_access），给操作员 hp_access=TRUE，再跑
         db/sql/regenerate_schema.py 重导 schema.sql。HP 的测试仪端口**不用配**——开机
         自动枚举 COM 口发 `*IDN?`，认到 GPT-9804 就连它（config.ini 只需按需改 idn_match）
+     5) **各工站机器上的 config.ini**：`[database] user` 改成 seakuda_<站>（WD 的段名是
+        [PostgreSQL]；SkSB_Main 保持 seakuda）。库里 6 个角色 2026-10-15 已建好，仓库里的
+        config.ini 与 release/ 里的也已改好，**只剩工站机器上那一份**
 [高] 🔐 轮换 postgres 口令（迁移时临时设过，且与 seakuda 相同）
      —— 明文口令仍留在 git 历史与旧的四个 GitHub 仓库中，唯一真解是轮换
 [中] 运维：补跑首次备份；配 NTP；确认归档计数增长

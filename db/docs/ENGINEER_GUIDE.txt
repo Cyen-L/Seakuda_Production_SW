@@ -63,6 +63,8 @@
 
 1.3 创建应用角色
     sudo -u postgres psql -c "CREATE USER seakuda WITH PASSWORD '<设一个强口令>';"
+    （seakuda 是 SkSB_Main 与运维用的宽权限角色；六个工站的**最小权限角色**
+      seakuda_bs/pc/wd/hp/bc/ft 不在这里建，由 1.5 的 station_roles.sql 建）
 
   【重要 · 所有者】建表角色与**表的所有者**要一致，避免本项目中出现过的"库
   owner=seakuda 但表 owner=postgres、应用无权限"的坑。实测通过的做法（1.4 四步）
@@ -77,7 +79,8 @@
     sudo -u postgres createdb production_db
     sudo -u postgres psql -d production_db -f db/sql/schema.sql
     sudo -u postgres psql -d production_db -f db/sql/seed_master_data.sql
-    sudo -u postgres psql -d production_db -f db/sql/grant_app_privileges.sql
+    sudo -u postgres psql -d production_db -f db/sql/station_roles.sql         # 六个工站角色
+    sudo -u postgres psql -d production_db -f db/sql/grant_app_privileges.sql  # SkSB_Main
 
   ⚠️ 别跳过第 3 条 seed：schema.sql 只建表，model / battery_spec / bom_line /
   employee / work_order 这些目录表建出来是空的 —— 只跑它会得到一个能连上、但选不出
@@ -89,9 +92,26 @@
   改了结构就重新导出，不要手改。db/docs/PostgreSQL.txt 是迁移前的旧结构，仅作历史，
   不再与库同步。
 
-1.5 授权（四步的第 4 步）
-  db/sql/grant_app_privileges.sql 给应用角色 seakuda 授权（表 DML + 序列 + ALTER
-  DEFAULT PRIVILEGES），内容等价于：
+1.5 授权（四步的第 4 步）—— 现在分两种账号
+  4a) 六个工站各一个最小权限角色：db/sql/station_roles.sql 建 seakuda_bs/pc/wd/hp/bc/ft，
+      每站只读、只写自己代码真正用到的表（逐条 GRANT 都在脚本里注明了对应的文件行号）。
+      只有 seakuda_wd 拿到 wd_result 的 UPDATE 与 wd_detail 的 DELETE —— WD 重传同一颗
+      电池时要覆盖头行、整批重插明细（wd_result 是 UNIQUE(battery_id)），是全库唯一需要
+      改行的站。脚本末尾有一条自检查询，**必须输出 0 行**。
+        sudo -u postgres psql -d production_db -f db/sql/station_roles.sql
+
+      脚本故意不带口令（无口令的角色登不进去），跑完在 psql 里逐个设（问两遍、存哈希）：
+        sudo -u postgres psql -d production_db
+        \password seakuda_bs
+        \password seakuda_pc     …六个都设
+
+      再把每站 config.ini 的 user 改成 seakuda_<站>（WD 的段名是 [PostgreSQL]，其余是
+      [database]）。打包时 build.bat 把 apps/<站>/config.ini 原样拷进 release/<站>/，
+      所以**先在仓库里填对再打包**；工站机器上已经部署的那份要单独改（或整包覆盖）。
+      （2026-10-15 已完成：库内 6 个角色已建、口令已设、仓库里 config.ini 已改。）
+
+  4b) SkSB_Main 是通用表编辑器（对任意表拼 SELECT/INSERT/UPDATE/DELETE），没有最小权限
+      形态，继续用宽权限的 seakuda —— db/sql/grant_app_privileges.sql，内容等价于：
     sudo -u postgres psql -d production_db <<'SQL'
     GRANT USAGE ON SCHEMA public TO seakuda;
     GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO seakuda;
@@ -118,14 +138,18 @@
 
 1.8 部署应用（见 V3.0 方案，本手册不展开）
     - 后端 API 监听 8080；终端跑 Edge Agent（本地 SQLite 队列 + 异步上传）。
-    - 应用连接串用 seakuda；连接池建议设上限，别打满 max_connections。
+    - 连接串：**工站用它自己的 seakuda_<站>**（bs/pc/wd/hp/bc/ft），只有 SkSB_Main 用
+      宽权限的 seakuda。build.bat 打包时把 apps/<站>/config.ini 原样拷进 release/<站>/，
+      所以先在仓库里把 config.ini 的 user 填对再打包；工站机器上已有的那份要一并改
+      （或直接用新包覆盖）。连接池建议设上限，别打满 max_connections。
 
 1.9 部署后验证清单
     sudo -u postgres psql -d production_db -c "\dt"                 # 17 张表
     sudo -u postgres psql -d production_db -c "\dv"                 # 1 个视图 model_battery
     sudo -u postgres psql -d production_db -c "SELECT version();"   # PostgreSQL 18.x
-    psql -h 127.0.0.1 -U seakuda -d production_db -c "SELECT count(*) FROM employee;"
-    # 再从内网另一台机器用 seakuda 连一次，确认 pg_hba 生效
+    psql -h 127.0.0.1 -U seakuda -d production_db -c "SELECT count(*) FROM employee;"    # Main
+    psql -h 127.0.0.1 -U seakuda_bs -d production_db -c "SELECT count(*) FROM item;"     # 工站
+    # 再从内网另一台机器用 seakuda / seakuda_<站> 连一次，确认 pg_hba 生效
 
 
 ================================================================================
@@ -197,7 +221,8 @@
      registered_on，不要用 produced_time::date —— 后者取的是会话时区的日期，看板 / psql /
      cron 各自时区不同就会算出不同的"哪一天"。这几列由 serial_rule_and_dates_migration.sql 引入。
 
-授权脚本是 db/sql/grant_app_privileges.sql（不在 migrations/，从零部署四步的第 4 步也会用）。
+授权脚本是 db/sql/grant_app_privileges.sql（不在 migrations/，从零部署四步的第 4 步也会用）；
+六个工站的最小权限角色由同目录的 db/sql/station_roles.sql 建（见 1.5）。
 
 执行：sudo -u postgres psql -d production_db -f db/sql/migrations/脚本.sql
 
@@ -379,8 +404,11 @@
 第七部分  故障处理 FAQ
 ================================================================================
 Q: 应用报 "permission denied for table xxx"
-A: 该角色没有表权限。以表 owner 执行：
-   GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO seakuda;
+A: 该角色没有表权限。先确认是哪个角色（工站是 seakuda_<站>，只有 SkSB_Main 用 seakuda），
+   再以**表 owner** 执行授权，例如：
+   GRANT SELECT ON public.model TO seakuda_bs;
+   （别再一律 GRANT ... TO seakuda —— 那会把这个站的权限悄悄放宽回全库读写。每张表的
+    读/写清单见 db/sql/station_roles.sql，末尾那条自检查询也要重新跑成 0 行。）
 
 Q: 执行 DDL 报 "must be owner of table xxx"
 A: 你不是表 owner。查 owner：SELECT relname, pg_get_userbyid(relowner) FROM pg_class
@@ -434,7 +462,9 @@ A: psql 以 postgres 用户读文件，进不了你的家目录。改用标准�
 ================================================================================
 - 不要把口令明文写进文档/代码仓库；用环境变量/密钥管理。若必须记录，用完即改。
 - pg_hba.conf 只放行必要来源；listen_addresses 按需收紧（当前是 '*'）。
-- 应用用最小权限角色（seakuda 只给 DML，不给 DDL/TRUNCATE）。
+- 应用用最小权限角色：六个工站各用 seakuda_bs/pc/wd/hp/bc/ft（只读、只写自己代码用到的
+  表，见 db/sql/station_roles.sql）；SkSB_Main 是通用表编辑器，才用宽权限的 seakuda。
+  都不给 DDL/TRUNCATE。
 - 备份文件含全部业务数据，注意存放位置权限与加密；异地备份也要保护。
 - 超级用户 postgres 仅用于运维，不用于应用连接。
 - 定期轮换口令（应用账号、Redis、网关）。
@@ -447,7 +477,8 @@ A: psql 以 postgres 用户读文件，进不了你的家目录。改用标准�
   sudo -u postgres psql -d production_db
 
 连接（内网，应用角色）
-  psql -h 192.168.100.2 -U seakuda -d production_db
+  psql -h 192.168.100.2 -U seakuda -d production_db        # SkSB_Main / 运维
+  psql -h 192.168.100.2 -U seakuda_bs -d production_db     # 某工站（bs/pc/wd/hp/bc/ft）
 
 看表/结构/约束/索引
   \dt
