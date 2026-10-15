@@ -27,6 +27,10 @@ from tester import TestThread
 
 COLUMNS = ["Test", "MANU step", "Measured", "Result"]
 
+# Start and Stop are pressed with gloves on, so they share one deliberately large
+# style rather than the Qt default.
+BUTTON_STYLE = "font-size: 16pt; padding: 16px;"
+
 _RESULT_STYLE = {
     None: "font-size: 20pt; font-weight: bold; color: #555555;",
     True: "font-size: 20pt; font-weight: bold; color: #107c10;",
@@ -87,20 +91,29 @@ class RunTab(QWidget):
         root.addLayout(head)
 
         buttons = QHBoxLayout()
-        self.start_btn = QPushButton("Start HiPot Test")
-        self.start_btn.setStyleSheet("font-size: 14pt; padding: 8px;")
+        self.start_btn = QPushButton("Start")
+        self.start_btn.setStyleSheet(BUTTON_STYLE)
         self.start_btn.clicked.connect(self.on_start)
         self.start_btn.setEnabled(False)          # until the poll has found the tester
         self.stop_btn = QPushButton("Stop")
+        self.stop_btn.setStyleSheet(BUTTON_STYLE)
         self.stop_btn.clicked.connect(self.on_stop)
         self.stop_btn.setEnabled(False)
         buttons.addWidget(self.start_btn, 2)
         buttons.addWidget(self.stop_btn, 1)
         root.addLayout(buttons)
 
+        # One line for both: the verdict (large, coloured) and, beside it, what the
+        # station is doing - one row rather than a message here and a verdict at the
+        # foot of the screen.
+        state_row = QHBoxLayout()
+        self.result_label = QLabel("IDLE")
+        self.result_label.setStyleSheet(_RESULT_STYLE[None])
         self.status_label = QLabel("Looking for the tester...")
         self.status_label.setStyleSheet("font-size: 13pt;")
-        root.addWidget(self.status_label)
+        state_row.addWidget(self.result_label)
+        state_row.addWidget(self.status_label, 1)
+        root.addLayout(state_row)
 
         self.steps_group = QGroupBox("Test steps")
         steps_layout = QVBoxLayout()
@@ -116,10 +129,6 @@ class RunTab(QWidget):
         steps_layout.addWidget(self.steps_table)
         self.steps_group.setLayout(steps_layout)
         root.addWidget(self.steps_group, 1)
-
-        self.result_label = QLabel("IDLE")
-        self.result_label.setStyleSheet(_RESULT_STYLE[None])
-        root.addWidget(self.result_label)
 
         self.setLayout(root)
         self.load_test_recipe()
