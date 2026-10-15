@@ -4,21 +4,51 @@ Pure logic - no Qt and no serial port - so they run with a bare
 `python test_hipot.py`.
 """
 import hipot
-from hipot import (ACW, GB, Measurement, Run, manu_commands, station_program,
-                   encode, parse_measure, verdict, identity_matches)
+from hipot import (ACW, GB, KINDS, STEP_SETTINGS, Measurement, Run, manu_commands,
+                   station_program, encode, parse_measure, verdict, identity_matches)
 
 
-# --- the command sequence: MANU, pick the stored step ------------------------
+# --- the command sequence: switch to MANU, programme the step, start it -------
 
-def test_manu_commands_select_a_step():
-    assert manu_commands(1) == [
+def test_the_hipot_step_is_selected_and_programmed():
+    run = station_program('hipot')[0]
+    assert manu_commands(run) == [
         'MAIN:FUNCtion MANU',
         'MANU:STEP 1',
+        'MANU:EDIT:MODE ACW',
+        'MANU:ACW:VOLTage 1.500',
+        'MANU:ACW:CHISet 9.00',
+        'MANU:ACW:TTIMe 2.0',
     ]
 
 
-def test_manu_commands_carry_the_step_number():
-    assert manu_commands(7)[1] == 'MANU:STEP 7'
+def test_the_ground_step_is_selected_and_programmed():
+    run = station_program('ground')[0]
+    assert manu_commands(run) == [
+        'MAIN:FUNCtion MANU',
+        'MANU:STEP 2',
+        'MANU:EDIT:MODE GB',
+        'MANU:GB:CURRent 30.00',
+        'MANU:GB:RHISet 100.0',
+        'MANU:GB:TTIMe 1.0',
+    ]
+
+
+def test_the_mode_line_follows_the_run_kind():
+    # The tester runs what MANU:EDIT:MODE names, and the result is labelled with
+    # run.kind, so the two must not be able to drift apart.
+    for run in station_program('hipot') + station_program('ground'):
+        assert f'MANU:EDIT:MODE {run.kind}' in manu_commands(run)
+        assert manu_commands(run)[1] == f'MANU:STEP {run.step}'
+
+
+def test_each_kind_is_programmed_with_its_own_settings():
+    # Every setting the kind has must actually be sent: one that is left out leaves
+    # whatever the tester held before in place.
+    for kind in KINDS:
+        lines = manu_commands(Run(step=1, kind=kind, setup_change=False))
+        assert f'MANU:EDIT:MODE {kind}' in lines
+        assert all(setting in lines for setting in STEP_SETTINGS[kind])
 
 
 def test_a_command_is_written_with_a_terminator():
@@ -139,8 +169,10 @@ def test_the_marker_can_be_overridden():
 
 
 if __name__ == '__main__':
-    test_manu_commands_select_a_step()
-    test_manu_commands_carry_the_step_number()
+    test_the_hipot_step_is_selected_and_programmed()
+    test_the_ground_step_is_selected_and_programmed()
+    test_the_mode_line_follows_the_run_kind()
+    test_each_kind_is_programmed_with_its_own_settings()
     test_a_command_is_written_with_a_terminator()
     test_the_hipot_station_runs_one_withstand_step()
     test_the_ground_station_runs_the_step_twice()

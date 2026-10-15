@@ -28,9 +28,9 @@ SERIAL_DEFAULTS = {
 }
 
 # Which station this copy of the app runs at, and how long to wait for a run's
-# result. The test programs themselves - voltage, current limit, duration - live
-# on the tester; this only names the station whose program to run (see
-# hipot.STATION_PROGRAMS: 'hipot' or 'ground').
+# result. What the station actually runs - the MANU step, and the function and
+# parameters programmed into it - is in the app itself (see hipot.STATION_PROGRAMS
+# and hipot.STEP_SETTINGS); this only names the station: 'hipot' or 'ground'.
 TEST_DEFAULTS = {
     'station': 'hipot',
     'result_timeout': '60',
@@ -88,9 +88,9 @@ def load_serial_config():
 def load_test_config():
     """The station program: {'station': str, 'runs': [...], 'result_timeout': float}.
 
-    The programs live on the tester; this only names the station to run - 'hipot'
-    or 'ground' (see hipot.STATION_PROGRAMS). Raises ValueError for an unknown
-    station, so a bad configuration stops the station at startup.
+    The runs come from hipot.STATION_PROGRAMS, so this only names the station to
+    run - 'hipot' or 'ground'. Raises ValueError for an unknown station, so a bad
+    configuration stops the station at startup.
     """
     section = _read_config()['test']
     station = section.get('station', TEST_DEFAULTS['station'])

@@ -1,8 +1,9 @@
 """Runs a station's HiPot program (its MANU steps) over the tester's serial link.
 
-The test programs live on the instrument: this module only switches it to MANU,
-selects each run's step, starts it, reads the verdict and stops it. The sequence
-is I/O bound and runs on a QThread, reporting through signals, so the GUI never
+A run is programmed by the station, not read off the instrument: this module
+switches the tester to MANU, writes the run's step, function and parameters into it
+(hipot.manu_commands), starts it, reads the verdict and stops it. The sequence is
+I/O bound and runs on a QThread, reporting through signals, so the GUI never
 blocks. hipot.py owns the command vocabulary and the reply parser; this module
 owns the port.
 
@@ -183,7 +184,7 @@ class TestThread(QThread):
                 if self._stop:
                     break
             self.step_started.emit(run.kind)
-            for line in hipot.manu_commands(run.step):
+            for line in hipot.manu_commands(run):
                 self.serial.write(hipot.encode(line))
                 time.sleep(self.COMMAND_GAP_S)
             self.serial.write(hipot.encode(hipot.TEST_ON_COMMAND))

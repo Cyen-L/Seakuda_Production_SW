@@ -5,11 +5,11 @@ WHAT THIS STATION DOES
 ----------------------
 Electrically safety-tests a **finished product** (the 20-digit serial BC assigns).
 
-The test programs live ON THE TESTER, in its MANU memory: the voltage, the
-current limit and the duration are set up on the instrument. This station does
-not send any of that - it switches the tester to MANU, selects each stored step,
-starts it and reads the verdict. The steps run in order; the first failure stops
-the pass.
+The station programmes each step itself over the serial link: it switches the
+tester to MANU, selects the step, writes that step's function, applied voltage or
+current, high limit and test time into it (hipot.STEP_SETTINGS), then starts it and
+reads the verdict. Nothing is left to what happens to be stored on the tester. The
+steps run in order; the first failure stops the pass.
 
 Two kinds of step are recorded, so a result can be labelled:
 
@@ -19,9 +19,10 @@ Two kinds of step are recorded, so a result can be labelled:
 The SAME application runs at two stations; config.ini's [test] station picks which
 (see hipot.STATION_PROGRAMS):
 
-    hipot    one MANU step (the withstand program stored on the tester)
-    ground   the same MANU step twice, with the operator changing the physical
-             setup (the leads) in between - the station pauses and waits for OK
+    hipot    one MANU step: ACW at 1.500 kV for 2.0 s
+    ground   one MANU step twice: GB at 30.00 A for 1.0 s, with the operator
+             changing the physical setup (the leads) in between - the station
+             pauses and waits for OK
 
 RESULTS GO TO THE DATABASE
 --------------------------
@@ -29,7 +30,7 @@ One pass writes one `hp_result` row (who, which product, when, overall verdict)
 and one `hp_detail` row per run: the run's ordinal, the kind (ACW or GB), the
 applied setpoint, the measured value, the duration and its verdict - all read from
 the tester's `MEASure?` reply. Only the high limit stays NULL: the tester does not
-echo it (it is the program's own limit). The reply format is
+echo it. The reply format is
 
     <function>, <judgment>, <test voltage/current>, <measured>, <time>
     ACW,PASS,1.500kV,0.005 mA ,T=002.0S
@@ -73,7 +74,8 @@ FILES
     tester.py           QThread that runs the station's MANU runs, plus probe(),
                         which re-confirms the tester on the port the station knows,
                         and detect(), which finds it by asking every COM port *IDN?
-    hipot.py            MANU commands, the station programs, the MEASURE? reply
+    hipot.py            MANU commands, the parameters each step is programmed with
+                        (STEP_SETTINGS), the station programs, the MEASURE? reply
                         parser and the *IDN? match (pure logic)
     offline_store.py    Offline-first data layer: local CSV cache + upload queue
     store.py            Online/Offline mode, cache/queue timers, background calls
@@ -99,6 +101,7 @@ CONFIGURATION (config.ini, next to the executable)
 
     [test]
     station         which station this copy runs at: "hipot" or "ground"
+                    (what each one runs is in the app: hipot.STATION_PROGRAMS)
     result_timeout  seconds to wait for a run's result before giving up
 
 OPERATION

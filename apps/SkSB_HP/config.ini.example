@@ -19,7 +19,7 @@ idn_match = GPT-9804
 
 [test]
 ; Which station this app runs at ('hipot' or 'ground'), and how long to wait for
-; a run's result. The test programs live on the tester; this only names the
-; station whose MANU program to run.
+; a run's result. What the station runs - the MANU step, and the function and
+; parameters programmed into it - is in the app (hipot.STATION_PROGRAMS).
 station = hipot
 result_timeout = 60

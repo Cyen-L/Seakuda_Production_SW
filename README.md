@@ -29,7 +29,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 │   ├─ SkSB_PC/         极性检查（YOLO 视觉）
 │   ├─ SkSB_WD/         焊接数据（解析焊机 Excel 并上传）
 │   ├─ SkSB_BC/         BC 装配（扫条码把零部件映射起来并分配序列号）
-│   ├─ SkSB_HP/         HiPot 电气安全测试（两站 hipot/ground；程序在测试仪上；离线可跑）
+│   ├─ SkSB_HP/         HiPot 电气安全测试（两站 hipot/ground；参数在 app 里；离线可跑）
 │   └─ SkSB_FT/         FT 功能测试（跑一份测试程序表；连接状态面板 + 进度/步骤表）
 ├─ release/             打包产物（由根 build.bat 生成；已 gitignore）
 ├─ db/                  数据库工程资料
@@ -78,9 +78,10 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                 断网：**没有离线队列**（要查库才能校验一个码）；Run 页**挂起**——已扫的码和手上的成品原样保留、
                 只是停收扫描，`DataStore` 每 60s ping，通了自动**接着做**并重载员工/型号（**工单列表故意不自动
                 重载**，否则会重建 session 把成品丢掉）；保存中途断网则保留整套扫描，联网后按 Save/Enter 重试
-  SkSB_HP/      HiPot：扫成品序列，串口把测试仪切 MANU 选存好的 step（同一 app 上两站：
-                hipot 一步 / ground 同一步两次），写 hp_result + hp_detail。**不建 item**：
-                只认同已注册的成品（BC 先跑）。**离线优先**：缓存 + 上传队列，断网照跑并入库
+  SkSB_HP/      HiPot：扫成品序列，串口把测试仪切 MANU、选 step 并把参数（mode / 电压或
+                电流 / 上限 / 时长）写进去（同一 app 上两站：hipot 一步 / ground 同一步
+                两次），写 hp_result + hp_detail。**不建 item**：只认同已注册的成品（BC 先跑）。
+                **离线优先**：缓存 + 上传队列，断网照跑并入库
 
   SkSB_FT/      FT 功能测试：config.ini **[test] steps_csv** 指定要跑的那一份测试程序表
                 （测试程序导出的 CSV，BTS 那套 Step/Enabled/Device/Action… 格式）；
@@ -332,12 +333,14 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
      + hp_detail（每步一行：ACW 漏电流 / GB 接地电阻），并给 employee 加 hp_access 列。
      成品电气安全测试按成品序列号挂 item.serial；**允许复测**（同 FC，UNIQUE 是
      (product_serial, produced_time)），与 BS/PC/WD 的"一测定终身"相反。
-     ※ 应用侧：测试参数**不写在 app** —— 测试程序存在测试仪的 MANU 内存，app 只发
-       `MAIN:FUNCtion MANU` / `MANU:STEP n` / `FUNCtion:TEST ON`，再从 `MEASure?` 回复取
-       `<function>,<judgment>,<test voltage/current>,<measured>,<time>`（例
-       `GB,PASS,30.00A,050.2m ohm,T=001.0S`；**测量值在第 4 段**）。**同一份 app 上两站**，
+     ※ 应用侧：测试参数**现在写在 app 里**（`hipot.STATION_PROGRAMS` 定 step 与 kind、
+       `hipot.STEP_SETTINGS` 定 mode / 电压或电流 / 上限 / 时长）—— 2026-10-15 起连
+       `MANU:EDIT:MODE` 和这些参数一起发下去，不再依赖测试仪 MANU 内存里存着什么；再从
+       `MEASure?` 回复取 `<function>,<judgment>,<test voltage/current>,<measured>,<time>`
+       （例 `GB,PASS,30.00A,050.2m ohm,T=001.0S`；**测量值在第 4 段**）。**同一份 app 上两站**，
        config.ini `[test] station` 选 `hipot`（一步 ACW）或 `ground`（同一步跑两次，中间
-       提示操作员换 Setup）；端口也不配，开机枚举 COM 口发 `*IDN?`，认到 GPT-9804 就连它。 ⬜
+       提示操作员换 Setup）；端口也不配，枚举 COM 口发 `*IDN?`，认到 GPT-9804 就连它
+       （2026-10-15 起：开机后每 5 秒轮询——连着的确认还在线，没连上的接着找）。      ⬜
 (23) serial_length_default_migration.sql  serial_rule.length 的语义改了两点：
      ① product 从 **23 位改成 20 位**（印刷条码是 20 位；库里当时一条成品 item 都还没有，
         所以没有存量要对齐）；② **length = 0 表示"用默认"**（part 16 / battery 16 /
@@ -421,8 +424,9 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
     PCBA 零件（`test_type` 区分）；**允许复测**（同 HP，键是 (item_id, produced_time)）。
     `ft_detail` 是测试程序那一行日志整行入表，测量列是文本（一步可能报几个值）
   - HP = HiPot 成品电气安全测试，结果写 `hp_result` / `hp_detail`；**允许复测**（同 FT，
-    键是 (product_serial, produced_time)）；不建 item，只认同已注册成品。**参数在测试仪上**：
-    app 只切 MANU、按 `[test] station`（hipot / ground）选 step、开测、读判定。**离线优先**：
+    键是 (product_serial, produced_time)）；不建 item，只认同已注册成品。**参数在 app 里**
+    （`hipot.STATION_PROGRAMS` / `STEP_SETTINGS`）：按 `[test] station`（hipot / ground）
+    选 MANU step，把 mode、电压或电流、上限、时长写进测试仪，再开测、读判定。**离线优先**：
     缓存（员工 / 规则 / 型号 / 已注册成品清单）+ 上传队列，断网照跑、结果先入队后上传
   - 一个实物一条 `item` 行：零件实例、电池、成品**同一种东西**（BS 登记电池、
     BC 分配成品序列号）；"谁在谁里面"是 `composition`，**带时间、只增不改**——

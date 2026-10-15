@@ -1,13 +1,13 @@
 """The HiPot operator screen: scan the product, run the station's steps, see the verdict.
 
 An employee and a product serial, then Start. Entering a serial and pressing Start
-runs the station program named in config.ini - MANU steps stored on the tester -
-over the serial link, and writes hp_result + hp_detail when the pass ends. The
-tester is found, and kept an eye on, by a poll (see check_instrument): there is no
-port setting and no button, and Start stays off until the tester answers. The
-station is offline-first (see offline_store): with the database unreachable it
-checks the scanned product against a cached list and queues the pass locally,
-uploading it when the database returns.
+runs the station program named in config.ini - the MANU step it programmes the
+tester with - over the serial link, and writes hp_result + hp_detail when the pass
+ends. The tester is found, and kept an eye on, by a poll (see check_instrument):
+there is no port setting and no button, and Start stays off until the tester
+answers. The station is offline-first (see offline_store): with the database
+unreachable it checks the scanned product against a cached list and queues the pass
+locally, uploading it when the database returns.
 """
 import datetime
 
@@ -143,7 +143,8 @@ class RunTab(QWidget):
     def load_test_recipe(self):
         """Read which station to run from config.ini and show its steps.
 
-        The programs live on the tester; config.ini only names the station
+        What a station runs - the MANU step and the parameters it programmes it
+        with - is hipot.STATION_PROGRAMS; config.ini only names the station
         ('hipot' or 'ground'). A bad setting is reported here, at startup, rather
         than when Start is pressed.
         """
