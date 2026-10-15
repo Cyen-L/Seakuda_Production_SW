@@ -2,7 +2,7 @@
 host = 192.168.100.2
 port = 5432
 dbname = production_db
-user = seakuda
+user = seakuda_hp
 password = <seakuda-password>
 
 ; The shape of a serial is NOT configured here: it lives in the database

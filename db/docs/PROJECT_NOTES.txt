@@ -1,10 +1,11 @@
 ================================================================================
  Seakuda 产线数据库 —— 项目笔记 (PROJECT_NOTES)
 ================================================================================
-最后更新：2026-10-07
+最后更新：2026-10-15
 用途：给未来的 agent / 工程师快速恢复上下文。比 memory 更详细。
 工作目录：C:\Users\LiewChuanNyen\Documents\Visual Studio Code\Seakuda_Production_SW\
-          （2026-10-06 起为 monorepo：apps/ 四个工站应用 + db/ 数据库资料）
+          （2026-10-06 起为 monorepo：apps/ 工站应用 + db/ 数据库资料；
+           合并时是四个，2026-10-14/15 增至七个：Main / BS / PC / WD / BC / HP / FT）
 相关记忆：~/.qwen/projects/c--users-liewchuannyen-documents-visual-studio-code-
           seakuda-production-sw/memory/
 
@@ -413,8 +414,12 @@ db/docs/PostgreSQL.txt         旧结构建表 DDL（2026-10-07 迁移前）+ In
                                ⚠️ 已被 item/composition 取代，仅作历史；权威 DDL 见 db/sql/schema.sql
 db/sql/schema.sql              权威纯 DDL（迁移后由库重新导出，17 张表 + 视图 model_battery），从零部署直接导入
 db/sql/seed_master_data.sql    主数据（serial_rule / model / battery_spec / bom_line / employee / work_order）
-db/sql/README.md               db/sql 布局说明 + 从零重建四步（短版）
+db/sql/README.md               db/sql 布局说明 + 从零重建五步（短版）
 db/sql/grant_app_privileges.sql 给 seakuda 授权                  ——已执行
+db/sql/station_roles.sql       六个工站的最小权限角色 seakuda_bs/pc/wd/hp/bc/ft ——已执行（2026-10-15 建号、自检 0 行）
+                               （各站只读、只写自己代码用到的表，逐条 GRANT 都注明文件行号；
+                               只有 seakuda_wd 拿到 wd_result 的 UPDATE 与 wd_detail 的
+                               DELETE；SkSB_Main 是通用表编辑器，继续用 seakuda）
 db/sql/preflight_checks.sql    只读数据预检（8 条；迁移前 / 改完主数据后都能跑）——已跑：1~6、8 为 0 行；
                                第 7 条现在也是 0 行（那 21 条手打序列号的 Testing* 已于
                                2026-10-14 前清掉；0 行是健康答案，不是检查失效）
@@ -451,17 +456,26 @@ db/docs/PROJECT_NOTES.txt      本文件
          （2026-10-05 完成；2026-10-06 四个仓库合并为 monorepo）
 [已解决] 结构统一为 item/composition（2026-10-07，备份 backups/backup_pre_item_model.dump）
 [高] 🚀 上线这套改动要一起做（库与应用必须同窗口）：
-     1) 五个应用重新打包（build.bat）并重新部署到各工站；
+     1) 七个应用重新打包（build.bat）并重新部署到各工站；
      2) BS 工站 data/ 里 product_unit.csv → item.csv，表头 work_order_id,serial
         （列顺序不变，只是名字换了）；
      3) 现场核对一次：BS 扫电池能写进去、BC 能扫成品序列 + 电池 + 零件。
 [高] 🔐 轮换 postgres 口令（明文口令仍在 git 历史与旧的四个 GitHub 仓库中）
 [中] 运维：补跑首次备份；配置 NTP(chrony)；确认 archived_count 开始增长。
-[中] 看板：跑 dashboard_readonly_role.sql + ops_metrics.sql；装 Grafana/Metabase
+[已解决] 看板只读角色 dash_ro 已建并生效（dashboard_readonly_role.sql 已执行；
+         2026-10-15 实测 bs_result 的 SELECT 有、INSERT/UPDATE/DELETE 无）。
+[中] 看板：ops_metrics.sql 尚未跑（库里没有 ops_metrics 表）；装 Grafana/Metabase
          （metabase_queries.sql 已按新结构改过）
 [中] 跑顺一段时间后 DROP 掉 9 张 legacy_* 表
-[低] _pkey1/_id_seq1 命名清理；确认表是否曾被重建过；FT 工站尚无应用（表已建好；
-     temp/ 下 60 个测试程序导出的 CSV 已导入，见 §13）。
+[低] _pkey1/_id_seq1 命名清理；确认表是否曾被重建过。
+[已解决] FT 工站应用已建（apps/SkSB_FT，2026-10-14/15）—— 见 §14。
+[高] FT 站上线（缺一不可）：① 补 limits.csv（两个程序要的 MB_* / BUB_* 限值仓库里没有，
+     详见 §14）；② 共享 env 装 PyVISA / EasyMCP2221；③ 打包 + 现场填 config.ini。
+[已解决] 工站最小权限（2026-10-15 已执行）：db/sql/station_roles.sql 已在生产库跑过
+         （自检查询 0 行），六个角色 seakuda_bs/pc/wd/hp/bc/ft 已建、口令已设（沿用
+         seakuda 那串），仓库里六个 config.ini 与其 .example 已指向各自角色。
+         **只剩现场部署**：各工站机器上的 config.ini 要一并改（WD 的段名是
+         [PostgreSQL]，其余是 [database]；SkSB_Main 仍用 seakuda）。见 §14。
 [已解决] 零件身上的 FT 结果在 SkSB_Main 的 Trace 页看不到 —— 零件节点不展开、也不查任何结果
          （2026-10-14 修：零件节点改为可展开，展开时按 item.id 读自己的 ft_result，与成品/
          电池的做法一致，所以测 PCBA 零件（410028 / 410067 / 410141）的 FT run 现在可见）。
@@ -568,5 +582,65 @@ Item_id=item 的自增主键（只有 ft_result 用它做外键，其余结果�
   - schema.sql 已用 db/sql/regenerate_schema.py 重导（17 张表）。
   - 零件在 Trace 页的缺口已补（2026-10-14 稍后）：**零件**节点改为可展开，展开时按 item.id
     读自己的 ft_result，所以测 PCBA 零件的 FT run 现在也能看到。
+
+================================================================================
+14. 2026-10-15 ── FT 站应用建成（apps/SkSB_FT），工站最小权限角色已执行
+================================================================================
+做了什么
+  1. **FT 站应用建成**：`apps/SkSB_FT`（PyQt5，与其余六站同一套骨架 / 打包 / config 约定）。
+     - 两页：Run + Log。Run 三个面板：Connection（程序用到的每个 Device 一行，连上浅绿、
+       没连浅红）、Current Product & Operator Info（员工只列 `ft_access` 且有 active；
+       序列号按 `item.serial` **精确**反查）、进度条 + Test Steps 表（PASS/FAIL/NA 行色）。
+     - 每 **5 秒**自动补连缺失设备，并逐个"测试连接"：仪器要继续答 `*IDN?`，MCP2221 要
+       0x08 / 0x55 真的回一个字节；**测试进行中整个循环暂停**，否则会和正在跑的步骤抢串口。
+       认不出型号的仪器在 config.ini `[devices]` 里钉死端口。
+     - 未全绿 / 没选员工 / 没确认单位 → **Start 禁用**（鼠标悬停说明还差什么）。
+     - 结果写 `ft_result` + 每个步骤一行 `ft_detail`（那一步的日志整行入表）。
+     - 测试程序由 config.ini `[test] steps_csv` 指定（BTS 那套 Step/Enabled/Device/Action… 格式）；
+       引擎从 BTS（apps/BTS，**未入 git**）移植裁剪而来：只实现该程序用到的 Action，
+       表里写了别的 Action 会在**加载时**就拒绝并说明。
+     - 构建：根 `build.bat` 新增 `ft` 分支（`build.bat ft`；`all` 也含它），产物带 config.ini
+       与该目录下的测试程序 CSV。
+  2. **工站最小权限角色已建（2026-10-15 当日稍后已在生产库执行）**：
+     `db/sql/station_roles.sql` 建 `seakuda_bs / pc / wd / hp / bc / ft`，每站只读、只写
+     自己代码真正用到的表 —— 逐条 GRANT 后面都注明它对应哪个文件的哪一行，改代码时能对上。
+     跑过之后末尾自检 0 行，六个角色都实测能登录、读得到自己该读的表。
+
+为什么只有 WD 需要 UPDATE / DELETE
+  全仓库只有两处"改已有行"的 SQL，都在 SkSB_WD：
+    apps/SkSB_WD/database.py:240  INSERT INTO wd_result ... ON CONFLICT (battery_id) DO UPDATE SET
+    apps/SkSB_WD/database.py:248  DELETE FROM wd_detail WHERE wd_result_id = %s
+  原因：`wd_result` 是 **UNIQUE(battery_id)**（一台设备一行），而 WD 是拿焊机导出的 Excel
+  上传、**同一颗电池会被重复上传**（后来又焊了 / 重新导出）→ 头行必须覆盖、明细必须整批重插
+  （新导出的焊点数目会变；只插不删会留下上一次的旧焊点，而且**不会报错**，追溯时看起来是两次
+  导出的混合结果）。其他站一律 `ON CONFLICT ... DO NOTHING` 纯追加，给 SELECT + INSERT 就够。
+  另外 SkSB_Main 是通用表编辑器（database.py:123/142/165/185 对任意表拼 SELECT/INSERT/
+  UPDATE/DELETE），没有最小权限形态 → 它继续用宽权限的 `seakuda`。
+
+FT 上线还缺什么（三件，缺一不可）
+  1. **limits.csv 还不存在**：两个测试程序 PassCriteria 里按名字引用的限值，仓库里任何地方
+     都没有（BTS 的 config/limits/*.csv 是**另一套名字**，对不上）。Battery 程序要 13 个：
+     MB_SOC / MB_Temperature / MB_Cell_Voltage / MB_Pack_Voltage / MB_Pack_Voltage_I2C /
+     MB_Current_0A / MB_Power_0W / MB_Current_2A / MB_Current_2A_I2C /
+     MB_Current_Discharge_250W_DMM / MB_Power_250W / MB_Current_Discharge_250W_I2C；
+     BUB 程序要 11 个同构的 BUB_*（Temperature / Cell_Voltage / Pack_Voltage /
+     Pack_Voltage_I2C / Current_0A / Power_0W / Current_1A / Power_1A /
+     Current_Discharge_8A_DMM / Power_100W / Current_Discharge_8A_I2C）。
+     **补上之前，凡是带命名限值的步骤一律 FAIL**（刻意选的行为：宁可红，不可假过）。
+  2. 共享 env 缺两个包：**PyVISA==1.16.2、EasyMCP2221==1.8.4**（已写进根 requirements.txt）。
+     缺 PyVISA 时，走 VISA 的仪器（如 Rigol DM3058E）在串口枚举里**根本看不见**。
+  3. 现场按实物填 config.ini 的 `[test] steps_csv` / `limits_csv` / `[test] model` / `[devices]`。
+
+还没做（别当成已完成）
+  - `station_roles.sql` 已在服务器跑过（2026-10-15）；仓库里六个 config.ini 已指向各自
+    角色，但**各工站机器上那份仍是 seakuda**，要现场部署时一并改。
+  - 一处**没能在本机验证**的 PostgreSQL 语义：`INSERT ... RETURNING id` 是否额外要求被
+    RETURNING 列的 SELECT 权限。所以各站自己写的结果表也一并给了 SELECT（BS/PC/WD/HP 本来
+    就要回读自己的表，**只有 FT 是例外**）。哪天想把 FT 对 `ft_result` 的 SELECT 撤掉，
+    先在测试库上验证。
+  - `model_battery` 是**视图**，默认按属主权限执行 —— BS/PC/WD 是透过它读 BOM 的，本身没有
+    `bom_line` 的读权。哪天把它改成 `security_invoker = true`，这三站要补 `bom_line` 的 SELECT。
+
+================================================================================
 
 ================================================================================

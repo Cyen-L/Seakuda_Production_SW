@@ -7,6 +7,7 @@
 ```bash
 # 0) 角色（一次性；口令见 db/docs/PostgreSQL.txt 的 Installation 段）
 #    CREATE ROLE seakuda LOGIN PASSWORD '...';
+#    （六个工站的最小权限角色由第 4a 步的 station_roles.sql 建，不在这里）
 
 # 1) 建库
 sudo -u postgres createdb production_db
@@ -17,7 +18,16 @@ sudo -u postgres psql -d production_db -f db/sql/schema.sql
 # 3) 主数据 —— 序列号规则 / 型号 / 电池规格 / BOM / 员工 / 工单
 sudo -u postgres psql -d production_db -f db/sql/seed_master_data.sql
 
-# 4) 给应用角色授权（六个应用一律用 seakuda）
+# 4) 授权 —— 分两种账号，别再一律用 seakuda
+#    4a) 六个工站：各一个最小权限角色 seakuda_bs/pc/wd/hp/bc/ft
+#        （每站只读、只写自己代码用到的表；只有 seakuda_wd 拿到 wd_result 的 UPDATE 与
+#         wd_detail 的 DELETE —— 它重传同一颗电池时要覆盖头行、整批重插明细）。
+#        脚本末尾的自检查询必须输出 0 行。跑完用 \password seakuda_<站> 逐个设口令，
+#        再把每站 config.ini 的 [database] user 填成 seakuda_<站>。
+sudo -u postgres psql -d production_db -f db/sql/station_roles.sql
+
+#    4b) SkSB_Main：通用表编辑器（对任意表 SELECT/INSERT/UPDATE/DELETE），
+#        没有最小权限形态 → 用宽权限的 seakuda
 sudo -u postgres psql -d production_db -f db/sql/grant_app_privileges.sql
 ```
 
@@ -48,6 +58,7 @@ composition / 各结果表）故意不在 seed 里**，重建出来就是干净�
 | `import_ft_csvs.py` | 把 `temp/` 下测试程序导出的 CSV 导成 `ft_result` / `ft_detail` | 一次性；导入前 `ft_result` 必须是空的 |
 | `seed_master_data.sql` | 主数据：serial_rule / model / battery_spec / bom_line / employee / work_order | 建新库 |
 | `grant_app_privileges.sql` | 给 `seakuda` 授权（含 `ALTER DEFAULT PRIVILEGES`） | 建新库 / 加表之后 |
+| `station_roles.sql` | 六个工站各一个最小权限角色 `seakuda_bs/pc/wd/hp/bc/ft`（每站只读、只写自己用到的表；只有 `seakuda_wd` 拿到 `wd_result` 的 UPDATE 与 `wd_detail` 的 DELETE）；`SkSB_Main` 继续用宽权限的 `seakuda` | 收紧工站权限时 |
 | `preflight_checks.sql` | 只读数据预检（迁移前 / 改完主数据后都能跑；第 7 条会报出库里遗留的测试行） | 排障 / 做迁移前 |
 | `dashboard_readonly_role.sql` | 看板只读角色 `dash_ro` | 装 Metabase / Grafana 时 |
 | `ops_metrics.sql` | 趋势指标表（供 Grafana 画曲线） | 同上 |

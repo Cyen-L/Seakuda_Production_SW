@@ -35,7 +35,7 @@ dir = ./products
 ; Source of the employee dropdown, and target of the weld upload (production_db)
 host = 192.168.100.2
 port = 5432
-user = seakuda
+user = seakuda_wd
 password = <seakuda-password>
 database = production_db
 employee_table = employee

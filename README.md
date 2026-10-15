@@ -1,34 +1,36 @@
 ================================================================================
  Seakuda 产线数据中台 —— 总纲 / 索引 (README)
 ================================================================================
-最后更新：2026-10-12
+最后更新：2026-10-15
 本仓库是「电池组装产线自动化测试数据中台」的 monorepo：
-  apps/  六个工站桌面应用（各自独立打包发布）
+  apps/  七个工站桌面应用（各自独立打包发布）
   db/    数据库工程资料（文档 / 建表与迁移脚本 / 运维 / 看板）
 本文件是总纲与索引；细节见 db/docs/ 下各文档。
 
 一句话现状：
   生产库 production_db（PostgreSQL 18）结构已完成评审、优化，并于 2026-10-07 统一为
   **item + composition**（一个实物一条 item；"谁在谁里面"带时间、只增不改，返修可追溯）；
-  六个应用已改造以匹配（含 BC 装配站、电池扫码规则与 HiPot 站）。
-  剩下的主要是「上线（重新打包部署 + BS 离线队列改名）」与「运维收尾 / 看板落地」。
+  七个应用已改造以匹配（含 BC 装配站、电池扫码规则、HiPot 站与 FT 功能测试站）。
+  剩下的主要是「上线（重新打包部署 + BS 离线队列改名 + FT 补 limits.csv）」、
+  「工站最小权限收尾（`station_roles.sql` 已执行，剩现场改 config.ini）」与「运维收尾 / 看板落地」。
 
 ================================================================================
 1. 目录结构
 ================================================================================
 Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 ├─ README.md            本文件（总纲 + 索引 + 关键信息）
-├─ requirements.txt     统一环境依赖（六个应用共用；build.bat 打包与源码运行都用它）
+├─ requirements.txt     统一环境依赖（七个应用共用；build.bat 打包与源码运行都用它）
 ├─ .gitattributes       换行规范（文本 LF / Windows 脚本 CRLF）
-├─ build.bat            一键构建六个工站应用（或单个：build.bat main|bs|pc|wd|bc|hp）
-├─ shared/              跨应用共享代码（目前：activity_log CSV 日志写入器）
-├─ apps/                六个工站应用（统一用根目录 env/ 构建，见 build.bat 与 requirements.txt）
+├─ build.bat            一键构建七个工站应用（或单个：build.bat main|bs|pc|wd|bc|hp|ft）
+├─ shared/              跨应用共享代码（activity_log CSV 日志写入器；serials.py 序列号规则）
+├─ apps/                七个工站应用（统一用根目录 env/ 构建，见 build.bat 与 requirements.txt）
 │   ├─ SkSB_Main/       全库通用 CRUD 管理界面（含 "Create" 向导与 "Trace" 全库追溯树）
 │   ├─ SkSB_BS/         电池分选（Applent AT526B；旧的远端仓库名为 AT526B）
 │   ├─ SkSB_PC/         极性检查（YOLO 视觉）
 │   ├─ SkSB_WD/         焊接数据（解析焊机 Excel 并上传）
 │   ├─ SkSB_BC/         BC 装配（扫条码把零部件映射起来并分配序列号）
-│   └─ SkSB_HP/         HiPot 电气安全测试（两站 hipot/ground；程序在测试仪上；离线可跑）
+│   ├─ SkSB_HP/         HiPot 电气安全测试（两站 hipot/ground；程序在测试仪上；离线可跑）
+│   └─ SkSB_FT/         FT 功能测试（跑一份测试程序表；连接状态面板 + 进度/步骤表）
 ├─ release/             打包产物（由根 build.bat 生成；已 gitignore）
 ├─ db/                  数据库工程资料
 │   ├─ docs/            文档（背景/手册/方案）
@@ -43,7 +45,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 ================================================================================
 2. 文件清单与状态
 ================================================================================
-【apps/】（六个工站应用；每个含 config.ini.example，本地 config.ini 不入库）
+【apps/】（七个工站应用；每个含 config.ini.example，本地 config.ini 不入库）
   SkSB_Main/    通用 CRUD 管理（schema 无关，启动时 introspect 库结构）+ 建记录向导
                 + **Trace 页**：整个库铺成一棵可展开的树 —— 工单 → 成品 → 零件/电池
                 （composition 活行）→ 电池的 BS/PC/WD 结果（可再展开到逐电芯 / 每个
@@ -80,6 +82,22 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                 hipot 一步 / ground 同一步两次），写 hp_result + hp_detail。**不建 item**：
                 只认同已注册的成品（BC 先跑）。**离线优先**：缓存 + 上传队列，断网照跑并入库
 
+  SkSB_FT/      FT 功能测试：config.ini **[test] steps_csv** 指定要跑的那一份测试程序表
+                （测试程序导出的 CSV，BTS 那套 Step/Enabled/Device/Action… 格式）；
+                同一份表还要 **limits_csv**（PassCriteria 里按名字引用的限值）。
+                ⚠️ **限值文件目前还不存在** —— 补上之前，凡是带命名限值的步骤一律 FAIL
+                （刻意选的安全行为：宁可红，不可假过）。
+                Run 页三个面板：Connection（程序用到的每个 Device 一行，连上浅绿、没连浅红）、
+                Current Product & Operator Info（员工只列 `ft_access` 且有 active；扫/填序列号
+                回车按 `item.serial` 反查，可用 **[test] model** 限定只收某型号）、
+                进度条 + Test Steps 表（PASS/FAIL/NA 行色）。**未全绿不许 Start**。
+                **每 5 秒**自动补连缺失设备并逐个"测试连接"（仪器要继续答 `*IDN?`、
+                MCP2221 要 0x08/0x55 真的回一个字节），**测试进行中暂停**免得和步骤抢串口；
+                认不出型号的仪器在 config.ini **[devices]** 里钉死端口。
+                结果写 `ft_result` + 每个步骤一行 `ft_detail`（那一步的日志整行入表）。
+                测试引擎是从 BTS（`apps/BTS`，未入 git）移植裁剪的：只实现该程序用到的
+                Action，表里写了别的 Action 会在**加载时**就拒绝并说明。
+
 【db/docs/】
   production_flow.md       **产线流程与限制**（先看这份：各工站做什么、有哪些不能破的规矩）
   PROJECT_NOTES.txt        项目交接笔记：背景、决策、变更史、踩过的坑、命令速查
@@ -90,15 +108,20 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   dashboards_setup.md      看板部署：Windows 装 Grafana + Metabase、连库、导入
   battery_model_proposal.md 电池型号拆分的设计依据（**已实施**，随后又被 item 化取代）
 
-【db/sql/】  （要建/重建库看 db/sql/README.md，那里有实测过的四步）
+【db/sql/】  （要建/重建库看 db/sql/README.md，那里有实测过的五步）
   README.md                脚本索引 + 从零重建步骤
   schema.sql               全库结构（17 张表 + 1 个视图，权威 DDL；**生成的，别手改**）
   regenerate_schema.py     重新生成 schema.sql（pg_dump 输出 → 去掉 legacy_* 与 psql 元命令）
   seed_master_data.sql     主数据：serial_rule / model / battery_spec / bom_line /
                            employee / work_order（**不含**生产数据）
   grant_app_privileges.sql 给应用角色 seakuda 授权（ALL TABLES + 默认权限）      ✅
+  station_roles.sql        六个工站各一个最小权限角色 seakuda_bs/pc/wd/hp/bc/ft     ✅
+                           （2026-10-15 已建号 + 设口令，自检 0 行；每站只读、只写自己代码
+                           真正用到的表，逐条 GRANT 都注明对应文件行号；只有 seakuda_wd 拿到
+                           wd_result 的 UPDATE 与 wd_detail 的 DELETE；SkSB_Main 是通用表
+                           编辑器，继续用 seakuda）
   preflight_checks.sql     只读数据预检（8 条；迁移前 / 改完主数据后都能跑）
-  dashboard_readonly_role.sql  建看板只读角色 dash_ro                            ⬜
+  dashboard_readonly_role.sql  建看板只读角色 dash_ro                            ✅
   ops_metrics.sql          趋势指标表（供 Grafana 画曲线）                        ⬜
   migrations/              **历史迁移**，全部已在 production_db 执行过
      production_db_migration.sql / optimize_schema.sql / pc_image_migration.sql /
@@ -140,6 +163,13 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 【权限模型 —— 重要】
     库 owner = seakuda；**表/序列 owner = postgres**。
     seakuda：原始无权限，2026-10-05 已 GRANT（CRUD + 序列）；**只能 DML**。
+    **工站最小权限（2026-10-15 已执行）**：`db/sql/station_roles.sql` 建六个角色
+    `seakuda_bs/pc/wd/hp/bc/ft`，每站只读、只写自己代码真正用到的表（逐条 GRANT 都注明
+    了对应文件的行号），只有 `seakuda_wd` 拿到 `wd_result` 的 UPDATE 与 `wd_detail` 的
+    DELETE（WD 重传同一颗电池时会覆盖头行、整批重插明细，是全库唯一需要改行的站）。
+    `SkSB_Main` 是通用表编辑器，没有最小权限形态，继续用 `seakuda`。
+    **已在服务器执行，仓库里各站 config.ini 的 user 已改；各工站机器上那份待部署时一并改**
+    —— 见 §8 待办。
     DDL/迁移/建表/授权 → 必须 **postgres**（表 owner）。
     postgres 平时用服务器本机 `sudo -u postgres psql`（peer 免密）。
     （2026-10-05 用户临时给 postgres 设了口令供远程执行迁移；**建议事后轮换**。）
@@ -160,7 +190,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                —— **序列号规则**：前 prefix_length 位是型号 id，整体 length 位。
                   现 part 6/16、battery 6/14、product 6/20；**length = 0 表示"用默认"**
                   （默认值写在 shared/serials.py：16 / 14 / 20），非 0 就用写的那个数。
-                  放库里而不是各应用 config，规则不会在六个应用之间漂移；某工站若确有
+                  放库里而不是各应用 config，规则不会在各应用之间漂移；某工站若确有
                   本地差异，可在它自己的 config.ini [serial] 里覆盖（同样的 0 规则）
   model        id, name, kind∈(part,battery,product)
                —— **型号目录**。id 就是序列号前 6 位，kind 决定它属于哪一类。
@@ -399,12 +429,12 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
     拆下来填 `removed_at`，履历保留，同一个件可以再装进别的成品
   - 电池不再是特例：它是 `bom_line` 里的一行（`model.kind='battery'`），
     `product.battery_model_id` 已退役；**返修**（拆件、换件、修好再用）由此成立
-  - 时间戳：列一律 timestamptz；**服务器保持 Etc/UTC**，六个应用都在连接时显式
+  - 时间戳：列一律 timestamptz；**服务器保持 Etc/UTC**，所有应用都在连接时显式
     `-c timezone=Asia/Kuala_Lumpur`（应用写的是本地墙钟时间，不设就会整体偏 8 小时；
     cron/看板用服务器 now() 时尤其要对齐）
   - 规则与"哪一天"都放库里，不放各应用的 config 或查询者脑子里：序列号形状在
     `serial_rule`（part 6/16、battery 6/14、product 6/20；**length = 0 表示"用默认"**，
-    默认值写在 shared/serials.py：16 / 14 / 20），六个工站跑同一段校验代码，BS / HP 还把
+    默认值写在 shared/serials.py：16 / 14 / 20），各工站跑同一段校验代码，BS / HP 还把
     规则随缓存同步下来、断网照验；**只有某工站确实需要不同长度时**才在它自己的
     config.ini `[serial]` 里覆盖（非 0 生效，0 或不写 = 不覆盖）。
     「电池会不会装进这个成品」在视图 `model_battery`（顺着子成品递归 —— 单层 join 看不见
@@ -441,7 +471,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 [已解决] 结构统一为 item/composition（2026-10-07，备份 backups/backup_pre_item_model.dump）
 
 [高] 🚀 上线这套改动要一起做（库与应用必须同窗口）：
-     1) 六个应用重新打包（build.bat），重新部署到各工站
+     1) 七个应用重新打包（build.bat），重新部署到各工站
      2) **BS 工站的 data/ 目录**：product_unit.csv 已不再使用，改成 item.csv，
         表头 `work_order_id,serial`；里面若有待上传的行，把表头改掉即可
         （列顺序不变，只是名字换了）
@@ -456,8 +486,28 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 [中] 看板：跑 dashboard_readonly_role.sql + ops_metrics.sql；装 Grafana/Metabase
 [中] 看板/查询已按新结构改过（metabase_queries.sql），部署时用那一份
 [中] 跑顺一段时间后，DROP 掉 9 张 legacy_* 表
-[低] 约束/序列名 "1" 后缀清理；FT 工站尚无对应应用（表已建好并导入了 temp/ 的历史数据）
+[低] 约束/序列名 "1" 后缀清理
 [低] 环检测：composition 目前只防了自引用，没防 A⊃B⊃A
+[已解决] FT 工站应用已建（`apps/SkSB_FT`，2026-10-14/15）：Run（Connection / Product &
+         Operator Info / 进度+步骤三个面板）+ Log 两页；每 5 秒自动补连并逐个测连、
+         测试进行中暂停；结果写 `ft_result` + `ft_detail`。引擎从 BTS 移植裁剪。
+         详见 `db/docs/PROJECT_NOTES.txt` §14。
+[高] FT 站上线（三件一起做，缺一不可）：
+     1) 补 **limits.csv** —— 两个 FT 程序按名字引用的限值在仓库里任何地方都不存在。
+        Battery 程序要：MB_SOC / MB_Temperature / MB_Cell_Voltage / MB_Pack_Voltage /
+        MB_Pack_Voltage_I2C / MB_Current_0A / MB_Power_0W / MB_Current_2A /
+        MB_Current_2A_I2C / MB_Current_Discharge_250W_DMM / MB_Power_250W /
+        MB_Current_Discharge_250W_I2C。BUB 程序要：BUB_Temperature / BUB_Cell_Voltage /
+        BUB_Pack_Voltage / BUB_Pack_Voltage_I2C / BUB_Current_0A / BUB_Power_0W /
+        BUB_Current_1A / BUB_Power_1A / BUB_Current_Discharge_8A_DMM / BUB_Power_100W /
+        BUB_Current_Discharge_8A_I2C。
+     2) 共享 env 装缺的两个包：PyVISA==1.16.2、EasyMCP2221==1.8.4（已写进根 requirements.txt）
+     3) 打包（build.bat ft）+ 现场按实物填 config.ini 的 [test] steps_csv / limits_csv /
+        [test] model / [devices]
+[已解决] 工站最小权限（2026-10-15 已执行）：db/sql/station_roles.sql 已在生产库跑过
+         （自检查询 0 行），六个角色已建、口令已设（沿用 seakuda 那串）；仓库里六个
+         config.ini 与其 .example 已指向各自角色。**剩现场部署**：各工站机器上的
+         config.ini 要一并改（WD 段名是 [PostgreSQL]，其余 [database]；SkSB_Main 保持 seakuda）
 
 ================================================================================
 9. 常见坑 / 经验（都踩过）
@@ -502,11 +552,12 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   SELECT archived_count, failed_count, last_archived_time FROM pg_stat_archiver;
 慢查询
   SELECT query, calls, mean_exec_time FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20;
-从零重建一个库（实测过的四步；详见 db/sql/README.md）
+从零重建一个库（实测过的五步；详见 db/sql/README.md）
   sudo -u postgres createdb production_db
-  sudo -u postgres psql -d production_db -f db/sql/schema.sql            # 表结构（14 张）
+  sudo -u postgres psql -d production_db -f db/sql/schema.sql            # 表结构（17 张 + 1 视图）
   sudo -u postgres psql -d production_db -f db/sql/seed_master_data.sql  # 主数据（型号/BOM/工单）
-  sudo -u postgres psql -d production_db -f db/sql/grant_app_privileges.sql
+  sudo -u postgres psql -d production_db -f db/sql/station_roles.sql     # 六个工站的最小权限角色
+  sudo -u postgres psql -d production_db -f db/sql/grant_app_privileges.sql  # SkSB_Main 的宽权限角色
   # 只跑 schema.sql 会得到"能连上但选不出工单"的空库；生产数据不在 seed 里，
   # 要留老数据就从 backups/*.dump 恢复，而不是重建。
 ================================================================================
