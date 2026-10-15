@@ -57,10 +57,12 @@ PRODUCT_ITEM_HEADER = ['serial']
 HP_RESULT_HEADER = ['employee_id', 'product_serial', 'produced_time', 'pass']
 # A run is linked to its header by (product_serial, produced_time); `step` is the
 # run's ordinal, `test_kind` is ACW, DCW or GB, `set_value` the applied voltage (kV) or
-# current (A), `measured_value` the leakage current (mA) or ground resistance (mΩ),
-# `test_time` the run's duration in seconds.
+# current (A), `high_limit` the limit the run was programmed with (mA or mΩ - from the
+# station's programme, since the tester does not echo it), `measured_value` the
+# leakage current (mA) or ground resistance (mΩ), `test_time` the run's duration in
+# seconds.
 HP_DETAIL_HEADER = ['product_serial', 'produced_time', 'step', 'test_kind',
-                    'set_value', 'measured_value', 'test_time', 'pass']
+                    'set_value', 'high_limit', 'measured_value', 'test_time', 'pass']
 
 # psycopg2 raises these when the link itself is the problem, so a later retry can
 # succeed. Every other failure - a constraint, a missing column, a permission - keeps
@@ -105,14 +107,31 @@ def _write_csv_atomic(name, header, rows):
 
 
 def _append_csv(name, header, row):
-    """Append a single row, writing the header when the file is new."""
+    """Append a single row, writing the header when the file is new.
+
+    A file an older version wrote keeps that version's header, and appending a row of
+    the current shape to it would leave the file with rows of two widths - read back,
+    the narrower ones would line up under the wrong columns. So a file whose header is
+    not this one is rewritten first, its rows carried over with the new field blank.
+    """
     path = _csv_path(name)
+    if os.path.exists(path) and not _header_matches(path, header):
+        _write_csv_atomic(name, header, _read_csv(name, header))
     is_new = not os.path.exists(path)
     with open(path, 'a', newline='', encoding='utf-8') as f:
         writer = csv.DictWriter(f, fieldnames=header)
         if is_new:
             writer.writeheader()
         writer.writerow({key: row.get(key, '') for key in header})
+
+
+def _header_matches(path, header):
+    """True when the file starts with exactly these column names."""
+    try:
+        with open(path, 'r', newline='', encoding='utf-8') as f:
+            return next(csv.reader(f), None) == list(header)
+    except (OSError, csv.Error):
+        return False
 
 
 def _to_int(value, default=0):
@@ -347,11 +366,12 @@ class OfflineStore:
                         for ordinal, step in enumerate(steps, start=1):
                             cur.execute(
                                 'INSERT INTO hp_detail (hp_result_id, step, test_kind,'
-                                ' set_value, measured_value, test_time, pass)'
-                                ' VALUES (%s, %s, %s, %s, %s, %s, %s)'
+                                ' set_value, high_limit, measured_value, test_time, pass)'
+                                ' VALUES (%s, %s, %s, %s, %s, %s, %s, %s)'
                                 ' ON CONFLICT (hp_result_id, step) DO NOTHING',
                                 (result_id, ordinal, step.kind, step.set_value,
-                                 step.measured, step.test_time, step.passed))
+                                 step.high_limit, step.measured, step.test_time,
+                                 step.passed))
                 return ('db', None)
             except Exception as exc:
                 if not isinstance(exc, TRANSIENT_ERRORS):
@@ -377,6 +397,7 @@ class OfflineStore:
                 'step': ordinal,
                 'test_kind': step.kind,
                 'set_value': _cell(step.set_value),
+                'high_limit': _cell(step.high_limit),
                 'measured_value': _cell(step.measured),
                 'test_time': _cell(step.test_time),
                 'pass': step.passed,
@@ -446,11 +467,12 @@ class OfflineStore:
                     continue
                 cur.execute(
                     'INSERT INTO hp_detail (hp_result_id, step, test_kind, set_value,'
-                    ' measured_value, test_time, pass)'
-                    ' VALUES (%s, %s, %s, %s, %s, %s, %s)'
+                    ' high_limit, measured_value, test_time, pass)'
+                    ' VALUES (%s, %s, %s, %s, %s, %s, %s, %s)'
                     ' ON CONFLICT (hp_result_id, step) DO NOTHING',
                     (found[0], _to_int(row.get('step')), row.get('test_kind'),
-                     _to_float(row.get('set_value')), _to_float(row.get('measured_value')),
+                     _to_float(row.get('set_value')), _to_float(row.get('high_limit')),
+                     _to_float(row.get('measured_value')),
                      _to_float(row.get('test_time')), _to_bool(row.get('pass'))))
                 conn.commit()
                 cur.close()

@@ -113,6 +113,28 @@ def manu_commands(run):
             *run.program]
 
 
+def high_limit(program):
+    """The high limit the programme sets, as a number, or None when it sets none.
+
+    The tester judges a run against this limit but never echoes it - its MEASure?
+    reply carries the setpoint and the reading, not the ceiling - so the station takes
+    it from the line it sent. The limit line is the one whose command ends in HISet
+    (High Set): 'MANU:ACW:CHISet 9.00' for the leakage current in mA, 'MANU:GB:RHISet
+    100.0' for the ground resistance in mΩ. Matching on that suffix rather than on a
+    fixed command per kind keeps this working for a function named nowhere in this
+    file, and guarantees the recorded limit is the one that actually went out.
+
+    The last such line wins, which is the one the tester ends up holding. A programme
+    with no limit line records None rather than a limit nobody sent.
+    """
+    limit = None
+    for line in program:
+        command, _, value = line.partition(' ')
+        if command.lower().endswith('hiset'):
+            limit = _number(value)
+    return limit
+
+
 def encode(line):
     """One SCPI line as the bytes to write, terminator included."""
     return (line + LINE_TERMINATOR).encode('ascii')

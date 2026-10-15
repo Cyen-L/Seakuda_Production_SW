@@ -32,9 +32,11 @@ import hipot
 # One finished run, ready to display and to store in hp_detail.
 # kind: 'ACW'/'DCW'/'GB' as the tester reported it (falling back to the configured kind);
 # step: the MANU step on the tester that ran; set_value: the applied voltage (kV) or
-# current (A); measured: the leakage current (mA) or ground resistance (mΩ);
-# test_time: the test/ramp time in seconds; passed: the tester's verdict.
-StepOutcome = namedtuple('StepOutcome', 'kind step set_value measured test_time passed')
+# current (A); high_limit: the limit the run was programmed with (mA or mΩ), from the
+# programme - the tester does not echo it; measured: the leakage current (mA) or ground
+# resistance (mΩ); test_time: the test/ramp time in seconds; passed: the tester's verdict.
+StepOutcome = namedtuple('StepOutcome',
+                         'kind step set_value high_limit measured test_time passed')
 
 
 class InstrumentNotFound(Exception):
@@ -193,9 +195,13 @@ class TestThread(QThread):
             self._safe_stop_command()
             # The reply names the function the tester ran; trust it over the config.
             kind = measurement.kind or run.kind
-            outcome = StepOutcome(kind, run.step, measurement.set_value,
-                                  measurement.measured, measurement.duration,
-                                  hipot.verdict(measurement.passed))
+            outcome = StepOutcome(kind=kind,
+                                  step=run.step,
+                                  set_value=measurement.set_value,
+                                  high_limit=hipot.high_limit(run.program),
+                                  measured=measurement.measured,
+                                  test_time=measurement.duration,
+                                  passed=hipot.verdict(measurement.passed))
             results.append(outcome)
             self.step_finished.emit(outcome)
             if not outcome.passed:

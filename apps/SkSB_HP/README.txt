@@ -34,9 +34,11 @@ RESULTS GO TO THE DATABASE
 --------------------------
 One pass writes one `hp_result` row (who, which product, when, overall verdict)
 and one `hp_detail` row per run: the run's ordinal, the kind (ACW, DCW or GB), the
-applied setpoint, the measured value, the duration and its verdict - all read from
-the tester's `MEASure?` reply. Only the high limit stays NULL: the tester does not
-echo it. The reply format is
+applied setpoint, the high limit, the measured value, the duration and its verdict.
+Everything but the limit is read from the tester's `MEASure?` reply; the limit comes
+out of the line the station sent (`...:CHISet` / `...:RHISet`, see hipot.high_limit),
+because the tester judges against it but never echoes it - a programme that sets no
+limit records NULL rather than a limit nobody set. The reply format is
 
     <function>, <judgment>, <test voltage/current>, <measured>, <time>
     ACW,PASS,1.500kV,0.005 mA ,T=002.0S
@@ -93,6 +95,8 @@ FILES
     logger.py           Activity log backed by shared/activity_log.py
     test_hipot.py       Unit tests for hipot.py (run: python test_hipot.py)
     test_config.py      Unit tests for the config.ini step (run: python test_config.py)
+    test_offline_store.py  Unit tests for the hp_detail rows, database stubbed
+                        (run: python test_offline_store.py)
     config.ini.example  Template; copy to config.ini and edit
     data/               activity_log.csv lives here
 

@@ -128,6 +128,19 @@ def test_the_result_timeout_comes_from_the_test_section():
     assert _load(text)['result_timeout'] == 90.0
 
 
+def test_the_limit_that_gets_recorded_comes_from_the_programme():
+    # hp_detail.high_limit is filled from the line the station sent, so editing that
+    # line changes what is recorded with the pass.
+    hipot_run = _load(BASE.format(station='hipot') + HIPOT_SECTION)['runs'][0]
+    ground_run = _load(BASE.format(station='ground') + GROUND_SECTION)['runs'][0]
+    assert hipot.high_limit(hipot_run.program) == 9.0
+    assert hipot.high_limit(ground_run.program) == 100.0
+
+    edited = HIPOT_SECTION.replace('MANU:ACW:CHISet 9.00', 'MANU:ACW:CHISet 3.50')
+    run = _load(BASE.format(station='hipot') + edited)['runs'][0]
+    assert hipot.high_limit(run.program) == 3.5
+
+
 # --- a file that says nothing, or something wrong ----------------------------
 
 def test_a_missing_station_section_runs_the_defaults():
@@ -240,6 +253,7 @@ if __name__ == '__main__':
     test_the_ground_section_is_the_one_the_ground_station_runs()
     test_the_station_name_is_read_case_insensitively()
     test_the_result_timeout_comes_from_the_test_section()
+    test_the_limit_that_gets_recorded_comes_from_the_programme()
     test_a_missing_station_section_runs_the_defaults()
     test_a_key_left_out_falls_back_to_its_own_default()
     test_a_file_this_app_creates_carries_both_stations()

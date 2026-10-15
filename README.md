@@ -251,8 +251,11 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   hp_result    id, employee_id, product_serial(FK→item.serial), produced_time, pass
                —— 成品 HiPot 电气安全测试（SkSB_HP）；整机判定；允许同一序列号多次
   hp_detail    hp_result_id + step(PK：第几次 run), test_kind∈(ACW,DCW,GB), set_value,
-               measured_value, test_time, pass；high_limit 留 NULL（测试仪不回显限值）
-               —— 每次 run 一行，取自 `MEASure?` 回复（ACW/DCW 漏电流 / GB 接地电阻）
+               high_limit, measured_value, test_time, pass
+               —— 每次 run 一行：set_value / measured_value / test_time 取自 `MEASure?`
+                  回复（ACW/DCW 漏电流 / GB 接地电阻）；**high_limit 由 station 发的
+                  `...:CHISet` / `...:RHISet` 那一行推出**（测试仪不回显限值），
+                  program 里没写限值就存 NULL
 
 关键约束/索引（摘要）
   uq_composition_live      (component_item_id) WHERE removed_at IS NULL

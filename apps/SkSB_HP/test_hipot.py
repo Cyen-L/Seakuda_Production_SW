@@ -81,6 +81,40 @@ def test_the_commands_are_sent_before_the_test_starts():
         assert 'FUNCtion:TEST ON' not in manu_commands(run)
 
 
+# --- the high limit, read back out of the programme ---------------------------
+
+def test_the_limit_is_taken_from_the_programme():
+    # The tester judges against the limit but never echoes it, so this is the only
+    # place the recorded limit can come from.
+    assert hipot.high_limit(HIPOT_STEP.program) == 9.0
+    assert hipot.high_limit(GROUND_STEP.program) == 100.0
+
+
+def test_the_limit_line_is_recognised_by_its_hiset_suffix():
+    # ... whatever the function is called, and however the case is typed: the station
+    # does not need a command list per kind to find the limit.
+    assert hipot.high_limit(('MANU:DCW:CHISet 1.00',)) == 1.0
+    assert hipot.high_limit(('MANU:ACW:chiset 9',)) == 9.0
+
+
+def test_the_setpoint_and_the_times_are_not_read_as_limits():
+    assert hipot.high_limit(('MANU:ACW:VOLTage 1.500', 'MANU:GB:CURRent 30.00',
+                             'MANU:ACW:TTIMe 2.0', 'MANU:ACW:RTIMe 1.0')) is None
+
+
+def test_the_last_limit_line_wins():
+    # Later lines overwrite earlier ones on the tester, so the last one is what it
+    # ends up judging against.
+    assert hipot.high_limit(('MANU:ACW:CHISet 9.00', 'MANU:ACW:CHISet 5.00')) == 5.0
+
+
+def test_a_programme_without_a_limit_records_none():
+    # A step whose limit the station never sent records no limit, rather than one
+    # nobody set.
+    assert hipot.high_limit(()) is None
+    assert hipot.high_limit(('MANU:ACW:VOLTage 1.500', 'MANU:ACW:TTIMe 2.0')) is None
+
+
 def test_a_command_is_written_with_a_terminator():
     assert encode('FUNCtion:TEST ON') == b'FUNCtion:TEST ON\n'
 
@@ -219,6 +253,11 @@ if __name__ == '__main__':
     test_a_dc_step_is_selected_as_such()
     test_the_mode_line_follows_the_run_kind()
     test_the_commands_are_sent_before_the_test_starts()
+    test_the_limit_is_taken_from_the_programme()
+    test_the_limit_line_is_recognised_by_its_hiset_suffix()
+    test_the_setpoint_and_the_times_are_not_read_as_limits()
+    test_the_last_limit_line_wins()
+    test_a_programme_without_a_limit_records_none()
     test_a_command_is_written_with_a_terminator()
     test_the_hipot_station_runs_one_withstand_step()
     test_the_ground_station_runs_the_step_twice()
