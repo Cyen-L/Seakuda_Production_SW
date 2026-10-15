@@ -135,32 +135,33 @@ def high_limit(program):
     return limit
 
 
-# The programme lines that say how long a run takes: the test time and the ramp time.
+# The programme line that says how long a run takes.
 TEST_TIME_SUFFIX = 'ttime'
-RAMP_TIME_SUFFIX = 'rtime'
 
 
 def test_seconds(program):
-    """How long a run lasts, from the times its programme sets, or None if it says nothing.
+    """How long a run lasts, from the test time its programme sets, or None.
 
     The station has to keep off the port while a test is running - talking to the
     tester then is what breaks the link once the high voltage is up - so it has to know
-    when the run is over before it comes back. The programme holds the answer: the test
-    time plus the ramp time ('MANU:DCW:TTIMe 2.0' + 'MANU:DCW:RTIMe 1.0' = 3.0 s).
+    when the run is over before it comes back. The programme says so in its test time:
+    'MANU:DCW:TTIMe 2.0'.
 
-    Returns None when the programme names neither time, which is the caller's cue to
-    fall back to a length of its own. Names are matched on the suffix, so a function
-    this file has never heard of works too.
+    The ramp time ('...:RTIMe') is NOT added to it: the ramp is part of the test time,
+    not extra. The last test time wins, as it does on the tester.
+
+    Returns None when the programme names no test time, which is the caller's cue to
+    fall back to a length of its own. Matched on the suffix, so a function this file
+    has never heard of works too.
     """
-    total = None
+    seconds = None
     for line in program:
         command, _, value = line.partition(' ')
-        name = command.lower()
-        if name.endswith(TEST_TIME_SUFFIX) or name.endswith(RAMP_TIME_SUFFIX):
+        if command.lower().endswith(TEST_TIME_SUFFIX):
             number = _number(value)
             if number is not None:
-                total = number if total is None else total + number
-    return total
+                seconds = number
+    return seconds
 
 
 def encode(line):

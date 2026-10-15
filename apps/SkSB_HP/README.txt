@@ -130,10 +130,11 @@ CONFIGURATION (config.ini, next to the executable)
                 ACW/DCW leakage-current limit, A for the GB current, mΩ for the GB
                 resistance limit, seconds for the times.
 
-                The times are also how the station knows how long to keep off the
-                port while the test runs: it adds up the `TTIMe` and `RTIMe` lines
-                (see OPERATION step 6), so a longer test there means a longer wait
-                here, with no other setting to keep in step.
+                The test time is also how the station knows how long to keep off the
+                port while the test runs: it reads the `TTIMe` line (the ramp time
+                `RTIMe` is part of that time, not extra - see OPERATION step 6), so a
+                longer test there means a longer wait here, with no other setting to
+                keep in step.
 
     The station sends MAIN:FUNCtion MANU, MANU:STEP <step>, MANU:EDIT:MODE <kind>
     (built from `kind`, not listed), then your lines, then FUNCtion:TEST ON.
@@ -166,10 +167,10 @@ OPERATION
    the tester once the high voltage is up makes the link refuse further writes
    (Windows error 22, "the device does not recognize the command") and swallows the
    tester's answers, so a pass either died or waited for a verdict that never came.
-   How long to wait comes from the run's own programme: its test time plus its ramp
-   time (`MANU:...:TTIMe` and `MANU:...:RTIMe`, see hipot.test_seconds), plus a
-   second. A programme that sets neither gets 5 seconds and then relies on the
-   verdict wait (result_timeout).
+   How long to wait comes from the run's own programme: its test time (the line ending
+   `TTIMe`; the ramp time `RTIMe` is a stage inside that time, not extra - see
+   hipot.test_seconds), plus half a second of cushion. A programme that sets no test
+   time gets 5 seconds and then relies on the verdict wait (result_timeout).
 7. A run's verdict is the tester's own. If the tester answers but never says PASS or
    FAIL, the pass records the reading it did get, fails, and the Log gets a "No
    verdict" entry with the tester's last raw reply - that is what to look at when a

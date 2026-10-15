@@ -117,12 +117,19 @@ def test_a_programme_without_a_limit_records_none():
 
 # --- how long a run takes, from the same programme -----------------------------
 
-def test_the_run_s_length_is_its_test_time_plus_its_ramp_time():
+def test_the_run_s_length_is_its_test_time():
     # The station stops talking to the tester while the test runs, so this is how it
     # knows when to come back and ask for the verdict.
-    assert hipot.test_seconds(('MANU:DCW:TTIMe 2.0', 'MANU:DCW:RTIMe 1.0')) == 3.0
     assert hipot.test_seconds(HIPOT_STEP.program) == 2.0
     assert hipot.test_seconds(GROUND_STEP.program) == 1.0
+
+
+def test_the_ramp_time_is_part_of_the_test_time_not_extra():
+    # RTIMe is a stage within TTIMe, so adding the two would have the station waiting
+    # a second longer than the test lasts (and the ramp time on its own says nothing
+    # about how long the run takes).
+    assert hipot.test_seconds(('MANU:DCW:TTIMe 2.0', 'MANU:DCW:RTIMe 1.0')) == 2.0
+    assert hipot.test_seconds(('MANU:DCW:RTIMe 1.0',)) is None
 
 
 def test_a_programme_that_says_nothing_about_time_gets_none():
@@ -131,8 +138,14 @@ def test_a_programme_that_says_nothing_about_time_gets_none():
     assert hipot.test_seconds(()) is None
 
 
-def test_the_times_are_matched_by_suffix_whatever_the_function_is():
-    assert hipot.test_seconds(('MANU:XYZ:TTIMe 0.5', 'MANU:XYZ:rtime 0.25')) == 0.75
+def test_the_time_is_matched_by_suffix_whatever_the_function_is():
+    assert hipot.test_seconds(('MANU:XYZ:TTIMe 0.5',)) == 0.5
+    assert hipot.test_seconds(('MANU:XYZ:ttime 0.25',)) == 0.25
+
+
+def test_the_last_test_time_wins():
+    # Later lines overwrite earlier ones on the tester, so the last is the run's length.
+    assert hipot.test_seconds(('MANU:ACW:TTIMe 9.0', 'MANU:ACW:TTIMe 2.0')) == 2.0
 
 
 def test_a_command_is_written_with_a_terminator():
@@ -278,9 +291,11 @@ if __name__ == '__main__':
     test_the_setpoint_and_the_times_are_not_read_as_limits()
     test_the_last_limit_line_wins()
     test_a_programme_without_a_limit_records_none()
-    test_the_run_s_length_is_its_test_time_plus_its_ramp_time()
+    test_the_run_s_length_is_its_test_time()
+    test_the_ramp_time_is_part_of_the_test_time_not_extra()
     test_a_programme_that_says_nothing_about_time_gets_none()
-    test_the_times_are_matched_by_suffix_whatever_the_function_is()
+    test_the_time_is_matched_by_suffix_whatever_the_function_is()
+    test_the_last_test_time_wins()
     test_a_command_is_written_with_a_terminator()
     test_the_hipot_station_runs_one_withstand_step()
     test_the_ground_station_runs_the_step_twice()

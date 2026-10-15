@@ -50,10 +50,10 @@ result_timeout = 60
 ; leakage-current limit, A for the GB current, mΩ for the GB resistance limit,
 ; and seconds for every time.
 ;
-; The times do double duty: the station adds the test time and the ramp time up
-; (the lines ending TTIMe and RTIMe) to know how long to stay off the port while
-; the test runs - talking to the tester then is what breaks the link. So a longer
-; test needs no second setting here, only its own time line.
+; The test time does double duty: the station reads it (the line ending TTIMe; the
+; ramp time RTIMe is a stage inside that time, not extra) to know how long to stay
+; off the port while the test runs - talking to the tester then is what breaks the
+; link. So a longer test needs no second setting here, only its own TTIMe line.
 ;
 ; Anything but step / kind / program in a station's section is refused at startup
 ; (rather than ignored), and so is an empty `program` - that would leave the

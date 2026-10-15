@@ -145,17 +145,23 @@ class TestThread(QThread):
     test_finished = pyqtSignal(object)
     error_occurred = pyqtSignal(str)
 
-    # The tester's own terminal waits half a second between the MANU commands; then how
-    # often the wait loops look at the stop flag, and how far apart the verdict polls
-    # are. Nothing is sent while a test runs, so there is no poll interval for that.
-    COMMAND_GAP_S = 0.5
+    # The gap between the commands that programme a step, then how often the wait loops
+    # look at the stop flag, and how far apart the verdict polls are. Nothing is sent
+    # while a test runs, so there is no poll interval for that.
+    #
+    # The gap is the bulk of a pass's own overhead (a run programmes eight or so
+    # commands), and the tester takes 0.1 s happily - written back to back at that pace
+    # by hand on 2026-10-15, repeatedly - so it is kept short.
+    COMMAND_GAP_S = 0.1
     WAIT_TICK_S = 0.1
     POLL_INTERVAL_S = 0.5
     # Refused writes to put up with in a row while reading a verdict before giving up on
-    # the link, and the time added to a run's own length (and used when its programme
-    # does not say how long it takes).
+    # the link, then the cushion added to a run's own length (and the length used when
+    # its programme does not say how long it takes). The cushion is deliberate: asking
+    # while the test still has a moment to run would be writing during the high voltage,
+    # which is the thing being avoided here.
     MAX_REFUSALS = 3
-    TEST_MARGIN_S = 1.0
+    TEST_MARGIN_S = 0.5
     DEFAULT_TEST_SECONDS = 5.0
 
     def __init__(self, port, baudrate, timeout, runs, result_timeout, parent=None):
