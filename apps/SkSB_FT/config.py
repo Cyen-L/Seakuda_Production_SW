@@ -54,6 +54,19 @@ def load_config():
     return _read_config()['database']
 
 
+def revision():
+    """
+    The revision number this copy of the station runs: `[app] revision` in config.ini.
+
+    None when the setting is absent or is not a whole number, and the Run tab refuses to
+    start then: a run has to name the build and the test program behind it, or two runs
+    under different limits look alike in the table. Deliberately no default - inventing a
+    value would hide a station that was never released with a revision.
+    """
+    text = (_read_config().get('app', 'revision', fallback='') or '').strip()
+    return int(text) if text.isdigit() else None
+
+
 def load_test_config():
     """The test program settings, with any missing key filled from the defaults."""
     config = _read_config()

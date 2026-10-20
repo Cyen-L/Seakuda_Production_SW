@@ -58,9 +58,12 @@ class HistoryTab(QWidget):
         """
 
         # Columns mirror the fields the application previously persisted to result.csv.
+        # The four limit columns are gone with the battery_spec table: they showed today's
+        # limits next to an old row, which was only ever right until someone changed a
+        # limit. The limits a row was judged by are its revision's (revision.settings_text),
+        # not something a per-row join can answer - so this view shows what was measured.
         columns = [
             'date', 'time', 'part_id', 'serial_number', 'employee_id', 'work_order_id',
-            'voltage_upper', 'voltage_lower', 'resistance_upper', 'resistance_lower',
             'voltage_range', 'resistance_range'
         ]
 
@@ -87,16 +90,11 @@ class HistoryTab(QWidget):
                    r.employee_id AS employee_id,
                    wo.id AS work_order_id,
                    wo.product_model_id AS part_id,
-                   s.voltage_upper_limit AS voltage_upper,
-                   s.voltage_lower_limit AS voltage_lower,
-                   s.resistance_upper_limit AS resistance_upper,
-                   s.resistance_lower_limit AS resistance_lower,
                    r.voltage_range AS voltage_range,
                    r.resistance_range AS resistance_range
             FROM bs_result r
             JOIN item i ON i.serial = r.battery_id
             JOIN work_order wo ON wo.id = i.work_order_id
-            LEFT JOIN battery_spec s ON s.model_id = i.model_id
             ORDER BY r.produced_time DESC
         """
 

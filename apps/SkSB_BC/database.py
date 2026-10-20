@@ -65,26 +65,6 @@ def fetch_known_models():
         conn.close()
 
 
-def fetch_serial_rules():
-    """(prefix_length, {kind: length}) from serial_rule, or (None, {}) when unset.
-
-    The shape of a serial travels with the catalogue: every station reads the same
-    numbers instead of each keeping its own copy. All rows carry the prefix length,
-    because it is a property of the scheme rather than of a kind, so the first is as
-    good as any.
-    """
-    conn = get_connection()
-    try:
-        cur = conn.cursor()
-        cur.execute('SELECT kind, prefix_length, length FROM serial_rule')
-        rows = cur.fetchall()
-        if not rows:
-            return None, {}
-        return rows[0][1], {kind: length for kind, _, length in rows}
-    finally:
-        conn.close()
-
-
 def fetch_all_employees():
     """(id, name, bc_access, active) for every employee, ordered by name."""
     conn = get_connection()
@@ -246,7 +226,7 @@ def save_assembly(employee_id, wo_id, product_model_id, product_serial, produced
                 product_item = cur.fetchone()[0]
                 for kind, model, ref in components:
                     if kind == KIND_PART:
-                        component_item = _item_id_for_part(cur, ref, model)
+                        component_item = _item_id_for_part(cur, ref, model, employee_id)
                     else:                           # a battery or a sub-assembly
                         component_item = ref
                     # A component already in the unit is skipped: one part cannot be in two
@@ -262,17 +242,21 @@ def save_assembly(employee_id, wo_id, product_model_id, product_serial, produced
         conn.close()
 
 
-def _item_id_for_part(cur, part_serial, part_model_id):
+def _item_id_for_part(cur, part_serial, part_model_id, registered_by=None):
     """The item of a raw part, created the first time that barcode is used.
 
     A part has no item until it is built into something. Using it again later (a
     part taken out, repaired and fitted into another product) finds the same item
     instead of making a second one, and composition keeps both installs.
+
+    registered_by is the operator who first used the part, and is only written when
+    the item is created - an item another station registered keeps its own registrar.
     """
     cur.execute('SELECT id FROM item WHERE serial = %s', (part_serial,))
     row = cur.fetchone()
     if row is not None:
         return row[0]
-    cur.execute('INSERT INTO item (serial, model_id) VALUES (%s, %s) RETURNING id',
-                (part_serial, part_model_id))
+    cur.execute('INSERT INTO item (serial, model_id, registered_by)'
+                ' VALUES (%s, %s, %s) RETURNING id',
+                (part_serial, part_model_id, registered_by))
     return cur.fetchone()[0]

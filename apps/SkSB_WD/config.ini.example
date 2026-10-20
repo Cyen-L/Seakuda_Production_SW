@@ -47,6 +47,11 @@ employee_name_column = name
 employee_filter = wd_access = TRUE AND active = TRUE
 
 [App]
+; The revision this copy runs. Every wd_result row names it, so a weld batch can be
+; traced back to the tool build and the layouts it used. A new revision has to be
+; released when either changes - see db/docs/revision_policy.md - and the station
+; refuses to start a batch while this is empty.
+revision = 1
 ; Maximum number of lines kept in the Log tab
 log_max_lines = 5000
 ; Append-only local record of every run: the serial numbers that were entered, the

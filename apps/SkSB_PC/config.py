@@ -3,6 +3,7 @@ import configparser
 from pathlib import Path
 
 import paths
+from shared import battery_specs
 
 CONFIG_FILE = paths.app_dir() / "config.ini"
 
@@ -24,13 +25,19 @@ DETECTION_DEFAULTS = {
 # Only units whose battery uses this model may run the polarity check, and the
 # work order has to be in this state. Both are read from the database:
 # item.model_id -> model.name (the battery model), and work_order.status.
+#
+# The rig is tooled for one battery. Its id is the anchor (what the spec file is keyed by)
+# and its name is what the operator reads; change them together if the rig is re-tooled.
+EXPECTED_BATTERY_MODEL_ID = "170004"
 EXPECTED_BATTERY_MODEL = "BAT360-8"
 EXPECTED_WORK_ORDER_STATUS = "PROCESSING"
 
-# Cells the detector's pattern is built for (10 + 11 + 7). The product row of the
-# work order has to agree with it, otherwise the check would compare the pack
-# against the wrong pattern. detection.py derives its PACK_SIZE from this.
-EXPECTED_CELL_COUNT = 28
+# The cells the detector's pattern is built for (10 + 11 + 7). The unit's battery has to
+# agree with it, otherwise the check would compare the pack against the wrong pattern.
+# detection.py derives its PACK_SIZE from this. The number is not written here: it is the
+# spec of the battery above, and shared/data/battery_spec.json is the one place that says
+# how many cells a battery has.
+EXPECTED_CELL_COUNT = battery_specs.require(EXPECTED_BATTERY_MODEL_ID)["cell_count"]
 
 def _read_config():
     """Read config.ini, creating it with the defaults when it does not exist."""
@@ -61,6 +68,19 @@ def load_detection_config():
         with open(CONFIG_FILE, 'w', encoding='utf-8') as f:
             config.write(f)
     return config['detection']
+
+
+def revision():
+    """
+    The revision number this copy of the station runs: `[app] revision` in config.ini.
+
+    None when the setting is absent or is not a whole number, and the Run tab refuses to
+    start then: a result has to name the build and the settings behind it, or it cannot be
+    told apart from one made under different limits. Deliberately no default - inventing a
+    value would hide a station that was never released with a revision.
+    """
+    text = (_read_config().get('app', 'revision', fallback='') or '').strip()
+    return int(text) if text.isdigit() else None
 
 def model_directory():
     """Absolute path of the folder holding the .pt models."""

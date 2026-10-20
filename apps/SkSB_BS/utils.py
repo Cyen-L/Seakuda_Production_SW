@@ -49,6 +49,12 @@ def data_dir():
     return os.path.join(_app_base_dir(), DATA_DIR)
 
 
+def config_path():
+    """Absolute path of this station's config.ini."""
+
+    return os.path.join(_app_base_dir(), 'config.ini')
+
+
 def load_db_config():
     """
     Read database settings from config.ini. Returns None if unavailable or invalid.
@@ -71,3 +77,32 @@ def load_db_config():
         }
     except (configparser.Error, ValueError):
         return None
+
+
+def revision():
+    """
+    The revision number this copy of the station runs: `[app] revision` in config.ini.
+
+    None when the setting is absent or is not a whole number. The Record tab refuses to
+    start a test then: a result row that cannot name the build and the settings behind it is
+    exactly what revision tracking exists to prevent. Deliberately no default - inventing a
+    value here would hide a station that was never released with a revision.
+    """
+
+    config = configparser.ConfigParser()
+    config.read(os.path.join(_app_base_dir(), 'config.ini'), encoding='utf-8')
+    text = (config.get('app', 'revision', fallback='') or '').strip()
+    return int(text) if text.isdigit() else None
+
+
+def serial_settings():
+    """
+    This station's own [serial] pins, or {} when it has none.
+
+    The shape of a serial is one shared constant (shared/serials.py); a station only
+    overrides a length it must have. BS has never needed one, so this normally returns {}.
+    """
+
+    config = configparser.ConfigParser()
+    config.read(os.path.join(_app_base_dir(), 'config.ini'), encoding='utf-8')
+    return dict(config['serial']) if config.has_section('serial') else {}

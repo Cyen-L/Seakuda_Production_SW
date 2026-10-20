@@ -5,6 +5,13 @@ dbname = production_db
 user = seakuda_hp
 password = <seakuda-password>
 
+[app]
+; The revision number this copy runs (1, 2, 3 ... counted per station) - see db/docs/revision_policy.md. Every
+; hp_result row names it, and the station does not start a pass while it is not a whole number.
+; The revision covers this file's [test]/[hipot]/[ground] settings too, so changing
+; any of them means releasing a new revision - not just a new build.
+revision = 1
+
 ; The shape of a serial is NOT configured here: it lives in the database
 ; (table serial_rule), so every station reads the same rule and it cannot drift.
 

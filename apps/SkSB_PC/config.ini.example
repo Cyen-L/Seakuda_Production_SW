@@ -5,6 +5,11 @@ dbname = production_db
 user = seakuda_pc
 password = <seakuda-password>
 
+[app]
+; The revision number this copy runs (1, 2, 3 ... counted per station) - see db/docs/revision_policy.md. Every
+; pc_result row names it, and the station refuses to start a check while it is not a whole number.
+revision = 1
+
 [detection]
 hold_seconds = 3
 camera_index = 1

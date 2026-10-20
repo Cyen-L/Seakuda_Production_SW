@@ -4,3 +4,8 @@ port = 5432
 database = production_db
 user = seakuda_bs
 password = <seakuda-password>
+
+[app]
+; The revision number this copy runs (1, 2, 3 ... counted per station) - see db/docs/revision_policy.md. Every
+; bs_result row names it, and the station refuses to start a test while it is not a whole number.
+revision = 1

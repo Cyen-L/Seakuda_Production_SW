@@ -512,6 +512,18 @@ class RunTab(QWidget):
             QMessageBox.warning(self, "Warning", "Please select an employee.")
             self.log_signal.emit("Start rejected", "No employee selected", "")
             return
+        # The result row has to name the revision it was made under: without one the
+        # check cannot be told apart from one made against different detection settings.
+        if not config.revision():
+            QMessageBox.warning(
+                self, "Warning",
+                "config.ini does not name a revision number for this station.\n\n"
+                "Add the released revision under [app], for example:\n"
+                "    revision = 1\n\n"
+                "See db/docs/revision_policy.md for when a new revision is released."
+            )
+            self.log_signal.emit("Start rejected", "No revision configured", "")
+            return
         if not self.detection_ready or self.camera_worker is None:
             QMessageBox.warning(self, "Warning", "Detection is not available.")
             self.log_signal.emit("Start rejected", "Detection unavailable", "")

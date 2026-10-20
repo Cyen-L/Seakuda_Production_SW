@@ -129,15 +129,11 @@ def test_a_scan_that_is_not_this_work_orders_battery_is_refused():
     """The battery a serial names is checked against the one the work order is built from.
 
     Both facts come from the cache, so this works with the network down - which is when the
-    station is most likely to be working from its cache anyway.
+    station is most likely to be working from its cache anyway. The *shape* of a serial is
+    not in the cache at all: it is a constant in shared/serials.py.
     """
     with _TempCsvDir():
         store = store_mod.OfflineStore(None)
-        store_mod._write_csv_atomic(store_mod.SERIAL_RULE_CSV, store_mod.SERIAL_RULE_HEADER, [
-            {'kind': 'part', 'prefix_length': 6, 'length': 16},
-            {'kind': 'battery', 'prefix_length': 6, 'length': 14},
-            {'kind': 'product', 'prefix_length': 6, 'length': 20},
-        ])
         store_mod._write_csv_atomic(store_mod.MODEL_CSV, store_mod.MODEL_HEADER, [
             {'id': '170000', 'name': 'BUB40-30', 'kind': 'battery'},
             {'id': '170004', 'name': 'BAT360-8', 'kind': 'battery'},
@@ -163,10 +159,6 @@ def test_a_scan_that_is_not_this_work_orders_battery_is_refused():
         # A station that cannot say which battery the work order uses refuses rather than
         # accepting any of them.
         assert 'cannot tell which battery' in store.serial_problem('17000099990001', '')
-
-        # With no rules cached the station cannot judge the code either, and says so.
-        store_mod._write_csv_atomic(store_mod.SERIAL_RULE_CSV, store_mod.SERIAL_RULE_HEADER, [])
-        assert 'not loaded yet' in store.serial_problem('17000099990001', '170000')
 
 
 def test_offline_cache_and_queue():
@@ -195,7 +187,7 @@ def test_offline_cache_and_queue():
         assert queued['voltage_mean'] == '1.1'
         assert store_mod._parse_cells(queued['voltage']) == [3.3, 3.28]
         assert store_mod._read_csv('item.csv', store_mod.ITEM_HEADER)[0] == {
-            'work_order_id': 'WO1', 'serial': 'SN1'}
+            'work_order_id': 'WO1', 'serial': 'SN1', 'registered_by': 'E1'}
 
         assert store.flush_queue() is False
         assert store.sync_cache() is False
@@ -203,7 +195,7 @@ def test_offline_cache_and_queue():
 
         # The offline write above created the two queue files; the caches are still absent.
         assert store_mod.missing_files() == ['employee.csv', 'product.csv', 'work_order.csv',
-                                             'serial_rule.csv', 'model.csv']
+                                             'model.csv']
 
         # Every local CSV is required up front: the application never creates them itself.
         for name, header in store_mod.REQUIRED_FILES:
@@ -220,13 +212,9 @@ def test_offline_cache_and_queue():
             {'id': 'E3', 'name': 'Carol', 'bs_access': True, 'pc_access': False,
              'wd_access': False, 'bc_access': False, 'ft_access': False, 'active': False},
         ])
-        store_mod._write_csv_atomic('product.csv', store_mod.PRODUCT_HEADER, [{
-            'id': 'BUB1', 'battery_model_id': '170000', 'cell_count': 4,
-            'voltage_upper_limit': 4.2, 'voltage_lower_limit': 3.0,
-            'resistance_upper_limit': 0.5, 'resistance_lower_limit': 0.01,
-            'holding_duration': 2.0,
-            'voltage_range_threshold': 0.1, 'resistance_range_threshold': 0.1,
-        }])
+        store_mod._write_csv_atomic('product.csv', store_mod.PRODUCT_HEADER, [
+            {'id': 'BUB1', 'battery_model_id': '170000'},
+        ])
         store_mod._write_csv_atomic('work_order.csv', store_mod.WORK_ORDER_HEADER, [
             {'id': 'WO1', 'product_model_id': 'BUB1', 'status': 'PROCESSING'},
             {'id': 'WO2', 'product_model_id': 'BUB1', 'status': 'COMPLETED'},
@@ -237,7 +225,9 @@ def test_offline_cache_and_queue():
         assert store.load_work_orders() == ['WO1']      # COMPLETED is not offered
         assert store.get_work_order_product_id('WO1') == 'BUB1'
         params = store.load_product('BUB1')
-        assert params['cell_count'] == 4 and params['voltage_range_threshold'] == 0.1
+        # The limits come from shared/data/battery_spec.json (the 4-cell 170000 entry), not
+        # from the cached row - the cache only says which battery the product is built from.
+        assert params['cell_count'] == 4 and params['voltage_range_threshold'] == 0.05
         assert params['battery_model_id'] == '170000'
 
         # An offline save appends one row to each queue.
@@ -509,6 +499,39 @@ def test_a_transient_upload_failure_is_not_reported():
         assert len(store_mod._read_csv('bs_result.csv', store_mod.BS_RESULT_HEADER)) == 1
 
 
+def test_the_revision_reaches_the_row_and_the_queue():
+    """The configured revision number is stamped on every saved row, online or queued."""
+    original = store_mod.revision
+    store_mod.revision = lambda: 3
+    try:
+        with _TempCsvDir():
+            store = store_mod.OfflineStore({'host': 'x'}, offline_backoff=0)
+
+            # Offline: the queued copy carries it, so a later flush uploads the revision
+            # the test was actually made under, not whatever config.ini says by then.
+            store.save_test('E1', 'WO1', 'SN1', '2026-01-01 00:00:00',
+                            [3.30, 3.28], 1.2, 1.0, 1.1, 0.2,
+                            [0.015, 0.014], 5.1, 4.9, 5.0, 0.2)
+            queued = store_mod._read_csv('bs_result.csv', store_mod.BS_RESULT_HEADER)[0]
+            assert queued['revision_ver'] == '3'
+
+            conn = _FakeConn()
+            _psycopg2_stub.connect = lambda **kwargs: conn
+            try:
+                assert store.flush_queue() is True
+            finally:
+                _psycopg2_stub.connect = _offline
+            flushed = next(p for s, p in conn.executed
+                           if s.startswith('INSERT INTO bs_result'))
+            assert flushed[-1] == '3'
+
+            # The item registered here names the operator who scanned it.
+            item = next(p for s, p in conn.executed if s.startswith('INSERT INTO item'))
+            assert item[-1] == 'E1'
+    finally:
+        store_mod.revision = original
+
+
 if __name__ == '__main__':
     test_missing_files()
     test_a_scan_that_is_not_this_work_orders_battery_is_refused()
@@ -524,4 +547,5 @@ if __name__ == '__main__':
     test_the_upload_queue_is_idempotent_for_an_item()
     test_a_permanently_stuck_row_is_reported_only_once()
     test_a_transient_upload_failure_is_not_reported()
+    test_the_revision_reaches_the_row_and_the_queue()
     print('ALL TESTS PASSED')

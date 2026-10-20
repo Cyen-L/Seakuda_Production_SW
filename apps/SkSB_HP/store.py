@@ -73,7 +73,7 @@ class DataStore(QObject):
         return self.store.load_employees()
 
     def load_catalogs(self):
-        """The model ids and the serial-rule rows a scanned code is checked against."""
+        """The model ids and the serial rule a scanned code is checked against."""
         return {'models': self.store.known_models(),
                 'serial_rules': self.store.serial_rules()}
 

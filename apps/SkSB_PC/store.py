@@ -210,13 +210,17 @@ class DataStore(QObject):
 
     def save_result(self, employee_id, battery_id, check_time, force_pass, image_bytes):
         """Write one pc_result row, queuing it locally when the database is down."""
+        # Read once, so the row and its queued copy name the same revision.
+        revision_ver = config.revision()
         if self._online:
             try:
-                database.save_result(employee_id, battery_id, check_time, force_pass, image_bytes)
+                database.save_result(employee_id, battery_id, check_time, force_pass,
+                                     image_bytes, revision_ver)
             except Exception as e:
                 if not database.is_connection_error(e):
                     raise
                 self._set_mode(False)
             else:
                 return
-        offline.append_pc_result(employee_id, battery_id, check_time, force_pass, image_bytes)
+        offline.append_pc_result(employee_id, battery_id, check_time, force_pass,
+                                 image_bytes, revision_ver)

@@ -100,6 +100,19 @@ def load_config():
     return _read_config()['database']
 
 
+def revision():
+    """
+    The revision number this copy of the station runs: `[app] revision` in config.ini.
+
+    None when the setting is absent or is not a whole number, and the Run tab refuses to
+    start a pass then: the result has to name the build and the [hipot]/[ground] parameters
+    behind it. Kept out of _read_config's defaults on purpose - a value invented here would
+    hide a station that was never released with a revision.
+    """
+    text = (_read_config().get('app', 'revision', fallback='') or '').strip()
+    return int(text) if text.isdigit() else None
+
+
 def load_serial_config():
     """Instrument link settings.
 

@@ -32,8 +32,8 @@ LABEL_SECTION = 'labels'
 def _read_config():
     """Read config.ini, creating it with the defaults when it does not exist.
 
-    Only the connection lives here. The serial rules used to as well, but they are
-    the same for every station, so they moved into the database (serial_rule).
+    Only the connection lives here. The serial rules used to as well; they are the same
+    for every station and now come from shared/serials.py, which the stations import.
     """
     config = configparser.ConfigParser()
     if Path(CONFIG_FILE).exists():
@@ -54,9 +54,9 @@ def load_config():
 def serial_settings():
     """This station's own serial lengths, from config.ini's [serial] section.
 
-    The shape of a serial is a rule of the line and lives in the database (serial_rule);
-    this section only overrides it. A value of 0 - or a key that is not there at all -
-    means "do not override, use the shared rule", so a station pins what it must and
+    The shape of a serial is a constant of the line (shared/serials.py); this section only
+    pins a length this station must have. A value of 0 - or a key that is not there at all
+    - means "do not override, use the shared rule", so a station pins what it must and
     inherits the rest. See shared/serials.py for the keys and the merge.
     """
     config = _read_config()

@@ -8,7 +8,7 @@ never half-written.
 import psycopg2
 from psycopg2.extras import execute_values
 
-from config import load_config
+from config import load_config, revision as configured_revision
 
 # Bound how long an unreachable database can block the application.
 CONNECT_TIMEOUT = 5
@@ -106,9 +106,11 @@ def save_run(employee_id, item_id, test_type, produced_time, passed, details):
     try:
         cur = conn.cursor()
         cur.execute(
-            'INSERT INTO ft_result (employee_id, item_id, test_type, produced_time, pass) '
-            'VALUES (%s, %s, %s, %s, %s) RETURNING id',
-            (employee_id, item_id, test_type, produced_time, bool(passed)),
+            'INSERT INTO ft_result (employee_id, item_id, test_type, produced_time, pass,'
+            ' revision_ver) '
+            'VALUES (%s, %s, %s, %s, %s, %s) RETURNING id',
+            (employee_id, item_id, test_type, produced_time, bool(passed),
+             configured_revision() or None),
         )
         ft_result_id = cur.fetchone()[0]
 

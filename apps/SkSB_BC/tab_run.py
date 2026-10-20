@@ -171,11 +171,9 @@ class RunTab(QWidget):
 
     def _catalogs_loaded(self, catalogs):
         self.known = catalogs['models']
-        prefix_length, lengths = catalogs['serial_rules']
-        # The shared rule, with whatever this station pins itself laid over it: a station
-        # only overrides the lengths it sets to something other than 0.
-        prefix_length, lengths = serials.from_settings(
-            config.serial_settings(), prefix_length, lengths)
+        # The rule is a constant in shared/serials.py; this station may pin a length in its
+        # own [serial] section, and from_settings lays that over the shared one.
+        prefix_length, lengths = serials.line_rules(config.serial_settings())
         self.serials = SerialRules(prefix_length, lengths) if lengths else None
 
     def load_work_orders(self):

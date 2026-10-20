@@ -17,5 +17,5 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from shared.serials import (            # noqa: E402,F401
     CONFIG_KEYS, DEFAULT_LENGTHS, DEFAULT_PREFIX_LENGTH, KIND_BATTERY, KIND_PART,
-    KIND_PRODUCT, KINDS, SerialProblem, SerialRules, from_settings,
+    KIND_PRODUCT, KINDS, SerialProblem, SerialRules, from_settings, line_rules,
 )

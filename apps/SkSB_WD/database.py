@@ -4,6 +4,8 @@ import pandas as pd
 import psycopg2
 from psycopg2.extras import execute_values
 
+import config
+
 # Connection trouble, as opposed to data that was rejected. The scanner keeps the
 # export file in place for these, so the next start retries it.
 TRANSIENT_DB_ERRORS = (psycopg2.OperationalError, psycopg2.InterfaceError)
@@ -212,7 +214,7 @@ def local_moment(timestamp):
     return timestamp.to_pydatetime().astimezone()
 
 
-def _write_unit(conn, battery_id, part, welding_time, employee_id, expected):
+def _write_unit(conn, battery_id, part, welding_time, employee_id, expected, revision_ver):
     """Write one unit: one wd_result row plus all wd_detail rows, in its own transaction.
 
     battery_id is the serial number the operator entered; it is the value stored
@@ -235,14 +237,16 @@ def _write_unit(conn, battery_id, part, welding_time, employee_id, expected):
                 raise UnitAlreadyPassed('already pass=TRUE')
 
             cur.execute(
-                'INSERT INTO wd_result (battery_id, employee_id, produced_time, pass)'
-                ' VALUES (%s, %s, %s, %s)'
+                'INSERT INTO wd_result (battery_id, employee_id, produced_time, pass,'
+                ' revision_ver)'
+                ' VALUES (%s, %s, %s, %s, %s)'
                 ' ON CONFLICT (battery_id) DO UPDATE SET'
                 '   employee_id = EXCLUDED.employee_id,'
                 '   produced_time = EXCLUDED.produced_time,'
-                '   pass = EXCLUDED.pass'
+                '   pass = EXCLUDED.pass,'
+                '   revision_ver = EXCLUDED.revision_ver'
                 ' RETURNING id',
-                (battery_id, employee_id, produced_time, passed),
+                (battery_id, employee_id, produced_time, passed, revision_ver or None),
             )
             wd_result_id = cur.fetchone()[0]
             cur.execute('DELETE FROM wd_detail WHERE wd_result_id = %s', (wd_result_id,))
@@ -293,6 +297,9 @@ def upload_to_db(df, cfg, expected_numbers):
         raise ValueError(f'Welding_Time could not be parsed, for example: {bad}')
 
     employee_id = str(df['EmployeeID'].iloc[0])
+    # One read for the whole upload: every unit in one export was welded by the same
+    # build, and a config edit landing mid-upload must not split a file across revisions.
+    revision_ver = config.revision(cfg)
 
     written, problems = [], []
     conn = psycopg2.connect(**build_pg_dsn(cfg))
@@ -302,7 +309,8 @@ def upload_to_db(df, cfg, expected_numbers):
             battery_id = str(battery_id)
             try:
                 passed = _write_unit(conn, battery_id, part, welding_time,
-                                     employee_id, expected_numbers.get(battery_id))
+                                     employee_id, expected_numbers.get(battery_id),
+                                     revision_ver)
             except UnitAlreadyPassed as e:
                 conn.rollback()
                 problems.append((battery_id, str(e)))

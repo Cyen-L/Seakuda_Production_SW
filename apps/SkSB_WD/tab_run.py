@@ -7,7 +7,7 @@ from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel,
                              QLineEdit, QComboBox, QPushButton, QGroupBox, QMessageBox)
 
-from config import load_config
+from config import load_config, revision as configured_revision
 from database import (employee_status, fetch_employees, fetch_battery_model_for_serial,
                       fetch_battery_models_for_serials, find_already_passed,
                       find_missing_station_results, find_work_orders_without_a_battery)
@@ -50,6 +50,14 @@ def check_parameters(cfg, serials, employee_id, products):
     an operator-readable reason when it may not, and lets database trouble
     propagate unchanged.
     """
+    # Every wd_result row names the revision it was welded under, so the batch cannot
+    # start without one. Checked before anything is read from the database: it is a
+    # local setting, and finding it out later would only waste the operator's time.
+    if not configured_revision(cfg):
+        raise StartBlocked('config.ini [App] revision is not a number - give the revision '
+                           'this copy runs as a whole number (see db/docs/revision_policy.md) '
+                           'before welding')
+
     # The employee has to exist and be allowed at this station. Normally the id
     # comes out of the dropdown, but the dropdown falls back to manual entry when
     # the database was unreachable at start up - and wd_result.employee_id has a

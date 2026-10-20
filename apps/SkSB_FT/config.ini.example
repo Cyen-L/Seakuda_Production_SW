@@ -10,6 +10,13 @@ dbname = production_db
 user = seakuda_ft
 password =
 
+[app]
+# The revision number this copy runs (1, 2, 3 ... counted per station) - see db/docs/revision_policy.md. Every
+# ft_result row names it, and Run stays disabled while it is not a whole number. The revision
+# covers the step table and the limits below too, so changing either (or swapping
+# steps_csv for another program) means releasing a new revision.
+revision = 1
+
 [test]
 # The step table this station runs, relative to this folder (or an absolute path).
 # It is the tester's own CSV: Step,Enabled,Device,Action,Command,...

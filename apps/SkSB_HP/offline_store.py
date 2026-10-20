@@ -3,9 +3,10 @@
 The station has to be able to run and record a pass with the database unreachable,
 so everything it needs lives in local CSVs under data/:
 
-  employee.csv / serial_rule.csv / model.csv / product_item.csv
+  employee.csv / model.csv / product_item.csv
       cache copies (database -> local). product_item.csv holds the serials of the
       finished products, so "this serial was built" can still be checked offline.
+      The serial *shape* needs no cache: it is a constant in shared/serials.py.
   hp_result.csv / hp_detail.csv
       upload queues (local -> database), removed as they upload.
 
@@ -27,7 +28,10 @@ import time
 import psycopg2
 
 import paths
+import serials
 from serials import KIND_PRODUCT
+from config import CONFIG_FILE, revision
+from shared import release
 
 # The stations write local wall-clock timestamps and the columns are timestamptz,
 # so the session has to be told which zone that is (the server runs on UTC).
@@ -41,7 +45,6 @@ OFFLINE_BACKOFF = 5
 
 # --- local CSV files ---
 EMPLOYEE_CSV = 'employee.csv'
-SERIAL_RULE_CSV = 'serial_rule.csv'
 MODEL_CSV = 'model.csv'
 PRODUCT_ITEM_CSV = 'product_item.csv'
 HP_RESULT_CSV = 'hp_result.csv'
@@ -51,10 +54,10 @@ HP_DETAIL_CSV = 'hp_detail.csv'
 # hp_access and active.
 EMPLOYEE_HEADER = ['id', 'name', 'bs_access', 'pc_access', 'wd_access', 'bc_access',
                    'ft_access', 'hp_access', 'active']
-SERIAL_RULE_HEADER = ['kind', 'prefix_length', 'length']
 MODEL_HEADER = ['id', 'name', 'kind']
 PRODUCT_ITEM_HEADER = ['serial']
-HP_RESULT_HEADER = ['employee_id', 'product_serial', 'produced_time', 'pass']
+HP_RESULT_HEADER = ['employee_id', 'product_serial', 'produced_time', 'pass',
+                    'revision_ver']
 # A run is linked to its header by (product_serial, produced_time); `step` is the
 # run's ordinal, `test_kind` is ACW, DCW or GB, `set_value` the applied voltage (kV) or
 # current (A), `high_limit` the limit the run was programmed with (mA or mΩ - from the
@@ -225,16 +228,16 @@ class OfflineStore:
 
     # --------------------------- cache sync (DB) ----------------------------
     def sync_cache(self):
-        """Refresh the employee / serial-rule / model / product caches. True when it ran."""
+        """Refresh the employee / model / product caches. True when it ran."""
         conn = self.connect()
         if conn is None:
             return False
         try:
             cur = conn.cursor()
             self._sync_employees(cur)
-            self._sync_serial_rules(cur)
             self._sync_models(cur)
             self._sync_product_items(cur)
+            self._check_release(cur)
             cur.close()
             return True
         except Exception as exc:
@@ -251,11 +254,6 @@ class OfflineStore:
         rows = [dict(zip(EMPLOYEE_HEADER, row)) for row in cur.fetchall()]
         _write_csv_atomic(EMPLOYEE_CSV, EMPLOYEE_HEADER, rows)
 
-    def _sync_serial_rules(self, cur):
-        cur.execute('SELECT ' + ', '.join(SERIAL_RULE_HEADER) + ' FROM serial_rule')
-        rows = [dict(zip(SERIAL_RULE_HEADER, row)) for row in cur.fetchall()]
-        _write_csv_atomic(SERIAL_RULE_CSV, SERIAL_RULE_HEADER, rows)
-
     def _sync_models(self, cur):
         cur.execute('SELECT ' + ', '.join(MODEL_HEADER) + ' FROM model')
         rows = [dict(zip(MODEL_HEADER, row)) for row in cur.fetchall()]
@@ -267,6 +265,16 @@ class OfflineStore:
                     ' WHERE m.kind = %s', (KIND_PRODUCT,))
         rows = [{'serial': row[0]} for row in cur.fetchall()]
         _write_csv_atomic(PRODUCT_ITEM_CSV, PRODUCT_ITEM_HEADER, rows)
+
+    def _check_release(self, cur):
+        """Report a settings/revision mismatch once, through the usual alert path.
+
+        This station keeps running: the [hipot]/[ground] program is what it must have, and
+        stopping the line over a paperwork gap costs more than the warning is worth.
+        """
+        message = release.check_ledger(cur, 'hp', revision(), CONFIG_FILE)
+        if message:
+            self._note_permanent(message)
 
     # -------------------------------- reads --------------------------------
     def load_employees(self):
@@ -288,16 +296,12 @@ class OfflineStore:
                 if _to_bool(row.get('hp_access')) and _to_bool(row.get('active'), default=True)]
 
     def serial_rules(self):
-        """(prefix_length, {kind: length}) from the cache, or (None, {}) when it holds none."""
-        prefix_length, lengths = None, {}
-        for row in _read_csv(SERIAL_RULE_CSV, SERIAL_RULE_HEADER):
-            kind = (row.get('kind') or '').strip()
-            length = _to_int(row.get('length'), None)
-            if kind and length:
-                lengths[kind] = length
-                if prefix_length is None:
-                    prefix_length = _to_int(row.get('prefix_length'), None)
-        return prefix_length, lengths
+        """(prefix_length, {kind: length}) for the line - see shared/serials.py.
+
+        No per-station pins here: this station's [serial] section already holds the
+        instrument link settings, so the shared rule is used as it stands.
+        """
+        return serials.line_rules()
 
     def known_models(self):
         """{kind: {model id}} from the cache, which a scanned code's prefix is checked against."""
@@ -345,6 +349,9 @@ class OfflineStore:
                             cannot fix; the caller has to tell the operator.
         """
         detail = None
+        # Read once, so the row and its queued copy name the same revision even if
+        # config.ini is edited while the station sits on the offline path.
+        revision_ver = revision()
         conn = self.connect()
         if conn is not None:
             try:
@@ -352,10 +359,12 @@ class OfflineStore:
                     with conn.cursor() as cur:
                         cur.execute(
                             'INSERT INTO hp_result (employee_id, product_serial,'
-                            ' produced_time, pass) VALUES (%s, %s, %s, %s)'
+                            ' produced_time, pass, revision_ver)'
+                            ' VALUES (%s, %s, %s, %s, %s)'
                             ' ON CONFLICT (product_serial, produced_time) DO NOTHING'
                             ' RETURNING id',
-                            (employee_id, product_serial, produced_time, passed))
+                            (employee_id, product_serial, produced_time, passed,
+                             revision_ver or None))
                         row = cur.fetchone()
                         if row is None:             # already there - re-running is idempotent
                             cur.execute(
@@ -380,15 +389,18 @@ class OfflineStore:
                 conn.close()
 
         # Offline, or the online write failed: buffer it locally instead of losing it.
-        self._queue_result(employee_id, product_serial, produced_time, passed, steps)
+        self._queue_result(employee_id, product_serial, produced_time, passed, steps,
+                           revision_ver)
         return ('queue', detail)
 
-    def _queue_result(self, employee_id, product_serial, produced_time, passed, steps):
+    def _queue_result(self, employee_id, product_serial, produced_time, passed, steps,
+                      revision_ver=''):
         _append_csv(HP_RESULT_CSV, HP_RESULT_HEADER, {
             'employee_id': employee_id or '',
             'product_serial': product_serial,
             'produced_time': produced_time,
             'pass': passed,
+            'revision_ver': revision_ver,
         })
         for ordinal, step in enumerate(steps, start=1):
             _append_csv(HP_DETAIL_CSV, HP_DETAIL_HEADER, {
@@ -431,11 +443,13 @@ class OfflineStore:
                 # (product_serial, produced_time) is unique, so a row the server already
                 # holds drains from the queue instead of failing forever on the constraint.
                 cur.execute(
-                    'INSERT INTO hp_result (employee_id, product_serial, produced_time, pass)'
-                    ' VALUES (%s, %s, %s, %s)'
+                    'INSERT INTO hp_result (employee_id, product_serial, produced_time, pass,'
+                    ' revision_ver)'
+                    ' VALUES (%s, %s, %s, %s, %s)'
                     ' ON CONFLICT (product_serial, produced_time) DO NOTHING',
                     (row.get('employee_id') or None, row.get('product_serial'),
-                     row.get('produced_time'), _to_bool(row.get('pass'))))
+                     row.get('produced_time'), _to_bool(row.get('pass')),
+                     row.get('revision_ver') or None))
                 conn.commit()
                 cur.close()
             except Exception as exc:

@@ -14,12 +14,10 @@
 -- migration, so those three checks stopped meaning anything; the ones below are against
 -- the current schema. See section 4 of README.md for what each table is.
 
--- 1) A model kind with no serial_rule row: BC could not tell how long its serial is.
-SELECT 'model.kind has no serial_rule' AS problem, m.kind, count(*) AS models
-FROM model m
-WHERE NOT EXISTS (SELECT 1 FROM serial_rule r WHERE r.kind = m.kind)
-GROUP BY m.kind;
-
+-- 1) RETIRED 2026-10-20: "a model kind with no serial_rule row". The shape of a serial is a
+--    constant in shared/serials.py now, so there is no table to compare against. Every kind
+--    the apps know is defined there; nothing in the database can be out of step with it.
+--
 -- 2) A model that reaches more than one battery: model_battery is then ambiguous, and BS
 --    reads a single row for the test parameters, so it would silently settle on one.
 SELECT 'model reaches more than one battery' AS problem, mb.model_id,
@@ -28,19 +26,12 @@ FROM model_battery mb
 GROUP BY mb.model_id
 HAVING count(*) > 1;
 
--- 3) A battery model with no spec: BS has no cell count or limits to test it against.
-SELECT 'battery model without a battery_spec' AS problem, m.id, m.name
-FROM model m
-WHERE m.kind = 'battery'
-  AND NOT EXISTS (SELECT 1 FROM battery_spec s WHERE s.model_id = m.id);
-
--- 4) A spec hung on something that is not a battery (the composite foreign key already
---    forbids it - this is the readable version of that guarantee).
-SELECT 'battery_spec on a model that is not a battery' AS problem,
-       s.model_id, m.kind
-FROM battery_spec s
-JOIN model m ON m.id = s.model_id
-WHERE m.kind <> 'battery';
+-- 3) RETIRED 2026-10-20: "a battery model with no battery_spec".
+-- 4) RETIRED 2026-10-20: "a battery_spec hung on a non-battery".
+--    The specs live in shared/data/battery_spec.json now, so SQL cannot see them. The same
+--    two questions are answered by `python db/ops/check_specs.py`, which reads the file and
+--    asks the database for the battery models: run it after adding a model, and before a
+--    release. BS also refuses to start a test for a battery whose spec it does not carry.
 
 -- 5) A cycle in the BOM. model_battery dedupes, so it still terminates, but the BOM is
 --    wrong and the recursion in every reader would be walking nonsense.
@@ -78,6 +69,28 @@ SELECT 'item.serial does not start with item.model_id' AS problem,
        i.serial, i.model_id, left(i.serial, 6) AS serial_prefix
 FROM item i
 WHERE left(i.serial, 6) <> i.model_id;
+
+-- 8) A revision a result row names, that the release ledger does not hold. The stations
+--    do not check the ledger themselves - BS and HP queue results while the database is
+--    unreachable, and a rejected insert would jam that queue for ever - so this is where
+--    a missing registration surfaces. Zero rows means every revision in the tables was
+--    released and recorded; a row here is either a ledger gap or someone editing a
+--    station's config.ini without releasing anything. See db/docs/revision_policy.md.
+--    The ledger is keyed by (station, ver): the station comes from which table the row is
+--    in, and MUST be part of the join - BS rev 7 and HP rev 7 are different releases.
+SELECT 'revision_ver is not in the revision ledger' AS problem,
+       r.station, r.revision_ver, count(*) AS result_rows
+FROM (
+        SELECT 'bs' AS station, revision_ver FROM bs_result
+        UNION ALL SELECT 'pc', revision_ver FROM pc_result
+        UNION ALL SELECT 'wd', revision_ver FROM wd_result
+        UNION ALL SELECT 'ft', revision_ver FROM ft_result
+        UNION ALL SELECT 'hp', revision_ver FROM hp_result
+     ) r
+WHERE r.revision_ver IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM revision v
+                  WHERE v.station = r.station AND v.ver = r.revision_ver)
+GROUP BY r.station, r.revision_ver;
 
 -- 9) A product with more than one open work order. Every station lists every open work order,
 --    so the operator has to choose between rows that mean the same thing - and BC files the

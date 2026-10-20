@@ -16,7 +16,8 @@ PC_RESULT_CSV = DATA_DIR / "pc_result.csv"
 EMPLOYEE_CSV = DATA_DIR / "employee.csv"
 OFFLINE_IMAGE_DIR = DATA_DIR / "offline_images"
 
-PC_RESULT_HEADERS = ("employee_id", "battery_id", "check_time", "force_pass", "image_file")
+PC_RESULT_HEADERS = ("employee_id", "battery_id", "check_time", "force_pass", "image_file",
+                     "revision_ver")
 EMPLOYEE_HEADERS = ("id", "name", "bs_access", "pc_access", "wd_access", "active")
 
 # Always-available local fallback employee. employee.csv mirrors this row on
@@ -52,7 +53,8 @@ def is_active(value):
 
 # -------------------- pc_result queue --------------------
 
-def append_pc_result(employee_id, battery_id, check_time, force_pass, image_bytes=None):
+def append_pc_result(employee_id, battery_id, check_time, force_pass, image_bytes=None,
+                     revision_ver=""):
     """
     Append one offline pc_result row. The image is written to its own file in
     offline_images/ and only the file name is kept in the CSV.
@@ -70,7 +72,8 @@ def append_pc_result(employee_id, battery_id, check_time, force_pass, image_byte
             writer = csv.writer(f)
             if new_file:
                 writer.writerow(PC_RESULT_HEADERS)
-            writer.writerow((employee_id, battery_id, check_time, bool(force_pass), image_file))
+            writer.writerow((employee_id, battery_id, check_time, bool(force_pass),
+                             image_file, revision_ver))
 
 
 def load_pc_results():
@@ -127,7 +130,8 @@ def sync_pc_results():
             try:
                 save_result(row.get("employee_id"), row.get("battery_id"),
                             row.get("check_time"),
-                            _to_bool(row.get("force_pass")), image_bytes)
+                            _to_bool(row.get("force_pass")), image_bytes,
+                            row.get("revision_ver"))
             except Exception as e:
                 return uploaded, e
             if image_file:

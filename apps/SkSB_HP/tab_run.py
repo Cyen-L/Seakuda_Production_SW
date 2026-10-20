@@ -60,7 +60,7 @@ class RunTab(QWidget):
     def __init__(self, store):
         super().__init__()
         self.store = store
-        self.serials = None        # built from serial_rule once the rules are loaded
+        self.serials = None        # built from shared/serials.py once the catalogue is loaded
         self.known = {}            # {kind: {model id}} read from the model catalogue
         self.thread = None         # TestThread while a pass is running
         self.product_serial = None
@@ -283,6 +283,12 @@ class RunTab(QWidget):
         employee_id = self.employee_combo.currentData()
         if not employee_id:
             self._warn("select an employee first")
+            return
+        # The result has to name the build and the [hipot]/[ground] parameters it ran
+        # under, so an unnamed copy does not test at all.
+        if not config.revision():
+            self._warn("config.ini does not give a revision number - add [app] revision "
+                       "as a whole number (see db/docs/revision_policy.md)")
             return
         if self.instrument_port is None:
             self._warn("no tester connected yet - waiting for it")

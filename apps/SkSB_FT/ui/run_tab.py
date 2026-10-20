@@ -20,6 +20,7 @@ from PyQt5.QtWidgets import (QAbstractItemView, QComboBox, QFormLayout, QGroupBo
                              QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ui.step_table import StepTable
+from config import revision as configured_revision
 
 # The whole panel is read from across the station, so the status line and the
 # buttons are larger than the application font (Arial 10).
@@ -320,7 +321,8 @@ class RunTab(QWidget):
         employee_id = self.employee_combo.currentData()
         self._employee_id = employee_id
         ready = (self._program_loaded and self._connections_ok and self._unit is not None
-                 and employee_id is not None and not self._run_active)
+                 and employee_id is not None and not self._run_active
+                 and bool(configured_revision()))
         self.start_button.setEnabled(ready)
         self.stop_button.setEnabled(self._run_active)
         self.start_button.setToolTip("" if ready else self._blocking_reason())
@@ -336,4 +338,6 @@ class RunTab(QWidget):
             return "Scan a unit serial"
         if not self._connections_ok:
             return "Not every device is connected"
+        if not configured_revision():
+            return "config.ini [app] revision is not a number - see db/docs/revision_policy.md"
         return ""

@@ -8,6 +8,7 @@ from PyQt5.QtCore import QTimer, QDateTime, pyqtSignal, Qt
 from test_session import (TestSession, Status, Progress, CellPassed, TestFinished,
                           PLACE_BATTERY, WAIT_BATTERY, HOLDING, REMOVE_BATTERY,
                           OUT_OF_RANGE, RANGE_OVER, dispersion)
+from utils import revision as configured_revision
 
 
 class RefreshableComboBox(QComboBox):
@@ -341,6 +342,19 @@ class RecordTab(QWidget):
             QMessageBox.warning(self, "Warning", "Please select a valid Employee.")
             return
 
+        # The result row has to name the revision it was made under. Without one the
+        # station cannot say which build and which limits produced it, so it does not run.
+        if not configured_revision():
+            self.activity_occurred.emit("Test start rejected", "No revision configured.")
+            QMessageBox.warning(
+                self, "Warning",
+                "config.ini does not name a revision number for this station.\n\n"
+                "Add the released revision under [app], for example:\n"
+                "    revision = 1\n\n"
+                "See db/docs/revision_policy.md for when a new revision is released."
+            )
+            return
+
         if not self.part_id:
             self.activity_occurred.emit("Test start rejected", "No part selected.")
             QMessageBox.warning(self, "Warning", "Please select a valid Part ID.")
@@ -349,13 +363,15 @@ class RecordTab(QWidget):
         # Load product parameters from `product` table
         self.part_data = self.load_product_params(self.part_id)
         if self.part_data is None:
-            # Reachable when a work order was chosen from a cache written before the station
-            # started filtering them: the parameters live on the battery model.
+            # Either the work order's product holds no battery (the parameters live on the
+            # battery model), or this build carries no spec for that battery. Both are
+            # refused here rather than tested against empty limits.
             self.activity_occurred.emit("Test start rejected", f"No parameters for {self.part_id}.")
             QMessageBox.warning(self, "Warning",
                                 f"No parameters for product {self.part_id}.\n"
                                 f"BS sorts batteries, so its work order has to be one built "
-                                f"from a battery.")
+                                f"from a battery - and this build of the station needs a spec "
+                                f"for that battery in shared/data/battery_spec.json.")
             return
 
         # The code has to be the battery this work order is built from - the one whose spec
