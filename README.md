@@ -111,10 +111,10 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 
 【db/sql/】  （要建/重建库看 db/sql/README.md，那里有实测过的五步）
   README.md                脚本索引 + 从零重建步骤
-  schema.sql               全库结构（17 张表 + 1 个视图，权威 DDL；**生成的，别手改**）
+  schema.sql               全库结构（16 张表 + 1 个视图，权威 DDL；**生成的，别手改**）
   regenerate_schema.py     重新生成 schema.sql（pg_dump 输出 → 去掉 legacy_* 与 psql 元命令）
-  seed_master_data.sql     主数据：serial_rule / model / battery_spec / bom_line /
-                           employee / work_order（**不含**生产数据）
+  seed_master_data.sql     主数据：model / bom_line / employee / work_order
+                           （**不含**生产数据）
   grant_app_privileges.sql 给应用角色 seakuda 授权（ALL TABLES + 默认权限）      ✅
   station_roles.sql        六个工站各一个最小权限角色 seakuda_bs/pc/wd/hp/bc/ft     ✅
                            （2026-10-15 已建号 + 设口令，自检 0 行；每站只读、只写自己代码
@@ -184,26 +184,25 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
     sudo -u postgres psql -d production_db < xxx.sql
 
 ================================================================================
-4. 当前库结构（17 张表 + 1 个视图）
+4. 当前库结构（16 张表 + 1 个视图）
 ================================================================================
 目录（型号）—— 一个表装下零件 / 电池 / 成品
-  serial_rule  kind(part|battery|product), prefix_length, length
-               —— **序列号规则**：前 prefix_length 位是型号 id，整体 length 位。
-                  现 part 6/16、battery 6/14、product 6/20；**length = 0 表示"用默认"**
-                  （默认值写在 shared/serials.py：16 / 14 / 20），非 0 就用写的那个数。
-                  放库里而不是各应用 config，规则不会在各应用之间漂移；某工站若确有
-                  本地差异，可在它自己的 config.ini [serial] 里覆盖（同样的 0 规则）
   model        id, name, kind∈(part,battery,product)
                —— **型号目录**。id 就是序列号前 6 位，kind 决定它属于哪一类。
                   零件 410067 PCBA(BUB)…｜电池 170000 BUB40-30、170004 BAT360-8
                   ｜成品 905051 BUB、905021 48V Battery、901050 UPS、901155、
                     902011、902012、902051
-  battery_spec model_id(1:1；复合外键保证只能挂 kind='battery'), cell_count,
-               电压/电阻上下限, holding_duration, voltage/resistance_range_threshold
-               —— 电池型号的规格（只有电池有）
   bom_line     parent_model_id, component_model_id, quantity(复合PK)
                —— **规格 BOM**：某型号由哪些型号、各几个组成。**电池也是一行**，
                   不再是 product 上的一个特例列
+
+不在库里（随软件的设置）
+  serial_rule  → shared/serials.py：part 6/16、battery 6/14、product 6/20 是常量；
+                 某工站确有本地差异时在它自己的 config.ini [serial] 里覆盖（0 = 不覆盖）
+  battery_spec → shared/data/battery_spec.json：每个电池型号的 cell_count 与
+                 电压/电阻上下限。BS 用它判定，PC 只取 cell_count
+               —— 这两样是**怎么测**，不是**产出了什么**；放软件里，改一次就是一次发布，
+                  结果行的 revision_ver 才解释得了它（2026-10-20 从库里搬出）
 
 派生（视图）
   model_battery model_id, battery_model_id
@@ -215,6 +214,15 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 组织
   employee     id, name, bs_access, pc_access, wd_access, bc_access, ft_access, hp_access, active
   work_order   id, product_model_id(→model), status
+  revision     station + ver(PK), released_at, git_ref, settings_sha256, changes
+               —— **一次发布 = 软件的某个版本 + 它跑的那套测试设置**（换软件、换步骤表、
+                  改一行限值都要发新号）。**号码每站独立、从 1 起**：`(hp, 2)` 与
+                  `(bs, 2)` 是两次不相干的发布，所以结果表 join 台账时必须写
+                  `r.station = 'bs' AND r.ver = ...`。`git_ref` 指回那次交付的提交/tag，
+                  `changes` 说明比上一版改了什么，`settings_sha256` 是设置的指纹（抓
+                  "改了没发版"）。**不存参数原文** —— 参数在构建与 config.ini 里，
+                  代价见 `db/docs/revision_policy.md` §7；"参数搬进库"的方案见
+                  `db/docs/test_settings_proposal.md`（未采纳）
 
 实物 —— 一切有条码的东西都是 item
   item         id, serial(UNIQUE), model_id(→model), work_order_id(可空),
@@ -229,17 +237,20 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                   再装进别的成品。部分唯一索引 uq_composition_live 保证一个件同一
                   时刻只在一个成品里
 
-结果（bs/pc/wd 按电池序列号、hp 按成品序列号、ft 按 item.id；一测定终身 = UNIQUE）
+结果（bs/pc/wd 按电池序列号、hp 按成品序列号、ft 按 item.id；一测定终身 = UNIQUE；
+     后五张表都有 revision_ver：这一行是在哪个发布下测出来的，NULL = 该机制上线前的历史行）
   bs_result    id, employee_id, battery_id(UNIQUE, FK→item.serial), produced_time,
-               voltage[], voltage_max/min/mean/range, resistance[], 同名统计
+               voltage[], voltage_max/min/mean/range, resistance[], 同名统计, revision_ver
                —— **BS = Battery Sorting，无 pass/fail；能进表即通过**
-  pc_result    id, employee_id, battery_id(UNIQUE, FK→item.serial), produced_time, force_pass
+  pc_result    id, employee_id, battery_id(UNIQUE, FK→item.serial), produced_time, force_pass,
+               revision_ver
                —— PC 无 Fail；force_pass = 人工强制通过（覆盖视觉误判）
   pc_image     pc_result_id(PK), image_bytes   —— 每张 PC 检测一张图（1:1）
-  wd_result    id, employee_id, battery_id(UNIQUE, FK→item.serial), produced_time, pass
+  wd_result    id, employee_id, battery_id(UNIQUE, FK→item.serial), produced_time, pass,
+               revision_ver   —— 重传同一颗电池时这一列随 pass 一起被覆盖
   wd_detail    wd_result_id + wd_num(PK), 焊点坐标/电流/电压/功率/电阻/压力, result∈(OK,NG)
   ft_result    id, employee_id, item_id(FK→item.id), test_type(PCBA/Functional),
-               produced_time, pass
+               produced_time, pass, revision_ver
                —— 允许同一台多次；幂等键 UNIQUE(item_id, produced_time)
                   **挂 item.id，不挂 item.serial**：测试程序印在报告上的号码有时会丢位
                   （410141 少一位、905021/905051 只剩中间一段），只有 item 行可信
@@ -248,7 +259,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                info, test_item, test_description
                —— 测试程序那一行日志整行入表。测量列是**文本**：一步可能报几个值
                   （逗号/分号分开），而且测试程序怎么写就怎么存（如 4.505972E+01）
-  hp_result    id, employee_id, product_serial(FK→item.serial), produced_time, pass
+  hp_result    id, employee_id, product_serial(FK→item.serial), produced_time, pass,
+               revision_ver
                —— 成品 HiPot 电气安全测试（SkSB_HP）；整机判定；允许同一序列号多次
   hp_detail    hp_result_id + step(PK：第几次 run), test_kind∈(ACW,DCW,GB), set_value,
                high_limit, measured_value, test_time, pass
@@ -263,16 +275,19 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   fk_bs/pc/wd_result_item  battery_id → item.serial（结果挂"那件实物"）
   fk_ft_result_item        item_id → item.id
   fk_hp_result_item        product_serial → item.serial；uq_hp_result_serial_time(序列号,时间)
-  ck_model_kind、fk_battery_spec_model（规格只能挂电池型号）、ck_bom_line_not_self
+  ck_model_kind、ck_bom_line_not_self
   ck_composition_window（removed_at ≥ installed_at）、ck_composition_not_self
-  uq_ft_result_item_time、ck_hp_detail_test_kind（ACW/DCW/GB）、ck_wd_detail_result、ck_battery_spec_*
+  uq_ft_result_item_time、ck_hp_detail_test_kind（ACW/DCW/GB）、ck_wd_detail_result
   idx_*_produced_time（bs/pc/wd）、idx_*_employee、idx_wd_detail_welding_time、
   idx_item_model、idx_item_wo、idx_composition_parent/component
 
 遗留
-  legacy_*     迁移前的 9 张表（product_unit / bc_assembly / part_unit /
+  （无）       迁移前的 9 张旧表（product_unit / bc_assembly / part_unit /
                unit_subassembly / part / battery_model / product / product_part /
-               product_subassembly）**改名保留、未删除**；跑顺一段时间后可整批 DROP
+               product_subassembly）在 item/composition 迁移时改名为 legacy_* 保留作
+               回滚路径；**2026-10-20 已整批 DROP**（drop_legacy_tables_migration.sql）。
+               删前快照：`backups/legacy_before_drop_20261020/`（6 张非空表共 87 行 CSV
+               + RESTORE.md）+ 服务器每日 dump。库内不再有 legacy_*
 
 ================================================================================
 5. 变更历史（时间线，均已执行）
@@ -418,6 +433,43 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
      追记 —— step 挪进 config.ini 之后，`[hipot] kind = DCW` 就得能记下来）。单位不变，
      DCW 的漏电流与 ACW 一样按 mA 记（列注释同步更新）。**只有 CHECK 和注释变，一行数据
      都没动，存量 ACW/GB 行照旧。**                                             ✅ 已执行
+(36) 修订管理（2026-10-20，脚本 revision_migration.sql）：
+     - 新表 `revision` —— 发布台账：一次 revision = 某工站的一次 "软件 + 测试设置"
+       整体发布；号码每站独立（`(station, ver)` 联合主键），`git_ref` 指回构建，
+       `changes` 说明比上一版改了什么，`settings_sha256` 是设置指纹
+     - 五张结果表加 `revision_ver`（bs/pc/wd/ft/hp）：每行结果写明它当时用的版本；
+       **不加外键**（BS/HP 离线排队，未登记版本不能把测量卡死）、不改 NOT NULL
+     - 五个工站改成读 `[app] revision`（WD 是 `[App]`，值是**整数**）并写入结果行；
+       **没写或不是整数就不让开工**
+     - 顺带补两处 employee 漏写：BS 登记电池 `item`、BC 建零件 `item` 时写
+       `registered_by`（此前这两处是 NULL）
+     - 文档：`db/docs/revision_policy.md`（发布流程 + 核对查询）；
+       `db/docs/test_settings_proposal.md`（参数入库方案，**未采纳**，存档）
+     - `db/sql/seed_revisions.sql`：首批 5 条台账（各站 2026-11-1，settings_text 是
+       发布时配置段的原文 + 引用文件的 sha256；WD 段里的口令已打码）
+     - `preflight_checks.sql` 第 8 条：结果表里有、台账里没有的版本                ✅
+(37) 清理库结构（2026-10-20，脚本 drop_legacy_tables_migration.sql）：
+     - DROP 9 张 legacy_*（item/composition 迁移的回滚快照）。删前把 6 张非空表共 87 行
+       导成 CSV 存 `backups/legacy_before_drop_20261020/`（含 RESTORE.md），另有服务器
+       每日 dump 兜底；`legacy_product_unit` 那 53 行是旧结构的最后一份副本
+     - 随后 `VACUUM (ANALYZE)` 全库：此前 17 张表从没被 ANALYZE 过（reltuples = -1），
+       现在业务表都已有统计信息
+     - 顺带查清一条权限事实：库 production_db 的属主是 **seakuda**（表属主是 postgres），
+       所以 seakuda 能 DROP 却不能 ALTER。见 station_roles.sql 末尾                  ✅
+(38) 测试设置搬进软件（2026-10-20）：
+     - `battery_spec` → `shared/data/battery_spec.json`（BS 的限值、PC 的电芯数），
+       `serial_rule` → `shared/serials.py`（长度与前缀是常量，各站可 [serial] 覆盖）。
+       理由：它们是**怎么测**；放库里就能在不发版本的情况下改限值，让历史
+       `bs_result` 的含义被悄悄改写。搬进软件后 revision_ver 才解释得了那一行
+     - 顺手去掉 PC 的 `EXPECTED_CELL_COUNT = 28` 硬编码（改读 spec），BS 也不再缓存
+       `serial_rule.csv`（少一层离线缓存与失败模式）
+     - `shared/release.py`：把「该站与机器无关的设置 + 随包文件」编成快照与 sha256，
+       与 `revision` 台账比对；BS/HP 启动同步缓存时比对并向 Log 报警（不拦开工），
+       `db/ops/check_specs.py` 可对任意站单独查
+     - `seed_revisions.sql` 改为由 shared/release.py 生成（快照含 spec / 布局哈希）；
+       `revision_fingerprint_migration.sql` 刷新了五行的旧快照（当时无结果引用它们）
+     - 删表脚本 `drop_master_config_tables_migration.sql` 已写好，**待各站换新程序后执行**
+                                                                                     ⬜
 
 ================================================================================
 6. 关键设计决策
@@ -428,7 +480,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   - 一测定终身：结果表 battery_id UNIQUE，不返修复测
   - 一个工单→一种成品型号，产出 n 个同型号成品；**一个成品→一颗电池**
     （所以 `model_battery` 每个型号最多一行，BS 一次就能取到唯一那份参数）
-  - 型号只有一种：`model`（id=6 位前缀 + name + kind）；电池的规格另放 `battery_spec`。
+  - 型号只有一种：`model`（id=6 位前缀 + name + kind）；电池的**规格随软件走**
+    （`shared/data/battery_spec.json`，2026-10-20 从库里搬出）。
     电池型号（170000=BUB40-30、170004=BAT360-8）只是 kind='battery' 的型号，
     **不是 product**；成品是装配出来的东西（905051 BUB、905021 48V Battery、901050 UPS…）
   - 一个型号要用什么，写在 `bom_line`（零件、电池、子产品都是它的一行）
@@ -445,22 +498,36 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   - 一个实物一条 `item` 行：零件实例、电池、成品**同一种东西**（BS 登记电池、
     BC 分配成品序列号）；"谁在谁里面"是 `composition`，**带时间、只增不改**——
     拆下来填 `removed_at`，履历保留，同一个件可以再装进别的成品
+  - **修订（revision）= 软件 + 测试设置的一次整体发布**：换软件、换步骤表、改一行限值
+    都要发新版本号（**每站从 1 起的整数**，`(station, ver)` 是主键），每行结果用
+    `revision_ver` 写明它当时的版本。值放各站 `config.ini`（`[app] revision`，WD 是
+    `[App]`），**没写或不是整数就不让开工**——宁可当场停一分钟改配置，也不要写一行
+    事后对不上任何发布的结果。台账在 `revision` 表：`git_ref` 指回构建、`changes`
+    说明改了什么、`settings_sha256` 是设置指纹；**不加外键**（BS/HP 离线排队，未登记
+    版本不能把已测出的数据卡在队列里）。流程与核对见 `db/docs/revision_policy.md`
+  - 测试设置**运行时只读 config.ini**，不从库下发；"搬进库"的方案 2026-10 被产线否决，
+    完整设计与否决理由存档在 `db/docs/test_settings_proposal.md`（含什么条件下值得重开）
+  - 员工**六个工站都记**：结果表 `employee_id`、`item.registered_by`、
+    `composition.installed_by / removed_by`；明细表不记（跟着头行走）
   - 电池不再是特例：它是 `bom_line` 里的一行（`model.kind='battery'`），
     `product.battery_model_id` 已退役；**返修**（拆件、换件、修好再用）由此成立
   - 时间戳：列一律 timestamptz；**服务器保持 Etc/UTC**，所有应用都在连接时显式
     `-c timezone=Asia/Kuala_Lumpur`（应用写的是本地墙钟时间，不设就会整体偏 8 小时；
     cron/看板用服务器 now() 时尤其要对齐）
-  - 规则与"哪一天"都放库里，不放各应用的 config 或查询者脑子里：序列号形状在
-    `serial_rule`（part 6/16、battery 6/14、product 6/20；**length = 0 表示"用默认"**，
-    默认值写在 shared/serials.py：16 / 14 / 20），各工站跑同一段校验代码，BS / HP 还把
-    规则随缓存同步下来、断网照验；**只有某工站确实需要不同长度时**才在它自己的
-    config.ini `[serial]` 里覆盖（非 0 生效，0 或不写 = 不覆盖）。
+  - **"产出了什么"进库，"怎么测"进软件**（2026-10-20 定）：型号目录、BOM、工单、员工、
+    实物与结果都在库里；序列号形状（`shared/serials.py`）与电池规格
+    （`shared/data/battery_spec.json`）随软件发布。理由是历史可解释：库里的限值能被
+    在不发版的情况下改掉，而软件的版本就是 revision，`revision_ver` 因此真的能说明
+    一行结果当时是怎么判的。某工站确有不同长度时，仍只在它自己的 config.ini
+    `[serial]` 里覆盖（非 0 生效，0 或不写 = 不覆盖），各站跑同一段校验代码。
     「电池会不会装进这个成品」在视图 `model_battery`（顺着子成品递归 —— 单层 join 看不见
     UPS 的电池，它藏在 BUB 里）。
     「哪一天」用生成列 `produced_on` / `welding_on` / `registered_on`，**不要用
     `produced_time::date`** —— 后者会随查询者的会话时区给出不同的"天"（应用连的是本地
     时区，看板/psql 连的是 UTC）
-  - 不做的：审计列、employee 停用标记之外的可选项、阈值版本化
+  - 不做的：审计列、employee 停用标记之外的可选项。
+    ※ 「阈值版本化」原在这条清单里，2026-10-20 起改为上面的 revision 机制 ——
+      结果行只记版本号；参数原文不进台账（见 revision_policy.md §7），台账用 `changes` 说明改了什么
   - 图片**留在库里**（`pc_image.image_bytes`，2026-10-07 决定）：省掉文件系统与库两份
     存储的同步成本。代价是备份/恢复体积随图片长（约 49 kB/张），到量了再谈出库或归档
 
@@ -506,7 +573,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 [中] 运维：补跑首次备份；配 NTP；确认归档计数增长
 [中] 看板：跑 dashboard_readonly_role.sql + ops_metrics.sql；装 Grafana/Metabase
 [中] 看板/查询已按新结构改过（metabase_queries.sql），部署时用那一份
-[中] 跑顺一段时间后，DROP 掉 9 张 legacy_* 表
+[已解决] 跑顺一段时间后，DROP 掉 9 张 legacy_* 表（2026-10-20 已执行；删前 CSV 快照在
+     backups/legacy_before_drop_20261020/，随后 VACUUM (ANALYZE) 补齐全库统计信息）
 [低] 约束/序列名 "1" 后缀清理
 [低] 环检测：composition 目前只防了自引用，没防 A⊃B⊃A
 [已解决] FT 工站应用已建（`apps/SkSB_FT`，2026-10-14/15）：Run（Connection / Product &

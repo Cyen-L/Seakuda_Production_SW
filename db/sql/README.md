@@ -12,11 +12,16 @@
 # 1) 建库
 sudo -u postgres createdb production_db
 
-# 2) 表结构 —— 17 张表 + 1 个视图（model_battery）
+# 2) 表结构 —— 16 张表 + 1 个视图（model_battery）
 sudo -u postgres psql -d production_db -f db/sql/schema.sql
 
-# 3) 主数据 —— 序列号规则 / 型号 / 电池规格 / BOM / 员工 / 工单
+# 3) 主数据 —— 型号 / BOM / 员工 / 工单
+#    （序列号规则与电池规格不在这里：它们随软件走，见 shared/serials.py 与
+#      shared/data/battery_spec.json）
 sudo -u postgres psql -d production_db -f db/sql/seed_master_data.sql
+
+# 3b) 可选：首批 revision 台账（想让 preflight 第 8 条从一开始就干净就跑它）
+sudo -u postgres psql -d production_db -f db/sql/seed_revisions.sql
 
 # 4) 授权 —— 分两种账号，别再一律用 seakuda
 #    4a) 六个工站：各一个最小权限角色 seakuda_bs/pc/wd/hp/bc/ft
@@ -53,10 +58,11 @@ composition / 各结果表）故意不在 seed 里**，重建出来就是干净�
 
 | 文件 | 用途 | 什么时候用 |
 |---|---|---|
-| `schema.sql` | 全库结构（17 张表 + 视图 `model_battery`，权威 DDL，**生成的，别手改**） | 建新库 |
+| `schema.sql` | 全库结构（16 张表 + 视图 `model_battery`，权威 DDL，**生成的，别手改**） | 建新库 |
 | `regenerate_schema.py` | 重新生成 `schema.sql`（pg_dump 输出 → 去掉 `legacy_*` 与 psql 元命令） | 改完结构之后 |
 | `import_ft_csvs.py` | 把 `temp/` 下测试程序导出的 CSV 导成 `ft_result` / `ft_detail` | 一次性；导入前 `ft_result` 必须是空的 |
-| `seed_master_data.sql` | 主数据：serial_rule / model / battery_spec / bom_line / employee / work_order | 建新库 |
+| `seed_master_data.sql` | 主数据：model / bom_line / employee / work_order | 建新库 |
+| `seed_revisions.sql` | 首批 5 条 revision 台账（BS/PC/WD/FT/HP 各 ver=1，含 fingerprint 与 changes），幂等 | 跑完 revision_migration.sql 之后 |
 | `grant_app_privileges.sql` | 给 `seakuda` 授权（含 `ALTER DEFAULT PRIVILEGES`） | 建新库 / 加表之后 |
 | `station_roles.sql` | 六个工站各一个最小权限角色 `seakuda_bs/pc/wd/hp/bc/ft`（每站只读、只写自己用到的表；只有 `seakuda_wd` 拿到 `wd_result` 的 UPDATE 与 `wd_detail` 的 DELETE）；`SkSB_Main` 继续用宽权限的 `seakuda` | 收紧工站权限时 |
 | `preflight_checks.sql` | 只读数据预检（迁移前 / 改完主数据后都能跑；第 7 条会报出库里遗留的测试行） | 排障 / 做迁移前 |
@@ -94,6 +100,18 @@ ft_tables_migration.sql              FC 站改名 FT；DROP 空的 fc_result / f
                                      ft_access；ops_metrics.fc_rows → ft_rows        ✅ 已执行
 hp_detail_dcw_kind_migration.sql     hp_detail.test_kind 的 CHECK 从 (ACW,GB) 扩到
                                      (ACW,DCW,GB)（DC 耐压；app 侧 config.ini 配 kind）
+revision_migration.sql               修订管理：新表 revision（发布台账：(station, ver)
+                                     主键，git_ref / changes / settings_sha256）+
+                                     五张结果表的整数 revision_ver 列。
+                                     见 db/docs/revision_policy.md；参数入库的方案见
+                                     db/docs/test_settings_proposal.md（未采纳）
+drop_legacy_tables_migration.sql      删掉 9 张 legacy_*（item/composition 迁移的回滚
+                                     快照）。不可逆，删前先 pg_dump；删后用
+                                     VACUUM (ANALYZE) 补统计信息                    ✅ 已执行
+drop_master_config_tables_migration.sql  删掉 battery_spec 与 serial_rule：两者已改为随
+                                     软件发布（shared/data/battery_spec.json、
+                                     shared/serials.py）。**必须在所有工站换新程序之后**
+                                     再跑                                 ⬜ 待执行
 ```
 
 导完 CSV 之后（`ft_result` 必须是空的，脚本自己会检查）：
@@ -114,6 +132,8 @@ python db/sql/regenerate_schema.py /tmp/schema_dump.sql
 
 最后一条之后，`product_unit` / `bc_assembly` / `part_unit` / `unit_subassembly` /
 `part` / `battery_model` / `product` / `product_part` / `product_subassembly` 九张表
-改名为 `legacy_*` 保留（回滚用）。跑顺一段时间后整批 `DROP` 即可。
+改名为 `legacy_*` 保留（回滚用）。**2026-10-20 已被 `drop_legacy_tables_migration.sql`
+整批 DROP**（删前导出了 6 张非空表共 87 行到 `backups/legacy_before_drop_20261020/`），
+所以库内现在只有 18 张表 + 视图 `model_battery`。
 
 变更史与决策理由见根目录 `README.md` §5 / §6；交接细节见 `db/docs/PROJECT_NOTES.txt`。

@@ -58,10 +58,11 @@ and queues the result locally, uploading it once the database is back.
 OFFLINE
 -------
 Under data/ next to the executable:
-    employee.csv / serial_rule.csv / model.csv / product_item.csv
+    employee.csv / model.csv / product_item.csv
         cache copies (database -> local), refreshed every 5 minutes while online.
         product_item.csv holds the product serials, so "this serial was built" can
         still be checked with the network down.
+        The shape of a serial is not cached: it is a constant in shared/serials.py.
     hp_result.csv / hp_detail.csv
         upload queues, drained every minute while online and emptied as they upload.
         hp_result.csv is one row per pass; hp_detail.csv one row per run, linked by

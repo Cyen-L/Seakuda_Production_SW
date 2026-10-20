@@ -109,6 +109,11 @@ rem which PyInstaller's static analysis cannot follow).
 set "EXTRA="
 if /i "%APP_DIR%"=="SkSB_WD" set "EXTRA=--hidden-import xlrd"
 
+rem The battery specs are a data file inside shared\, and --paths only teaches PyInstaller
+rem about modules - a bundled shared\battery_specs.py would otherwise find no data\ beside
+rem it. The --add-data below (quoted inline, because ROOT contains spaces) ships it to the
+rem same relative place the module looks in: shared\data.
+
 rem Delete this app's previous release before packaging, so the new build starts from a
 rem clean folder. If it cannot be removed - the app is still running, or a shell/Explorer
 rem is sitting inside it - stop here rather than build on top of a folder about to be
@@ -126,7 +131,7 @@ if exist "%RELEASE_DIR%" (
 echo.
 echo ===== %APPNAME% =====
 echo Packaging with PyInstaller...
-"%PYTHON%" -m PyInstaller --name "%APPNAME%" --onedir --windowed --noconfirm --paths "%ROOT%" %EXTRA% main.py
+"%PYTHON%" -m PyInstaller --name "%APPNAME%" --onedir --windowed --noconfirm --paths "%ROOT%" --add-data "%ROOT%\shared\data;shared\data" %EXTRA% main.py
 if errorlevel 1 (
     echo PyInstaller failed for %APP_DIR%.
     popd

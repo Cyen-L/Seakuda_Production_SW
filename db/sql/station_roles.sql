@@ -60,9 +60,7 @@ GRANT USAGE ON SCHEMA public TO
 GRANT SELECT ON
     public.employee,          -- offline_store.py:364 / :395
     public.model,             -- offline_store.py:384
-    public.battery_spec,      -- offline_store.py:60
     public.work_order,        -- offline_store.py:70 / :440
-    public.serial_rule,       -- offline_store.py:379
     public.item,              -- offline_store.py:533
     public.bs_result,         -- offline_store.py:564 (already tested?) / tab_history.py:96
     public.model_battery      -- offline_store.py:59 / :69 / :417 (view)
@@ -79,7 +77,6 @@ GRANT SELECT ON
     public.employee,          -- database.py:48
     public.item,              -- database.py:60
     public.model,             -- database.py:79
-    public.battery_spec,      -- database.py:81
     public.work_order,        -- database.py:80
     public.model_battery,     -- database.py:78 (view)
     public.bs_result,         -- database.py:97 (must have passed BS)
@@ -118,7 +115,6 @@ GRANT USAGE ON SEQUENCE public.wd_result_id_seq1 TO seakuda_wd;
 -- whose header is already there is not an error - and ON CONFLICT needs SELECT.
 GRANT SELECT ON
     public.employee,          -- offline_store.py:231 / :259
-    public.serial_rule,       -- offline_store.py:236
     public.model,             -- offline_store.py:241 / :247
     public.item,              -- offline_store.py:247 / :304
     public.hp_result,         -- offline_store.py:343 / :438 (flush looks the header up again)
@@ -132,10 +128,10 @@ GRANT USAGE ON SEQUENCE public.hp_result_id_seq TO seakuda_hp;
 -- ===========================================================================
 -- The assembly station: registers the product as an item and records what went
 -- into it. It checks the BOM (bom_line), not the battery model, so unlike BS/PC
--- it needs no battery_spec and no model_battery view.
+-- it needs no battery specs and no model_battery view; the serial shape comes from
+-- shared/serials.py, not from a table.
 GRANT SELECT ON
     public.model,             -- database.py:59 / :132
-    public.serial_rule,       -- database.py:79
     public.employee,          -- database.py:93
     public.work_order,        -- database.py:105
     public.bom_line,          -- database.py:125
@@ -207,9 +203,16 @@ ORDER BY 1, 2, 3;
 -- ===========================================================================
 -- It is a generic table editor (apps/SkSB_Main/database.py:123/142/165/185 build
 -- SELECT/INSERT/UPDATE/DELETE for whatever table is picked, from pg_tables), so
--- it is equivalent to full read/write on all 17 tables and has no least-privilege
+-- it is equivalent to full read/write on all 18 tables and has no least-privilege
 -- form. It keeps the existing wide "seakuda" role; only its Data tab is wide,
 -- and that is the point of that app.
+--
+-- One asymmetry worth knowing (measured 2026-10-20 while retiring the legacy_* tables):
+-- seakuda owns the *database* production_db, while the tables are owned by postgres. So
+-- seakuda can DROP a table ("database owner" clears that check) but cannot ALTER one
+-- ("must be owner of table"). Neither the station roles nor anything else should rely on
+-- that: it is a property of how the database was created, not a designed privilege, and
+-- the answer is still "run DDL as postgres".
 
 -- ===========================================================================
 -- Roll back (only after moving the apps back to "seakuda")

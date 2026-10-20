@@ -61,19 +61,22 @@ PROJECT STRUCTURE (DETAILED)
 ├── test_offline_store.py    # Offline cache / queue / upload tests (run: python test_offline_store.py)
 ├── test_test_session.py     # State machine tests (run: python test_test_session.py)
 ├── README.txt               # This file
-├── data/                    # Every local CSV file. The first seven must exist before startup,
+├── data/                    # Every local CSV file. The first six must exist before startup,
 │                            #   because nothing recreates a missing one:
 │                            #   employee.csv     – cached employees (the whole table)
-│                            #   product.csv      – cached product parameters, plus which battery
-│                            #                      the product is built from (battery_model_id)
+│                            #   product.csv      – which battery each product is built from
+│                            #                      (id / battery_model_id only - the limits
+│                            #                      ship with the software, see below)
 │                            #   work_order.csv   – cached work orders (id / product / status)
-│                            #   serial_rule.csv  – cached serial rules (kind / prefix_length / length),
-│                            #                      used to check a scanned battery
-│                            #   model.csv        – cached model catalogue, for the same check
-│                            #   item.csv         – upload queue: items not yet in the database (header work_order_id,serial)
+│                            #   model.csv        – cached model catalogue, used to check a
+│                            #                      scanned battery's prefix
+│                            #   item.csv         – upload queue: items not yet in the database
+│                            #                      (header work_order_id,serial,registered_by)
 │                            #   bs_result.csv    – upload queue: results not yet in the database
 │                            #   activity_log.csv – activity log written by the Log tab; created
 │                            #                      automatically when the Log tab first writes
+│                            # The serial shape and the battery limits are NOT cached: they are
+│                            # part of the build (shared/serials.py, shared/data/battery_spec.json).
 ├── backup/data/             # Snapshot of the data folder. Also the only remaining record of the
 │                            #   retired SD / COV thresholds – do not delete.
 └── main.ipynb               # Jupyter notebook (development/testing – not used in production)
@@ -138,7 +141,7 @@ This tab displays real‑time voltage and resistance readings from the connected
 5. The chart updates in real time. Use this tab to verify the device's stability and set appropriate thresholds before starting production tests.
 
 ### RECORD TAB (Production Testing)
-This is the main tab for performing actual battery pack tests. The process is cell‑by‑cell and fully integrated with the PostgreSQL database (employee, work_order, model, battery_spec, item, bs_result).
+This is the main tab for performing actual battery pack tests. The process is cell‑by‑cell and fully integrated with the PostgreSQL database (employee, work_order, model, item, bs_result; the limits ship with the software).
 
 **UI Elements (Top – Test Information):**
 - Serial Number: Enter the unique serial number for the battery unit being tested.
@@ -169,26 +172,26 @@ Step 3 – Click "Start".
        * Device is connected.
        * All fields are filled (serial, employee, work order, part).
        * The serial is **the** battery this work order is built from: digits only, the
-         length `serial_rule` gives for a battery, leading digits that name a battery
+         length `shared/serials.py` gives for a battery, leading digits that name a battery
          model, and that model has to be the one the work order's product uses (a UPS
-         work order wants the battery inside its BUB, not any battery). The rules, the
-         model catalogue and which battery each product uses come from
-         `data/serial_rule.csv`, `data/model.csv` and `data/product.csv`, which the cache
-         refresh keeps current, so this check works offline as well. The shape rules are
-         the same code (`shared/serials.py`) the BC station scans with.
+         work order wants the battery inside its BUB, not any battery). The model
+         catalogue and which battery each product uses come from `data/model.csv` and
+         `data/product.csv`, which the cache refresh keeps current, so this check works
+         offline as well. The shape rules are the same code (`shared/serials.py`) the BC
+         station scans with, and need no cache at all.
        * The battery model's test parameters can be loaded (the selected work
          order's product holds a battery - directly, or, as with UPS, inside one
-         of its sub-assemblies; view model_battery says which - and that battery
-         model's battery_spec supplies them).
+         of its sub-assemblies; view model_battery says which - and this build
+         carries that battery model in `shared/data/battery_spec.json`).
    - If validation passes, the test begins.
 
 Step 4 – The test proceeds cell by cell:
-   - For each cell (total = cell_count from the battery model's battery_spec):
+   - For each cell (total = cell_count from the battery model's spec in shared/data/battery_spec.json):
        a) The status label says "Cell X/Y - Place battery" and the progress bar for that cell turns orange.
        b) The operator places the battery (or connects the test leads).
        c) The program waits until a valid reading appears (voltage > 0.5 V and resistance > 0.05 Ω, and not the "NO SIGNAL" overflow values).
-       d) Once a valid reading is detected, the system starts measuring the hold time. It continuously checks if voltage and resistance stay within the model's limits (from `battery_spec`: voltage_upper_limit, voltage_lower_limit, resistance_upper_limit, resistance_lower_limit). On every reading it also checks the spread (max minus min) of the per-cell averages collected so far, counting the cell in progress as one more data point, against voltage_range_threshold and resistance_range_threshold.
-       e) The progress bar fills as the hold time approaches the holding_duration (also from `battery_spec`).
+       d) Once a valid reading is detected, the system starts measuring the hold time. It continuously checks if voltage and resistance stay within the model's limits (from the spec: voltage_upper_limit, voltage_lower_limit, resistance_upper_limit, resistance_lower_limit). On every reading it also checks the spread (max minus min) of the per-cell averages collected so far, counting the cell in progress as one more data point, against voltage_range_threshold and resistance_range_threshold.
+       e) The progress bar fills as the hold time approaches the holding_duration (also from the spec).
        f) If the reading remains within limits for the full duration, the cell is marked PASS (green bar). The average voltage and average resistance during that hold period are stored.
        g) If at any point the reading goes out of limits, or the spread exceeds its threshold, the hold timer resets, the samples held so far are discarded, and the bar returns to orange (waiting).
        h) After a cell passes, the status changes to "Cell X - Remove battery". The operator must remove the battery (or disconnect the leads). The program waits until the reading drops to "no battery" (voltage < 0.5 V and resistance < 0.05 Ω or NO SIGNAL) before proceeding to the next cell.
@@ -198,7 +201,7 @@ Step 5 – Test completion:
    - After all cells pass, the system calculates overall statistics:
        * For voltage: max, min, mean, range.
        * For resistance: same statistics.
-   - The final result is PASS only if all cells passed AND the spread of the cell averages is within the battery model's thresholds (from `battery_spec`: voltage_range_threshold, resistance_range_threshold). Otherwise, the result is FAIL.
+   - The final result is PASS only if all cells passed AND the spread of the cell averages is within the battery model's thresholds (from the spec: voltage_range_threshold, resistance_range_threshold). Otherwise, the result is FAIL.
    - Because the spread is gated during the hold (step 4d), a unit whose cell averages drift too far apart can never be completed: the hold timer keeps resetting and no cell will pass. In that case press Stop to discard the unit — nothing is written to the database. Fix the pack (e.g. replace the outlier cell) and start the unit again.
    - The system then:
        * Registers the battery as an `item` (serial, model_id, work_order_id).
@@ -237,7 +240,7 @@ ADDITIONAL NOTES FOR OPERATORS
   which must sit next to the executable. Edit that file if your environment differs – there is no
   need to rebuild the executable. `main.py` refuses to start when `config.ini` is missing or invalid.
 - The local CSV files live in the `data` sub‑folder next to the executable: `employee.csv`,
-  `product.csv`, `work_order.csv`, `serial_rule.csv`, `model.csv`, `item.csv`, `bs_result.csv`
+  `product.csv`, `work_order.csv`, `model.csv`, `item.csv`, `bs_result.csv`
   and `activity_log.csv`. The first seven are the offline cache and the upload queue; all seven
   must already exist before the application starts, because nothing recreates a missing one.
 - The Record tab uses PostgreSQL for everything: employees, work order status, product parameters,

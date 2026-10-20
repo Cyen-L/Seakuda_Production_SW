@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "comment": "Test limits per battery model - the BS pass/fail criteria and the cell count. Part of the software, not of the database: changing a limit here means releasing a new revision (db/docs/revision_policy.md), which is what makes a bs_result row's revision_ver explain how it was judged. Read by BS (limits) and PC (cell count).",
+  "batteries": {
+    "170000": {
+      "cell_count": 4,
+      "voltage_upper_limit": 3.35,
+      "voltage_lower_limit": 3.25,
+      "resistance_upper_limit": 0.0074,
+      "resistance_lower_limit": 0.0064,
+      "holding_duration": 1.0,
+      "voltage_range_threshold": 0.05,
+      "resistance_range_threshold": 0.02
+    },
+    "170004": {
+      "cell_count": 28,
+      "voltage_upper_limit": 3.35,
+      "voltage_lower_limit": 3.25,
+      "resistance_upper_limit": 0.0160,
+      "resistance_lower_limit": 0.0140,
+      "holding_duration": 1.0,
+      "voltage_range_threshold": 0.05,
+      "resistance_range_threshold": 0.02
+    }
+  }
+}

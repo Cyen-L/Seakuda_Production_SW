@@ -52,28 +52,6 @@ SET default_tablespace = '';
 SET default_table_access_method = heap;
 
 --
--- Name: battery_spec; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.battery_spec (
-    model_id character varying(255) NOT NULL,
-    kind character varying(16) DEFAULT 'battery'::character varying NOT NULL,
-    cell_count integer NOT NULL,
-    voltage_upper_limit numeric NOT NULL,
-    voltage_lower_limit numeric NOT NULL,
-    resistance_upper_limit numeric NOT NULL,
-    resistance_lower_limit numeric NOT NULL,
-    holding_duration numeric NOT NULL,
-    voltage_range_threshold numeric NOT NULL,
-    resistance_range_threshold numeric NOT NULL,
-    CONSTRAINT battery_spec_cell_count_check CHECK ((cell_count > 0)),
-    CONSTRAINT battery_spec_kind_check CHECK (((kind)::text = 'battery'::text)),
-    CONSTRAINT ck_battery_spec_resistance CHECK ((resistance_upper_limit > resistance_lower_limit)),
-    CONSTRAINT ck_battery_spec_voltage CHECK ((voltage_upper_limit > voltage_lower_limit))
-);
-
-
---
 -- Name: bom_line; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -105,7 +83,8 @@ CREATE TABLE public.bs_result (
     resistance_min numeric(10,4),
     resistance_mean numeric(10,4),
     resistance_range numeric(10,4),
-    produced_on date GENERATED ALWAYS AS (((produced_time AT TIME ZONE 'Asia/Kuala_Lumpur'::text))::date) STORED
+    produced_on date GENERATED ALWAYS AS (((produced_time AT TIME ZONE 'Asia/Kuala_Lumpur'::text))::date) STORED,
+    revision_ver integer
 );
 
 
@@ -120,7 +99,7 @@ COMMENT ON COLUMN public.bs_result.battery_id IS 'item.serial of the battery tha
 -- Name: COLUMN bs_result.voltage; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.bs_result.voltage IS 'Per-cell voltages, one per cell (see battery_spec.cell_count). NULL means this row
+COMMENT ON COLUMN public.bs_result.voltage IS 'Per-cell voltages, one per cell (the cell count of the battery model is in the software: shared/data/battery_spec.json). NULL means this row
      carries no per-cell data - 20 historical rows as of 2026-10-07. The row still means the
      battery went through BS: BS has no verdict, the row itself is the evidence, and PC
      checks for its existence. Do not delete such a row.';
@@ -139,6 +118,13 @@ COMMENT ON COLUMN public.bs_result.resistance IS 'Per-cell resistances. NULL exa
 --
 
 COMMENT ON COLUMN public.bs_result.produced_on IS 'Local production date. Group daily reports by this, not by produced_time::date - the answer must not depend on the session timezone of whoever is asking.';
+
+
+--
+-- Name: COLUMN bs_result.revision_ver; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bs_result.revision_ver IS 'The released revision this run was made under (see public.revision). NULL means the row was written before revision tracking existed (2026-10-20) - not an unknown revision: the stations refuse to start a test until their config.ini names one. Deliberately not a foreign key: BS and HP queue results while the database is unreachable, and an unregistered version must not make a measured result impossible to store.';
 
 
 --
@@ -322,7 +308,8 @@ CREATE TABLE public.ft_result (
     test_type character varying(255),
     produced_time timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     pass boolean DEFAULT false NOT NULL,
-    produced_on date GENERATED ALWAYS AS (((produced_time AT TIME ZONE 'Asia/Kuala_Lumpur'::text))::date) STORED
+    produced_on date GENERATED ALWAYS AS (((produced_time AT TIME ZONE 'Asia/Kuala_Lumpur'::text))::date) STORED,
+    revision_ver integer
 );
 
 
@@ -352,6 +339,13 @@ COMMENT ON COLUMN public.ft_result.test_type IS 'What kind of test this run was:
 --
 
 COMMENT ON COLUMN public.ft_result.produced_on IS 'Local production date; group daily reports by this, not by produced_time::date.';
+
+
+--
+-- Name: COLUMN ft_result.revision_ver; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ft_result.revision_ver IS 'The released revision this run was made under; see bs_result.revision_ver.';
 
 
 --
@@ -444,7 +438,8 @@ CREATE TABLE public.hp_result (
     product_serial character varying(255) NOT NULL,
     produced_time timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     pass boolean DEFAULT false NOT NULL,
-    produced_on date GENERATED ALWAYS AS (((produced_time AT TIME ZONE 'Asia/Kuala_Lumpur'::text))::date) STORED
+    produced_on date GENERATED ALWAYS AS (((produced_time AT TIME ZONE 'Asia/Kuala_Lumpur'::text))::date) STORED,
+    revision_ver integer
 );
 
 
@@ -467,6 +462,13 @@ COMMENT ON COLUMN public.hp_result.product_serial IS 'item.serial of the product
 --
 
 COMMENT ON COLUMN public.hp_result.produced_on IS 'Local production date; group daily reports by this, not by produced_time::date.';
+
+
+--
+-- Name: COLUMN hp_result.revision_ver; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.hp_result.revision_ver IS 'The released revision this run was made under; see bs_result.revision_ver.';
 
 
 --
@@ -601,7 +603,8 @@ CREATE TABLE public.pc_result (
     battery_id character varying(255) NOT NULL,
     produced_time timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     force_pass boolean DEFAULT false CONSTRAINT pc_result_force_pass_not_null1 NOT NULL,
-    produced_on date GENERATED ALWAYS AS (((produced_time AT TIME ZONE 'Asia/Kuala_Lumpur'::text))::date) STORED
+    produced_on date GENERATED ALWAYS AS (((produced_time AT TIME ZONE 'Asia/Kuala_Lumpur'::text))::date) STORED,
+    revision_ver integer
 );
 
 
@@ -620,6 +623,13 @@ COMMENT ON COLUMN public.pc_result.produced_on IS 'Local production date; see bs
 
 
 --
+-- Name: COLUMN pc_result.revision_ver; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.pc_result.revision_ver IS 'The released revision this run was made under; see bs_result.revision_ver.';
+
+
+--
 -- Name: pc_result_id_seq1; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -634,38 +644,68 @@ ALTER TABLE public.pc_result ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTIT
 
 
 --
--- Name: serial_rule; Type: TABLE; Schema: public; Owner: -
+-- Name: revision; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE TABLE public.serial_rule (
-    kind character varying(16) NOT NULL,
-    prefix_length integer NOT NULL,
-    length integer NOT NULL,
-    CONSTRAINT ck_serial_rule_kind CHECK (((kind)::text = ANY ((ARRAY['part'::character varying, 'battery'::character varying, 'product'::character varying])::text[]))),
-    CONSTRAINT serial_rule_length_check CHECK (((length = 0) OR ((length >= prefix_length) AND (length <= 64)))),
-    CONSTRAINT serial_rule_prefix_length_check CHECK (((prefix_length >= 1) AND (prefix_length <= 16)))
+CREATE TABLE public.revision (
+    station character varying(8) NOT NULL,
+    ver integer NOT NULL,
+    released_at timestamp with time zone NOT NULL,
+    git_ref character varying(64),
+    settings_sha256 character(64),
+    changes text,
+    CONSTRAINT ck_revision_station CHECK (((station)::text = ANY ((ARRAY['bs'::character varying, 'pc'::character varying, 'wd'::character varying, 'bc'::character varying, 'ft'::character varying, 'hp'::character varying])::text[]))),
+    CONSTRAINT ck_revision_ver CHECK ((ver >= 1))
 );
 
 
 --
--- Name: TABLE serial_rule; Type: COMMENT; Schema: public; Owner: -
+-- Name: TABLE revision; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public.serial_rule IS 'How a serial is shaped: the leading prefix_length digits are the model id, and the whole thing is `length` digits. The stations read this instead of each keeping its own copy of the rule.';
-
-
---
--- Name: COLUMN serial_rule.prefix_length; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.serial_rule.prefix_length IS 'Leading digits that name a model - the model id, so all three kinds use 6.';
+COMMENT ON TABLE public.revision IS 'One row per released revision of a station. A revision bundles the station''s software (git_ref) with the test settings it runs; `changes` says what moved since the previous one. The record of what was released - not the source of run-time parameters, which stay in the station''s config.ini.';
 
 
 --
--- Name: COLUMN serial_rule.length; Type: COMMENT; Schema: public; Owner: -
+-- Name: COLUMN revision.station; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.serial_rule.length IS 'How many digits a serial of this kind has. 0 means "use the default" - part 16, battery 14, product 20, as shared/serials.py resolves it; any other value is used as it stands.';
+COMMENT ON COLUMN public.revision.station IS 'Which station this revision belongs to: bs / pc / wd / bc / ft / hp. Revisions are numbered per station, so this is part of the key - ver alone means nothing.';
+
+
+--
+-- Name: COLUMN revision.ver; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.revision.ver IS 'The number every result row of that station carries in revision_ver: 1, 2, 3 ... counted per station, never reused. A result row has no station column, so joining it to this table needs the station spelled out: r.station = ''bs'' AND r.ver = b.revision_ver.';
+
+
+--
+-- Name: COLUMN revision.released_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.revision.released_at IS 'When the revision was released into production - not when this row was entered.';
+
+
+--
+-- Name: COLUMN revision.git_ref; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.revision.git_ref IS 'The commit or tag the station was built from (e.g. a1b2c3d or hp-3). The only link from a revision back to the code that produced it - keep it filled.';
+
+
+--
+-- Name: COLUMN revision.settings_sha256; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.revision.settings_sha256 IS 'Fingerprint of the settings this release carries: shared/release.py hashes the station''s machine-independent config sections and the data files it ships (battery_spec.json, WD''s layouts). Each station recomputes it at start-up and reports a mismatch, which is how an edit that never became a release gets noticed.';
+
+
+--
+-- Name: COLUMN revision.changes; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.revision.changes IS 'What changed since the previous revision of this station, in one line or two. The parameters themselves are in the build; this says what moved and why.';
 
 
 --
@@ -715,7 +755,8 @@ CREATE TABLE public.wd_result (
     battery_id character varying(255) NOT NULL,
     produced_time timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     pass boolean DEFAULT false CONSTRAINT wd_result_pass_not_null1 NOT NULL,
-    produced_on date GENERATED ALWAYS AS (((produced_time AT TIME ZONE 'Asia/Kuala_Lumpur'::text))::date) STORED
+    produced_on date GENERATED ALWAYS AS (((produced_time AT TIME ZONE 'Asia/Kuala_Lumpur'::text))::date) STORED,
+    revision_ver integer
 );
 
 
@@ -731,6 +772,13 @@ COMMENT ON COLUMN public.wd_result.battery_id IS 'item.serial of the battery tha
 --
 
 COMMENT ON COLUMN public.wd_result.produced_on IS 'Local production date; see bs_result.produced_on.';
+
+
+--
+-- Name: COLUMN wd_result.revision_ver; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.wd_result.revision_ver IS 'The released revision this run was made under; see bs_result.revision_ver. A re-upload of the same battery overwrites it, like pass.';
 
 
 --
@@ -757,14 +805,6 @@ CREATE TABLE public.work_order (
     status character varying(255),
     CONSTRAINT work_order_status_check1 CHECK (((status)::text = ANY ((ARRAY['PENDING'::character varying, 'PROCESSING'::character varying, 'COMPLETED'::character varying, 'CANCELLED'::character varying])::text[])))
 );
-
-
---
--- Name: battery_spec battery_spec_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.battery_spec
-    ADD CONSTRAINT battery_spec_pkey PRIMARY KEY (model_id);
 
 
 --
@@ -888,11 +928,11 @@ ALTER TABLE ONLY public.pc_result
 
 
 --
--- Name: serial_rule serial_rule_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: revision revision_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.serial_rule
-    ADD CONSTRAINT serial_rule_pkey PRIMARY KEY (kind);
+ALTER TABLE ONLY public.revision
+    ADD CONSTRAINT revision_pkey PRIMARY KEY (station, ver);
 
 
 --
@@ -1172,14 +1212,6 @@ ALTER TABLE ONLY public.composition
 
 ALTER TABLE ONLY public.composition
     ADD CONSTRAINT composition_removed_by_fkey FOREIGN KEY (removed_by) REFERENCES public.employee(id) ON DELETE SET NULL;
-
-
---
--- Name: battery_spec fk_battery_spec_model; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.battery_spec
-    ADD CONSTRAINT fk_battery_spec_model FOREIGN KEY (model_id, kind) REFERENCES public.model(id, kind) ON DELETE CASCADE;
 
 
 --

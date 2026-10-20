@@ -1,5 +1,9 @@
 -- seed_master_data.sql — the catalogue a fresh database needs to be usable:
--- serial_rule, model, battery_spec, bom_line, employee and work_order.
+-- model, bom_line, employee and work_order.
+--
+-- serial_rule and battery_spec are NOT here: they belong to the software now
+-- (shared/serials.py and shared/data/battery_spec.json), so a fresh database gets neither
+-- table. See db/sql/migrations/drop_master_config_tables_migration.sql.
 --
 -- It deliberately holds NO production data: no item, no composition, no results.
 -- Taken from production_db on 2026-10-07, in an order that satisfies the foreign
@@ -10,11 +14,6 @@
 -- If the catalogue changes in production, regenerate this file.
 
 BEGIN;
-
--- serial_rule: 3 row(s) - how a serial is shaped, per kind of model
-INSERT INTO "serial_rule" (kind, prefix_length, length) VALUES ('battery', 6, 14);
-INSERT INTO "serial_rule" (kind, prefix_length, length) VALUES ('part', 6, 16);
-INSERT INTO "serial_rule" (kind, prefix_length, length) VALUES ('product', 6, 20);
 
 -- employee: 1 row(s)
 INSERT INTO "employee" (id, name, bs_access, pc_access, wd_access, bc_access, ft_access, hp_access, active) VALUES ('LOCAL', 'Local', true, true, true, true, true, true, true);
@@ -41,9 +40,8 @@ INSERT INTO "model" (id, name, kind) VALUES ('902011', 'Smart Cradle', 'product'
 INSERT INTO "model" (id, name, kind) VALUES ('901155', '2 Bay Charger', 'product');
 INSERT INTO "model" (id, name, kind) VALUES ('902012', 'Standard Cradle', 'product');
 
--- battery_spec: 2 row(s)
-INSERT INTO "battery_spec" (model_id, kind, cell_count, voltage_upper_limit, voltage_lower_limit, resistance_upper_limit, resistance_lower_limit, holding_duration, voltage_range_threshold, resistance_range_threshold) VALUES ('170000', 'battery', 4, 3.3500, 3.2500, 0.0074, 0.0064, 1.0000, 0.0500, 0.0200);
-INSERT INTO "battery_spec" (model_id, kind, cell_count, voltage_upper_limit, voltage_lower_limit, resistance_upper_limit, resistance_lower_limit, holding_duration, voltage_range_threshold, resistance_range_threshold) VALUES ('170004', 'battery', 28, 3.3500, 3.2500, 0.0160, 0.0140, 1.0000, 0.0500, 0.0200);
+-- battery_spec: moved to shared/data/battery_spec.json (2 entries: 170000 four cells,
+-- 170004 twenty-eight). Not a table any more.
 
 -- bom_line: 16 row(s)
 INSERT INTO "bom_line" (parent_model_id, component_model_id, quantity) VALUES ('902051', '410141', 1);

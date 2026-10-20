@@ -6,17 +6,22 @@ product's. The leading digits name the model, and that model has to exist in the
 model catalogue before anything else looks at the code; the kind of that catalogue
 row (model.kind) says which of the three it is.
 
-The lengths come from the serial_rule table, which the station loads with the
-catalogue - not from a per-application config, so the rule cannot drift between
-stations. Pure logic, so it can be tested on its own.
+The lengths are the constants below. They used to be a serial_rule table, which the
+stations cached so they could check a code with the network down - one shared module
+gives the same guarantee (no station can answer differently) without the cache, so
+this file is now the single home of the shape. Changing a length is a code change,
+hence a new build, hence a new revision; the 16 -> 14 battery change and the
+23 -> 20 product change were both releases.
 
-A length of 0 means "do not pin this kind" and resolves to the default below. Both
-serial_rule and a station's own config.ini may say it, and resolving it here is why
-every station answers the same way: they all build their rules through this class.
+Pure logic, so it can be tested on its own.
+
+A length of 0 means "do not pin this kind" and resolves to the default below. A
+station's own config.ini [serial] section may pin a length it must have and inherit
+the rest; resolving that here is why every station answers the same way: they all
+build their rules through line_rules().
 
 Shared by BC (every scan), BS (a scanned battery) and HP (a scanned product): all
-three are asking the same question of the same table, so they ask it with the same
-code.
+three are asking the same question, so they ask it with the same code.
 """
 
 KIND_PART = 'part'          # a raw component; its item is made when a unit is saved
@@ -75,6 +80,16 @@ def from_settings(settings, prefix_length, lengths):
         if value:
             merged[kind] = value
     return pinned(CONFIG_KEYS['prefix_length']) or prefix_length, merged
+
+
+def line_rules(settings=None):
+    """(prefix_length, {kind: length}) for the line, with this station's pins applied.
+
+    The one entry point every station should call: the shape comes from this module,
+    and a station that needs a different length says so in its own [serial] section
+    rather than growing a second copy of the rule.
+    """
+    return from_settings(settings, DEFAULT_PREFIX_LENGTH, DEFAULT_LENGTHS)
 
 
 class SerialProblem(Exception):
