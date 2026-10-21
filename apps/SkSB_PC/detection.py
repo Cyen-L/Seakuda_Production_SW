@@ -333,7 +333,9 @@ class PolarityDetector:
                 'conf_mean': sum(confs) / len(confs) if confs else None,
                 'conf_max': max(confs) if confs else None,
                 'dropped': sorted(dropped, key=lambda d: -d['conf']),
-                'cells': [{'x': d['x'], 'y': d['y'], 'cls': d['cls_name'],
+                'cells': [{'x': d['x'], 'y': d['y'],
+                           'x1': d['x1'], 'y1': d['y1'], 'x2': d['x2'], 'y2': d['y2'],
+                           'cls_name': d['cls_name'], 'cls': d['cls_name'],
                            'conf': d['conf']} for d in detections],
                 'blur': _laplacian_variance(frame),
             }

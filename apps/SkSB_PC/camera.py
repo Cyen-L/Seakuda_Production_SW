@@ -17,15 +17,12 @@ class CameraWorker(QThread):
 
     frame_ready = pyqtSignal(object)                    # annotated BGR frame (numpy)
     status_ready = pyqtSignal(str, bool, int, int, int)  # (text, is_ok, packs, cells, bad)
-    debug_ready = pyqtSignal(object)                    # per-frame measurements (debug mode)
     error = pyqtSignal(str)
 
-    def __init__(self, camera_index, model_path, debug=False, frame_size=None, imgsz=None,
-                 parent=None):
+    def __init__(self, camera_index, model_path, frame_size=None, imgsz=None, parent=None):
         super().__init__(parent)
         self._camera_index = camera_index
         self._model_path = model_path
-        self._debug = debug
         self._frame_size = frame_size      # (width, height) to ask for, or None
         self._imgsz = imgsz                # model input size, or None for the default
         # (raw frame, per-pack details) of the last analysed frame, updated
@@ -69,23 +66,13 @@ class CameraWorker(QThread):
 
         # Ask for the configured mode before reading anything: most drivers default to
         # 640x480, and a cell whose symbol is ten pixels wide cannot be resolved no matter
-        # what the model does. The driver may refuse; camera_info below reports what it
-        # actually delivered, which is what the debug panel shows.
+        # what the model does. The driver may refuse; the Log line from the Run tab records
+        # what was asked for, and train.ipynb reports what the camera actually delivers.
         if self._frame_size:
             capture.set(cv2.CAP_PROP_FRAME_WIDTH, self._frame_size[0])
             capture.set(cv2.CAP_PROP_FRAME_HEIGHT, self._frame_size[1])
 
-        # What the camera actually gave us, not what was asked for.
-        camera_info = {
-            'width': int(capture.get(cv2.CAP_PROP_FRAME_WIDTH) or 0),
-            'height': int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0),
-            'fps': float(capture.get(cv2.CAP_PROP_FPS) or 0.0),
-        }
-
         detector = self._load_detector(self._model_path)
-        if detector is not None and self._debug:
-            camera_info.update(detector.model_info())
-            self.debug_ready.emit(dict(camera_info, camera=True))
         try:
             while self._running:
                 ok, frame = capture.read()
@@ -99,14 +86,10 @@ class CameraWorker(QThread):
                     self.status_ready.emit("Model unavailable", False, 0, 0, 0)
                     continue
 
-                annotated, status, is_ok, packs, cells, bad, debug = detector.analyze(frame)
+                annotated, status, is_ok, packs, cells, bad, _debug = detector.analyze(frame)
                 self._latest_detection = (frame, packs)
                 self.frame_ready.emit(annotated)
                 self.status_ready.emit(status, is_ok, len(packs), cells, bad)
-                if debug is not None:
-                    debug.update(camera_info)
-                    debug['status'] = status
-                    self.debug_ready.emit(debug)
         finally:
             capture.release()
 
@@ -114,7 +97,7 @@ class CameraWorker(QThread):
         try:
             self.status_ready.emit(f"Loading model {Path(model_path).name} ...",
                                    False, 0, 0, 0)
-            return PolarityDetector(model_path, debug=self._debug, imgsz=self._imgsz)
+            return PolarityDetector(model_path, imgsz=self._imgsz)
         except Exception as e:
             self.error.emit(f"Model load failed: {e}")
             return None

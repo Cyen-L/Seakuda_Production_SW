@@ -84,47 +84,28 @@ Notes:
    - A missing or unreadable model is reported in the Run tab and nothing can be
      started until it is fixed.
 
-DEBUG MODE (MODEL PERFORMANCE)
-------------------------------
-Set `debug = true` under [app] and start the app. A second window opens beside the Run
-tab; it is read-only telemetry and changes nothing about the check itself.
+MODEL TELEMETRY, CAPTURE AND RETRAINING (train.ipynb)
+----------------------------------------------------
+None of this is in the station app: the app only checks packs. Debugging the model, grabbing
+images for a new training set, training and scoring all live in train.ipynb next to it.
 
-It shows, once per frame:
-   - the model file, its classes, imgsz, and both confidence cuts (the one inference uses
-     and the one a detection has to reach to count);
-   - what the camera actually delivers (width x height @ fps) - the model input is resized
-     to imgsz, so a 640x480 camera caps how many pixels a cell can ever have;
-   - inference time and effective loop rate;
-   - boxes kept / returned / dropped by the confidence cut, and the min / mean / max
-     confidence of the kept ones;
-   - a focus measure (Laplacian variance): a low value means the frame is soft;
-   - one row per cell: verdict, confidence, how many frames said + and -, how often it
-     flipped between them, and its share. Cells that flip 3 or more times are highlighted
-     red; cells seen at least 10 frames with a 30-70% share (no majority either way) are
-     highlighted yellow.
+   telemetry  per frame: inference time, loop rate, camera resolution actually delivered,
+              boxes kept/returned/dropped, confidence spread, focus measure, and one row per
+              tracked cell with its + / - votes and how often it flipped. A cell whose share
+              hovers near 50% is the one "changing its mind".
+   capture    SPACE saves the current frame to training/images, together with the current
+              model's boxes as a draft label (training/labels) and a row in
+              training/manifest.csv (status, cell count, whether the count was complete,
+              mean confidence). q ends the session.
+   dataset    seeded train/val split, writes data.yaml
+   train      tools/train.py — imgsz 960, fine-tuned from the current weights
+   evaluate   tools/evaluate.py — the station's own rule: exact cell count, every polarity
+              right, and false passes must be zero
 
-One session writes three CSV files in data\debug\, named with the time the window opened
-(frames-YYYYmmdd-HHMMSS.csv, cells-..., tracks-...), so two sessions never mix headers:
-
-   frames   one row per frame: inference time, loop rate, camera resolution, boxes
-            raw/kept/dropped, confidence spread, focus measure, status
-   cells    one row per *detection*, kept or dropped, with its class, confidence and
-            position. Dropped boxes are included on purpose: "which cell fell under the
-            confidence cut, and at what value" is the whole question.
-   tracks   one row per tracked cell per frame, with its accumulated + and - votes and
-            flip count - the numbers the table shows.
-
-Read the cells file when the table and the data disagree: the table tracks positions, the
-cells file records what the model actually said. Debug mode is for short tuning sessions -
-turn it back off when finished.
-
-RETRAINING THE MODEL
---------------------
-The station's images are the training set: db/ops/export_pc_images.py dumps pc_image to
-files, tools/prelabel.py drafts YOLO labels with the current model (class order is checked:
-0 = Positive, 1 = Negative), tools/train.py fine-tunes, and tools/evaluate.py scores a model
-the way the station does - "would this frame pass, and would it ever pass a wrong cell".
-The full workflow, including the acceptance numbers, is in db/docs/pc_training.md.
+db/ops/export_pc_images.py can still pull historical images out of pc_image, but capture in
+the notebook is the primary way in: the frames that fail the count check are never stored by
+the station, and those are exactly the ones a new model needs. The full workflow, including
+the acceptance numbers, is in db/docs/pc_training.md.
 
 RUN TAB (INSPECTION INTERFACE)
 ------------------------------

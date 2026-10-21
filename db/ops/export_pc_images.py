@@ -29,13 +29,20 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 DEFAULT_OUT = os.path.join(ROOT, 'apps', 'SkSB_PC', 'training')
 
 
-def connect():
+def connect(config_path=None):
+    """Open the database the station writes to.
+
+    PGPASSWORD/PGHOST/... win when set (the libpq convention every db/ script follows).
+    Otherwise the [database] section of a config.ini is used - by default SkSB_Main's,
+    which points at the production server; pass --config to read a different one (a
+    station's own config.ini, or a copy pointed at another host).
+    """
     import psycopg2
 
     if os.environ.get('PGPASSWORD'):
         return psycopg2.connect()
     cfg = configparser.ConfigParser()
-    cfg.read(os.path.join(ROOT, 'apps', 'SkSB_Main', 'config.ini'))
+    cfg.read(config_path or os.path.join(ROOT, 'apps', 'SkSB_Main', 'config.ini'))
     section = cfg['database']
     return psycopg2.connect(host=section['host'], port=section['port'],
                             dbname=section['dbname'], user=section['user'],
@@ -51,6 +58,8 @@ def main(argv=None):
     parser.add_argument('out', nargs='?', default=DEFAULT_OUT)
     parser.add_argument('--since', help='only results produced on or after this date (YYYY-MM-DD)')
     parser.add_argument('--limit', type=int, help='export at most this many images')
+    parser.add_argument('--config', help="config.ini to take the connection from "
+                                        "(default: apps/SkSB_Main/config.ini)")
     parser.add_argument('--dry-run', action='store_true', help='count, do not write')
     args = parser.parse_args(argv)
 
@@ -72,7 +81,7 @@ def main(argv=None):
         sql += ' LIMIT %s'
         params.append(args.limit)
 
-    cn = connect()
+    cn = connect(args.config)
     try:
         cur = cn.cursor()
         cur.execute(sql, params)

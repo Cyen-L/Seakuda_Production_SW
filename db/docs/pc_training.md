@@ -24,15 +24,19 @@
 
 2. 数据从哪来
 --------------------------------------------------------------------------------
-`pc_image` 里存着每次判定的实拍图（一张图=一个包的裁图，约 49 kB），带序列号、
-时间、员工、是否强制通过——与产线同一台相机、同一套治具和光照。这比另找数据集
-强得多，因为域完全一致。
+**主路径：用 apps/SkSB_PC/train.ipynb 采集。** 打开笔记本的 Capture 单元，把包依次摆好，
+每摆一个按**空格**存一张：
 
-导出：
+    training/images/cap-<时间>-<序号>.jpg     原始帧（不是标注图）
+    training/labels/<同名>.txt                当前模型出的草稿标签（YOLO 格式）
+    training/manifest.csv                     状态、框数、是否凑齐、平均置信度
 
-    env\Scripts\python.exe db/ops/export_pc_images.py            # -> apps/SkSB_PC/training/images
+为什么不用库里的 `pc_image`：工站只在一次检查**完成**时才存图（通过或强制通过），
+而实际 86% 的帧因为计数不对判 NG——**那些帧一张都不会存**。库里现在只有 14 张，
+而且全是"通过了"的样本，训练最需要的那两颗问题电芯一张都没有。采集能在一小时内
+凑够 300 张，而且包含失败样本。
 
-先 `--dry-run` 看总量与按天分布，再决定取多少：
+`db/ops/export_pc_images.py` 仍然可用，用于把历史图片捞回来（可选的补充）：
 
     env\Scripts\python.exe db/ops/export_pc_images.py --dry-run
     env\Scripts\python.exe db/ops/export_pc_images.py --since 2026-10-01 --limit 600
