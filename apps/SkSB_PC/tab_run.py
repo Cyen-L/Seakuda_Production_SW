@@ -362,11 +362,17 @@ class RunTab(QWidget):
             return
 
         debug = config.debug_enabled()
+        frame_size = config.capture_size()
+        imgsz = config.inference_size()
         self.camera_worker = CameraWorker(self._camera_index(), str(self.model_path),
-                                          debug=debug, parent=self)
+                                          debug=debug, frame_size=frame_size,
+                                          imgsz=imgsz, parent=self)
         self.camera_worker.frame_ready.connect(self.on_frame)
         self.camera_worker.status_ready.connect(self.on_status)
         self.camera_worker.error.connect(self.on_camera_error)
+        self.log_signal.emit(
+            "Application", "Camera configuration",
+            f"requested {frame_size or 'driver default'}, model input {imgsz}")
         if debug:
             # Only imported when asked for: the panel pulls in nothing the run needs.
             from debug_view import DebugWindow

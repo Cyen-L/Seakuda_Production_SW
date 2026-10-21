@@ -253,21 +253,23 @@ class PolarityDetector:
     """Wraps a YOLO model and turns camera frames into polarity results."""
 
     # Model settings, also reported by the debug panel: what the run actually uses,
-    # not what the documentation claims.
+    # not what the documentation claims. imgsz comes from config.ini; these are the
+    # defaults when it is not set.
     IMG_SIZE = 640
     CONF_FLOOR = 0.25
 
-    def __init__(self, model_path, debug=False):
+    def __init__(self, model_path, debug=False, imgsz=None):
         from ultralytics import YOLO
         self._model = YOLO(str(model_path))
         self._debug = debug
         self.model_path = str(model_path)
+        self.imgsz = int(imgsz) if imgsz else self.IMG_SIZE
 
     def model_info(self):
         """What the debug panel needs to say about the loaded model."""
         return {
             'model': self.model_path,
-            'imgsz': self.IMG_SIZE,
+            'imgsz': self.imgsz,
             'conf_floor': self.CONF_FLOOR,
             'conf_keep': CONF_THRESHOLD,
             'classes': list(self._model.names.values()),
@@ -288,7 +290,7 @@ class PolarityDetector:
         with debug=True, and None otherwise (the production path pays nothing).
         """
         started = time.perf_counter()
-        results = self._model.predict(frame, conf=self.CONF_FLOOR, imgsz=self.IMG_SIZE,
+        results = self._model.predict(frame, conf=self.CONF_FLOOR, imgsz=self.imgsz,
                                       verbose=False)
         infer_ms = (time.perf_counter() - started) * 1000.0
         boxes = results[0].boxes

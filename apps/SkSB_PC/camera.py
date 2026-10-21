@@ -20,11 +20,14 @@ class CameraWorker(QThread):
     debug_ready = pyqtSignal(object)                    # per-frame measurements (debug mode)
     error = pyqtSignal(str)
 
-    def __init__(self, camera_index, model_path, debug=False, parent=None):
+    def __init__(self, camera_index, model_path, debug=False, frame_size=None, imgsz=None,
+                 parent=None):
         super().__init__(parent)
         self._camera_index = camera_index
         self._model_path = model_path
         self._debug = debug
+        self._frame_size = frame_size      # (width, height) to ask for, or None
+        self._imgsz = imgsz                # model input size, or None for the default
         # (raw frame, per-pack details) of the last analysed frame, updated
         # together so a crop always matches the status it was derived from.
         self._latest_detection = None
@@ -64,8 +67,15 @@ class CameraWorker(QThread):
             self.error.emit(f"Cannot open camera {self._camera_index}")
             return
 
-        # What the camera actually gave us, not what was asked for: the debug panel
-        # reports it because "the symbols are too small" is often this line.
+        # Ask for the configured mode before reading anything: most drivers default to
+        # 640x480, and a cell whose symbol is ten pixels wide cannot be resolved no matter
+        # what the model does. The driver may refuse; camera_info below reports what it
+        # actually delivered, which is what the debug panel shows.
+        if self._frame_size:
+            capture.set(cv2.CAP_PROP_FRAME_WIDTH, self._frame_size[0])
+            capture.set(cv2.CAP_PROP_FRAME_HEIGHT, self._frame_size[1])
+
+        # What the camera actually gave us, not what was asked for.
         camera_info = {
             'width': int(capture.get(cv2.CAP_PROP_FRAME_WIDTH) or 0),
             'height': int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0),
@@ -104,7 +114,7 @@ class CameraWorker(QThread):
         try:
             self.status_ready.emit(f"Loading model {Path(model_path).name} ...",
                                    False, 0, 0, 0)
-            return PolarityDetector(model_path, debug=self._debug)
+            return PolarityDetector(model_path, debug=self._debug, imgsz=self._imgsz)
         except Exception as e:
             self.error.emit(f"Model load failed: {e}")
             return None

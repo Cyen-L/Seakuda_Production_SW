@@ -20,6 +20,11 @@ DETECTION_DEFAULTS = {
     'camera_index': '1',
     'model_dir': 'models',
     'weight': 'best.pt',
+    # 0 leaves whatever the camera driver offers (usually 640x480). The model resizes the
+    # frame to imgsz, so a bigger capture only buys detail when imgsz grows with it.
+    'frame_width': '0',
+    'frame_height': '0',
+    'imgsz': '640',
 }
 
 # Only units whose battery uses this model may run the polarity check, and the
@@ -100,6 +105,38 @@ def model_directory():
     if configured.is_absolute():
         return configured
     return paths.app_dir() / configured
+
+
+def capture_size():
+    """(width, height) to ask the camera for, or None to leave the driver's default.
+
+    Asked, not guaranteed: a driver that cannot deliver the mode keeps its own, and the
+    debug panel reports what was actually delivered. 0 (or a missing key) means "default".
+    """
+    section = load_detection_config()
+
+    def positive(key):
+        try:
+            value = int(str(section.get(key, '0')).strip())
+        except (TypeError, ValueError):
+            return 0
+        return value if value > 0 else 0
+
+    width, height = positive('frame_width'), positive('frame_height')
+    return (width, height) if width and height else None
+
+
+def inference_size():
+    """The square size the model resizes each frame to (imgsz).
+
+    This is the other half of the resolution question: a 1280x720 capture fed to a 640
+    model has no more pixels per cell than a 640 capture does, just less aliasing.
+    """
+    try:
+        value = int(str(load_detection_config().get('imgsz', '640')).strip())
+    except (TypeError, ValueError):
+        return 640
+    return value if value > 0 else 640
 
 def model_path():
     """

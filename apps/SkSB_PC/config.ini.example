@@ -20,3 +20,12 @@ hold_seconds = 3
 camera_index = 1
 model_dir = weights
 weight = 20260924.pt
+; Capture size asked of the camera; 0 leaves the driver's default (usually 640x480).
+; The driver may refuse a mode, and the debug panel shows what was actually delivered.
+frame_width = 1280
+frame_height = 720
+; The square size the model resizes each frame to. This is the half that decides how many
+; pixels a cell gets: a 1280x720 capture fed to a 640 model has no more detail per cell
+; than a 640 capture, only less aliasing. Raise it with the capture size, and watch the
+; inference time in the debug panel.
+imgsz = 960

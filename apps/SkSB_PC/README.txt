@@ -70,6 +70,12 @@ defaults below when it does not exist.
    camera_index = 1        OpenCV camera index
    model_dir = weights     Folder holding the .pt model, relative to the program folder
    weight = <file>.pt      Model file used, looked up inside model_dir
+   frame_width/height      Capture mode asked of the camera; 0 = the driver's default
+                           (usually 640x480). The driver may refuse it - the debug panel
+                           shows what was actually delivered.
+   imgsz = 640             The square size the model resizes each frame to. Raising the
+                           capture size without raising this changes nothing per cell: the
+                           frame is simply scaled back down. Watch inference time.
 
 Notes:
    - Change the database password in this file; it is not read from anywhere else.
