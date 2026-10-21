@@ -112,6 +112,9 @@ drop_master_config_tables_migration.sql  删掉 battery_spec 与 serial_rule：�
                                      软件发布（shared/data/battery_spec.json、
                                      shared/serials.py）。**必须在所有工站换新程序之后**
                                      再跑                                 ⬜ 待执行
+result_foreign_keys_migration.sql    ft_result / hp_result 指向 item 的外键去掉
+                                     ON DELETE CASCADE —— 删一台成品不该连带删掉它的
+                                     测试历史。五张结果表现在行为一致         ⬜ 待执行
 ```
 
 导完 CSV 之后（`ft_result` 必须是空的，脚本自己会检查）：

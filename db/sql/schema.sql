@@ -1251,7 +1251,7 @@ ALTER TABLE ONLY public.ft_result
 --
 
 ALTER TABLE ONLY public.ft_result
-    ADD CONSTRAINT fk_ft_result_item FOREIGN KEY (item_id) REFERENCES public.item(id) ON DELETE CASCADE;
+    ADD CONSTRAINT fk_ft_result_item FOREIGN KEY (item_id) REFERENCES public.item(id);
 
 
 --
@@ -1275,7 +1275,7 @@ ALTER TABLE ONLY public.hp_result
 --
 
 ALTER TABLE ONLY public.hp_result
-    ADD CONSTRAINT fk_hp_result_item FOREIGN KEY (product_serial) REFERENCES public.item(serial) ON DELETE CASCADE;
+    ADD CONSTRAINT fk_hp_result_item FOREIGN KEY (product_serial) REFERENCES public.item(serial);
 
 
 --
