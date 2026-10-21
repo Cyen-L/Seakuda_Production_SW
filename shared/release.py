@@ -52,6 +52,33 @@ SPEC_STATIONS = ('bs', 'pc')
 # Stations whose process settings are the layout files rather than config.ini keys.
 LAYOUT_STATIONS = ('wd',)
 
+# Stations whose settings are files *named* by config.ini: (section, keys). Those files
+# are pinned by hash like the battery spec is, because "which step table did this build
+# run" is the same kind of question - and a limit edited in the file would otherwise never
+# show up as drift.
+CONFIG_FILES = {
+    'ft': ('test', ('steps_csv', 'limits_csv')),
+}
+
+
+def _config_values(config_path, section):
+    """{key: value} for one section, keys lower-cased (configparser's rule)."""
+    values = {}
+    keep = False
+    try:
+        with open(config_path, encoding='utf-8') as f:
+            for raw in f:
+                line = raw.strip()
+                if line.startswith('[') and line.endswith(']'):
+                    keep = line[1:-1].strip().lower() == section.lower()
+                    continue
+                if keep and '=' in line and not line.startswith((';', '#')):
+                    key, value = line.split('=', 1)
+                    values[key.strip().lower()] = value.strip()
+    except OSError:
+        return {}
+    return values
+
 
 def _app_root(config_path):
     """The folder config.ini sits in - the root of everything else this module reads."""
@@ -132,6 +159,17 @@ def pinned_files(config_path, station):
             names = []
         files += [(f'{PRODUCTS_DIR}/{name}', _file_digest(os.path.join(layout_dir, name)))
                   for name in names]
+
+    settings = CONFIG_FILES.get(station)
+    if settings:
+        section, keys = settings
+        values = _config_values(config_path, section)
+        for key in keys:
+            relative = (values.get(key) or '').strip()
+            if not relative:
+                continue
+            path = relative if os.path.isabs(relative) else os.path.join(root, relative)
+            files.append((relative, _file_digest(path)))
     return files
 
 

@@ -12,7 +12,7 @@
 --
 -- changes says what moved since the previous revision of that station; git_ref says which
 -- commit or tag it was built from. Both are filled by hand at release time - the values here
--- name the commit this file was generated from (HEAD 3266990) and the move that made this
+-- name the commit this file was generated from (HEAD 2784689) and the move that made this
 -- release, so adjust them before the build actually goes out.
 --
 -- Safe to re-run: ON CONFLICT (station, ver) DO NOTHING keeps an existing row as it is.
@@ -24,7 +24,7 @@ BEGIN;
 -- bs revision 1
 INSERT INTO public.revision
        (station, ver, released_at, git_ref, settings_sha256, changes)
-VALUES ('bs', 1, '2026-10-20 08:00+08', '3266990',
+VALUES ('bs', 1, '2026-10-20 08:00+08', '2784689',
         'cd893316e06c8c55defbe0679bcb1f18cc6638626f94fb05a53c5885ee76bbd8',
         $chg$First tracked release. Limits now ship with the build (shared/data/battery_spec.json, pinned by hash); serial_rule became a constant.$chg$)
 ON CONFLICT (station, ver) DO NOTHING;
@@ -32,7 +32,7 @@ ON CONFLICT (station, ver) DO NOTHING;
 -- pc revision 1
 INSERT INTO public.revision
        (station, ver, released_at, git_ref, settings_sha256, changes)
-VALUES ('pc', 1, '2026-10-20 08:00+08', '3266990',
+VALUES ('pc', 1, '2026-10-20 08:00+08', '2784689',
         '833efb7ce72076c916a0b7e65c3de3249a0e92d76608776f42b26fa1674aacc4',
         $chg$First tracked release. Cell count comes from the battery spec, not from a hard-coded 28.$chg$)
 ON CONFLICT (station, ver) DO NOTHING;
@@ -40,7 +40,7 @@ ON CONFLICT (station, ver) DO NOTHING;
 -- wd revision 1
 INSERT INTO public.revision
        (station, ver, released_at, git_ref, settings_sha256, changes)
-VALUES ('wd', 1, '2026-10-20 08:00+08', '3266990',
+VALUES ('wd', 1, '2026-10-20 08:00+08', '2784689',
         '8d037381b4504901b12320be0c57e6281a1064a39bf8048ffd83d1af2ccdffae',
         $chg$First tracked release. Layouts pinned by hash instead of taken on trust.$chg$)
 ON CONFLICT (station, ver) DO NOTHING;
@@ -48,15 +48,15 @@ ON CONFLICT (station, ver) DO NOTHING;
 -- ft revision 1
 INSERT INTO public.revision
        (station, ver, released_at, git_ref, settings_sha256, changes)
-VALUES ('ft', 1, '2026-10-20 08:00+08', '3266990',
-        'b0ff4af0a39064c174ba2888abd94182e639848650ad83490c89b22d515d8194',
+VALUES ('ft', 1, '2026-10-20 08:00+08', '2784689',
+        'd4f1d7a129edf50f4455f16f89f6466b762956f9c60fa085a222d8ca5c45b36d',
         $chg$First tracked release. [test] section as-is; step table named there.$chg$)
 ON CONFLICT (station, ver) DO NOTHING;
 
 -- hp revision 1
 INSERT INTO public.revision
        (station, ver, released_at, git_ref, settings_sha256, changes)
-VALUES ('hp', 1, '2026-10-20 08:00+08', '3266990',
+VALUES ('hp', 1, '2026-10-20 08:00+08', '2784689',
         'bca5b05c615194b3787f1da0ee6f00da056067aaae05070b5915995ce49a47ae',
         $chg$First tracked release. [test]/[hipot]/[ground] as they stand.$chg$)
 ON CONFLICT (station, ver) DO NOTHING;

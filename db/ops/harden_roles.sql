@@ -1,0 +1,26 @@
+-- harden_roles.sql  (2026-10-20)
+--
+-- Take the DROP privilege off the application role.
+--
+-- production_db is owned by "seakuda" - the role SkSB_Main connects with, and the one a
+-- generic table editor runs as. The tables are owned by postgres, so seakuda cannot ALTER
+-- them, but as *database owner* it can DROP one (measured 2026-10-20: DROP succeeded,
+-- ALTER refused "must be owner of table"). A stray click in that editor should not be able
+-- to remove a table.
+--
+-- Ownership is how the database was created, not a decision anyone made, so this only puts
+-- it where the tables already are. Afterwards seakuda keeps SELECT/INSERT/UPDATE/DELETE on
+-- every table and still owns nothing structural.
+--
+-- Run as postgres:
+--   sudo -u postgres psql -d production_db -v ON_ERROR_STOP=1 -f db/ops/harden_roles.sql
+--
+-- Verify (expect "postgres", and no rows from the second query):
+--   SELECT d.datname, pg_get_userbyid(d.datdba) FROM pg_database d WHERE d.datname = current_database();
+--   SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+--    WHERE n.nspname = 'public' AND pg_get_userbyid(c.relowner) = 'seakuda';
+--
+-- Also rotate the two passwords written in db/docs/PostgreSQL.txt (they were committed;
+-- see README section 8). Changing the owner does not un-leak them.
+
+ALTER DATABASE production_db OWNER TO postgres;

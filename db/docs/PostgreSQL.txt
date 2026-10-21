@@ -1,3 +1,7 @@
+NOTE (2026-10-20): the passwords that used to sit in this file were committed to git
+and are therefore burned. They have been replaced by placeholders; set the real ones
+at install time (psql \password <role>) and rotate the old ones. Do not paste a
+password back in here.
 ## PostgreSQL ##
 -- ============================================================================
 -- NOTE (2026-10-07) — THIS FILE DESCRIBES THE PRE-2026-10-07 SHAPE.
@@ -327,7 +331,7 @@ sudo apt install redis -y
 >> maxmemory-policy allkeys-lru
 > sudo systemctl restart redis
 > Run "sudo -i -u postgres psql"
-CREATE USER seakuda WITH PASSWORD '<seakuda-password>';
+CREATE USER seakuda WITH PASSWORD '<set-at-install>';
 CREATE DATABASE production_db OWNER seakuda;
 \q
 psql -U seakuda -d production_db -f ~/schema.sql
@@ -505,7 +509,7 @@ sudo nano /etc/postgresql/18/main/pg_hba.conf
 host    all             all             127.0.0.1/32            md5
 host    all             all             192.168.100.0/24        md5
 
-sudo -u postgres psql -c "ALTER USER postgres WITH PASSWORD '<postgres-password>';"
+sudo -u postgres psql -c "ALTER USER postgres WITH PASSWORD '<set-at-install>';"
 sudo systemctl restart postgresql
 6.5 安装 Redis 7.0（仅监听 127.0.0.1）
 bash

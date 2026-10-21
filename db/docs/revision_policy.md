@@ -148,7 +148,7 @@
   PC     pc_result      [app] revision    [detection] 的 hold_seconds / weight
                                           + battery_spec.json 的哈希
   WD     wd_result      [App] revision    products/*.json 的哈希
-  FT     ft_result      [app] revision    [test] 整段（步骤表与限值在文件里，按名引用）
+  FT     ft_result      [app] revision    [test] 整段 + 步骤表与 limits.csv 按哈希钉住
   HP     hp_result      [app] revision    [test] + [hipot] + [ground] 整段
   BC     （不盖）        ——                [ui] / [labels]（只登记台账，便于追溯装配软件）
   BTS    （不纳入）      ——                ——

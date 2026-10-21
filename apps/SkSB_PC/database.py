@@ -67,18 +67,20 @@ def check_unit_exists(battery_id):
 
 def fetch_unit_work_order(battery_id):
     """
-    (battery_model_name, status, cell_count, has_battery) of the battery's item, or
-    None when the serial is unknown. The model is the item's own model; cell_count comes
-    from the spec shipped with the software (shared/data/battery_spec.json), because the
-    limits are how the station tests rather than what the line built; has_battery says
-    whether a battery goes into the work order's product at all - directly or, as with
-    UPS, through a sub-assembly - because a station that only handles batteries has
-    nothing to check on a product holding none.
+    (model_id, model_name, status, cell_count, has_battery) of the battery's item, or
+    None when the serial is unknown.
+
+    The model comes back as an id *and* a name: the checker decides on the id (a name can
+    be edited in the catalogue, an id cannot) and shows the name in its messages.
+    cell_count comes from the spec shipped with the software
+    (shared/data/battery_spec.json), because the limits are how the station tests rather
+    than what the line built; has_battery says whether a battery goes into the work order's
+    product at all - directly or, as with UPS, through a sub-assembly.
     """
     conn = get_connection()
     cur = conn.cursor()
     cur.execute(
-        'SELECT m.name, wo.status, i.model_id,'
+        'SELECT i.model_id, m.name, wo.status,'
         ' EXISTS (SELECT 1 FROM model_battery mb WHERE mb.model_id = wo.product_model_id)'
         ' FROM item i '
         'LEFT JOIN model m ON m.id = i.model_id '
@@ -91,8 +93,8 @@ def fetch_unit_work_order(battery_id):
     conn.close()
     if row is None:
         return None
-    spec = battery_specs.spec_for(row[2])
-    return (row[0], row[1], spec['cell_count'] if spec else None, row[3])
+    spec = battery_specs.spec_for(row[0])
+    return (row[0], row[1], row[2], spec['cell_count'] if spec else None, row[3])
 
 def check_unit_has_bs_result(battery_id):
     """

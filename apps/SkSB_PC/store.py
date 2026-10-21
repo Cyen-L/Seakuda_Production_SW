@@ -150,10 +150,12 @@ class DataStore(QObject):
             return None
 
         if row is None:
-            battery_model, status, cell_count, has_battery = None, None, None, False
+            model_id, status, cell_count, has_battery = None, None, None, False
         else:
-            battery_model, status, cell_count, has_battery = row
-        if battery_model != config.EXPECTED_BATTERY_MODEL:
+            model_id, _name, status, cell_count, has_battery = row
+        # Compared by id: the catalogue's name for this battery could be edited without
+        # anyone realising this station keys on it.
+        if model_id != config.EXPECTED_BATTERY_MODEL_ID:
             return "wrong_product"
         if not has_battery:
             return "no_battery_product"

@@ -467,9 +467,23 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
        与 `revision` 台账比对；BS/HP 启动同步缓存时比对并向 Log 报警（不拦开工），
        `db/ops/check_specs.py` 可对任意站单独查
      - `seed_revisions.sql` 改为由 shared/release.py 生成（快照含 spec / 布局哈希）；
-       `revision_fingerprint_migration.sql` 刷新了五行的旧快照（当时无结果引用它们）
+     - `seed_revisions.sql` 由 `shared/release.py` 生成（指纹覆盖各站设置与随包文件）
      - 删表脚本 `drop_master_config_tables_migration.sql` 已写好，**待各站换新程序后执行**
                                                                                      ⬜
+(39) 设计审查后的修正（2026-10-20）：
+     - **FT 补上离线队列**：它是唯一没有队列的站，库写不进去时一次跑完的
+       `ft_result`/`ft_detail` 直接丢（只剩测试仪自己的日志）。现在整次运行落到
+       `data/ft_result.csv` / `ft_detail.csv`，每分钟重试，传成功才出队
+     - **结果表外键统一为"拒绝删除"**：`ft_result` / `hp_result` 原来是
+       `ON DELETE CASCADE` —— 删一台成品会静默删掉它的 FT 与 HiPot 历史，而 BS 的电池
+       反而删不掉。`result_foreign_keys_migration.sql` 把两处改成默认行为
+     - **给 seakuda 降权**：库的属主原本是应用角色，导致它能 DROP 表（表属主却是
+       postgres）。`db/ops/harden_roles.sql` 把库交回 postgres；`db/docs/PostgreSQL.txt`
+       里两条明文口令已换成占位符（**历史里的仍需轮换**）
+     - **FT 的指纹补全**：`[test]` 指向的步骤表与 `limits.csv` 现在按哈希钉住，
+       否则"改了步骤表没发版"检测不到；`limits.csv` 目前缺失，指纹里如实记 missing
+     - **PC 按 model id 而不是名字判定**（名字在目录里可改），三处关于同一颗电池的
+       事实收敛为 id + spec
 
 ================================================================================
 6. 关键设计决策
