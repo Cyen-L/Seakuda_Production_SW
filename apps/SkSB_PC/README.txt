@@ -118,6 +118,14 @@ Read the cells file when the table and the data disagree: the table tracks posit
 cells file records what the model actually said. Debug mode is for short tuning sessions -
 turn it back off when finished.
 
+RETRAINING THE MODEL
+--------------------
+The station's images are the training set: db/ops/export_pc_images.py dumps pc_image to
+files, tools/prelabel.py drafts YOLO labels with the current model (class order is checked:
+0 = Positive, 1 = Negative), tools/train.py fine-tunes, and tools/evaluate.py scores a model
+the way the station does - "would this frame pass, and would it ever pass a wrong cell".
+The full workflow, including the acceptance numbers, is in db/docs/pc_training.md.
+
 RUN TAB (INSPECTION INTERFACE)
 ------------------------------
 This is the primary screen where operators perform the polarity check.
