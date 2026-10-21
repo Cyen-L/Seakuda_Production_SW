@@ -9,6 +9,11 @@ password = <seakuda-password>
 ; The revision number this copy runs (1, 2, 3 ... counted per station) - see db/docs/revision_policy.md. Every
 ; pc_result row names it, and the station refuses to start a check while it is not a whole number.
 revision = 1
+; Model telemetry window: per-frame timings, detection counts, and every cell's verdict
+; counted across frames (how often it flipped between + and -). It also appends
+; data/debug/cells.csv and frames.csv. For short sessions while tuning - leave it false
+; in production, because the CSVs grow for as long as it is on.
+debug = false
 
 [detection]
 hold_seconds = 3

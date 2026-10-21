@@ -7,6 +7,8 @@ split into its rows with a PCA projection, the orientation is derived from the
 row sizes, and every cell is compared against the expected polarity pattern.
 Every detected cell is also annotated on the preview with its polarity symbol.
 """
+import time
+
 import cv2
 import numpy as np
 from config import EXPECTED_CELL_COUNT
@@ -250,28 +252,54 @@ def encode_jpeg(frame, quality=90):
 class PolarityDetector:
     """Wraps a YOLO model and turns camera frames into polarity results."""
 
-    def __init__(self, model_path):
+    # Model settings, also reported by the debug panel: what the run actually uses,
+    # not what the documentation claims.
+    IMG_SIZE = 640
+    CONF_FLOOR = 0.25
+
+    def __init__(self, model_path, debug=False):
         from ultralytics import YOLO
         self._model = YOLO(str(model_path))
+        self._debug = debug
+        self.model_path = str(model_path)
+
+    def model_info(self):
+        """What the debug panel needs to say about the loaded model."""
+        return {
+            'model': self.model_path,
+            'imgsz': self.IMG_SIZE,
+            'conf_floor': self.CONF_FLOOR,
+            'conf_keep': CONF_THRESHOLD,
+            'classes': list(self._model.names.values()),
+        }
 
     def analyze(self, frame):
         """
         Run detection on one frame.
 
-        Returns (annotated_frame, status, is_ok, packs, cell_count, bad_count),
+        Returns (annotated_frame, status, is_ok, packs, cell_count, bad_count, debug),
         where `packs` is the per-pack detail ordered top to bottom, `cell_count`
         is the number of cells the model found in the frame and `bad_count` is
         how many of them are marked as wrong on the annotated frame. The
         annotated frame carries the polarity symbol of every detected cell,
         whether a run is in progress or not.
+
+        `debug` is a dict of per-frame measurements when the detector was built
+        with debug=True, and None otherwise (the production path pays nothing).
         """
-        results = self._model.predict(frame, conf=0.25, imgsz=640, verbose=False)
+        started = time.perf_counter()
+        results = self._model.predict(frame, conf=self.CONF_FLOOR, imgsz=self.IMG_SIZE,
+                                      verbose=False)
+        infer_ms = (time.perf_counter() - started) * 1000.0
         boxes = results[0].boxes
 
         detections = []
+        dropped = []
         for box in boxes:
             conf = float(box.conf)
             if conf < CONF_THRESHOLD:
+                if self._debug:
+                    dropped.append({'cls': self._model.names[int(box.cls)], 'conf': conf})
                 continue
             x1, y1, x2, y2 = map(float, box.xyxy[0])
             detections.append({
@@ -287,4 +315,30 @@ class PolarityDetector:
 
         status, errors, bad_cells, packs = evaluate_detections(detections)
         annotated = annotate_frame(frame, detections, bad_cells)
-        return annotated, status, status == "OK", packs, len(detections), len(bad_cells)
+
+        debug = None
+        if self._debug:
+            confs = [d['conf'] for d in detections]
+            debug = {
+                'infer_ms': infer_ms,
+                'boxes_raw': len(boxes),
+                'boxes_kept': len(detections),
+                'boxes_dropped': len(dropped),
+                'conf_min': min(confs) if confs else None,
+                'conf_mean': sum(confs) / len(confs) if confs else None,
+                'conf_max': max(confs) if confs else None,
+                'dropped': sorted(dropped, key=lambda d: -d['conf'])[:10],
+                'cells': [{'x': d['x'], 'y': d['y'], 'cls': d['cls_name'],
+                           'conf': d['conf']} for d in detections],
+                'blur': _laplacian_variance(frame),
+            }
+        return annotated, status, status == "OK", packs, len(detections), len(bad_cells), debug
+
+
+def _laplacian_variance(frame):
+    """Focus measure: a low value means the frame is soft (out of focus, motion blur)."""
+    try:
+        grey = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        return float(cv2.Laplacian(grey, cv2.CV_64F).var())
+    except Exception:
+        return None

@@ -61,6 +61,10 @@ defaults below when it does not exist.
    [database]
    host / port / dbname / user / password   PostgreSQL connection settings
 
+   [app]
+   revision = 1            The released revision this copy runs (1, 2, 3 ... per station)
+   debug = false           Show the model-telemetry window and write its CSVs (see below)
+
    [detection]
    hold_seconds = 3        How long the detection must stay OK before a pass is recorded
    camera_index = 1        OpenCV camera index
@@ -73,6 +77,30 @@ Notes:
      (e.g. "weights\20260924.pt") or as an absolute path.
    - A missing or unreadable model is reported in the Run tab and nothing can be
      started until it is fixed.
+
+DEBUG MODE (MODEL PERFORMANCE)
+------------------------------
+Set `debug = true` under [app] and start the app. A second window opens beside the Run
+tab; it is read-only telemetry and changes nothing about the check itself.
+
+It shows, once per frame:
+   - the model file, its classes, imgsz, and both confidence cuts (the one inference uses
+     and the one a detection has to reach to count);
+   - what the camera actually delivers (width x height @ fps) - the model input is resized
+     to imgsz, so a 640x480 camera caps how many pixels a cell can ever have;
+   - inference time and effective loop rate;
+   - boxes kept / returned / dropped by the confidence cut, and the min / mean / max
+     confidence of the kept ones;
+   - a focus measure (Laplacian variance): a low value means the frame is soft;
+   - one row per cell: verdict, confidence, how many frames said + and -, how often it
+     flipped between them, and its share. Cells that flip 3 or more times are highlighted
+     red; cells seen at least 10 frames with a 30-70% share (no majority either way) are
+     highlighted yellow.
+
+Every frame is also appended to data\debug\frames.csv and data\debug\cells.csv, so a
+30-second session can be analysed afterwards (that is where the flip counts come from).
+Debug mode is for short tuning sessions: the CSVs are appended, never rotated, so turn it
+back off when finished.
 
 RUN TAB (INSPECTION INTERFACE)
 ------------------------------

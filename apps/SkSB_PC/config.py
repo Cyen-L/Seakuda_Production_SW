@@ -82,6 +82,18 @@ def revision():
     text = (_read_config().get('app', 'revision', fallback='') or '').strip()
     return int(text) if text.isdigit() else None
 
+
+def debug_enabled():
+    """
+    Whether this copy runs with the model-debug panel: `[app] debug` in config.ini.
+
+    Off unless the value reads as true (true/yes/on/1). Read once at start-up; the panel
+    shows per-frame timings, detection counts and every cell's verdict over time, and
+    writes a CSV so a flickering cell can be measured instead of argued about.
+    """
+    return (_read_config().get('app', 'debug', fallback='') or '').strip().lower() in (
+        'true', 'yes', 'on', '1')
+
 def model_directory():
     """Absolute path of the folder holding the .pt models."""
     configured = Path(load_detection_config().get('model_dir', 'models'))

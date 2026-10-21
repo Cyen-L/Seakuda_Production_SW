@@ -184,6 +184,7 @@ class RunTab(QWidget):
 
         self.camera_worker = None
         self.model_path = None
+        self.debug_window = None
         self.detection_ready = False
         self.run_active = False
         self.run_serials = ()
@@ -360,16 +361,29 @@ class RunTab(QWidget):
             self.log_signal.emit("Error", "Model not found", str(self.model_path))
             return
 
-        self.camera_worker = CameraWorker(self._camera_index(), str(self.model_path), self)
+        debug = config.debug_enabled()
+        self.camera_worker = CameraWorker(self._camera_index(), str(self.model_path),
+                                          debug=debug, parent=self)
         self.camera_worker.frame_ready.connect(self.on_frame)
         self.camera_worker.status_ready.connect(self.on_status)
         self.camera_worker.error.connect(self.on_camera_error)
+        if debug:
+            # Only imported when asked for: the panel pulls in nothing the run needs.
+            from debug_view import DebugWindow
+            self.debug_window = DebugWindow(self)
+            self.camera_worker.debug_ready.connect(self.debug_window.on_debug)
+            self.debug_window.show()
+            self.log_signal.emit("Application", "Debug mode on",
+                                 f"model telemetry window, CSV under {config.CONFIG_FILE.parent}")
         self.camera_worker.start()
         self.detection_ready = True
         self.log_signal.emit("Application", "Model loaded", str(self.model_path))
 
     def shutdown(self):
         """Stop the camera thread and wait for a database call still running."""
+        if self.debug_window is not None:
+            self.debug_window.close()
+            self.debug_window = None
         if self.camera_worker is not None:
             self.camera_worker.stop()
             self.camera_worker.wait(3000)
