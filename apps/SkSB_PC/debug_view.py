@@ -3,13 +3,20 @@
 Off unless config.ini says `[app] debug = true`. It answers the question the Run tab
 cannot: is a run failing because a cell is missing, because the row split went wrong, or
 because one cell keeps changing its mind between + and -. The last one is invisible in the
-result - the frame is simply NG - and it is what the panel is built for: every cell is
-tracked across frames, so its verdicts can be counted (how many frames said +, how many
-said -, how often it flipped) instead of argued about.
+result - the frame is simply NG - and it is what the panel is built for.
 
-It also writes data/debug/cells.csv and data/debug/frames.csv, one row per cell per frame,
-so a 30-second session can be looked at afterwards. Debug mode is for short sessions: the
-files are appended to, not rotated.
+One debug session writes three files next to the model, in data/debug/, named with the
+time the window opened so two sessions never mix headers:
+
+  frames-<stamp>.csv   one row per frame: timing, counts, confidence spread, focus, status
+  cells-<stamp>.csv    one row per *detection*: kept or dropped, its class, confidence and
+                       position. Dropped boxes are here on purpose - "which cell fell under
+                       the confidence cut, and at what value" is the whole question.
+  tracks-<stamp>.csv   one row per tracked cell per frame, with its accumulated votes and
+                       flip count (the numbers shown in the table).
+
+The cells file is the evidence; the tracks file is the running interpretation of it. When
+the two disagree, trust the cells file.
 """
 import csv
 import os
@@ -26,6 +33,10 @@ from cell_tracker import CellTracker
 # The camera runs at tens of frames per second; painting that often would cost more than
 # the detection. The numbers keep updating every frame in the CSV, the window at this rate.
 UI_INTERVAL_SEC = 0.2
+
+# Two frames closer together than this are a burst, not a frame rate: dividing by the
+# delta would report a nonsense number.
+MIN_FRAME_DELTA_SEC = 0.005
 
 # A cell that changed its mind this often is worth marking on screen.
 FLIP_WARN = 3
@@ -53,11 +64,9 @@ class DebugWindow(QDialog):
         self._model_info = {}
         self._camera_info = {}
         self._last = {}
-        self._csv_cells = None
-        self._csv_frames = None
-        self._csv_writer_cells = None
-        self._csv_writer_frames = None
         self._closed = False
+        self._session = None
+        self._writers = {}
 
         self._build_ui()
         self._open_csv()
@@ -128,8 +137,10 @@ class DebugWindow(QDialog):
 
         now = time.monotonic()
         if self._last_frame_at is not None:
-            instant = 1.0 / max(now - self._last_frame_at, 1e-6)
-            self._fps = instant if not self._fps else (self._fps * 0.9 + instant * 0.1)
+            delta = now - self._last_frame_at
+            if delta >= MIN_FRAME_DELTA_SEC:
+                instant = 1.0 / delta
+                self._fps = instant if not self._fps else (self._fps * 0.9 + instant * 0.1)
         self._last_frame_at = now
         self._frame += 1
         self._last = payload
@@ -209,40 +220,60 @@ class DebugWindow(QDialog):
         return folder
 
     def _open_csv(self):
+        """One set of files per session, so headers never mix between runs."""
         folder = self._debug_dir()
-        self._csv_cells = open(folder / 'cells.csv', 'a', newline='', encoding='utf-8')
-        self._csv_frames = open(folder / 'frames.csv', 'a', newline='', encoding='utf-8')
-        self._csv_writer_cells = csv.writer(self._csv_cells)
-        self._csv_writer_frames = csv.writer(self._csv_frames)
-        if self._csv_cells.tell() == 0:
-            self._csv_writer_cells.writerow(
-                ('timestamp', 'frame', 'cell', 'cls', 'conf', 'plus', 'minus', 'flips',
-                 'share', 'x', 'y'))
-        if self._csv_frames.tell() == 0:
-            self._csv_writer_frames.writerow(
-                ('timestamp', 'frame', 'infer_ms', 'fps', 'boxes_raw', 'boxes_kept',
-                 'boxes_dropped', 'conf_min', 'conf_mean', 'conf_max', 'blur', 'cells',
-                 'status'))
+        self._session = time.strftime('%Y%m%d-%H%M%S')
+        specs = {
+            'frames': ('frames-%s.csv' % self._session,
+                       ('timestamp', 'frame', 'infer_ms', 'fps', 'cam_width', 'cam_height',
+                        'cam_fps', 'boxes_raw', 'boxes_kept', 'boxes_dropped',
+                        'conf_min', 'conf_mean', 'conf_max', 'blur', 'cells', 'status')),
+            'cells': ('cells-%s.csv' % self._session,
+                      ('timestamp', 'frame', 'kept', 'cls', 'conf', 'x', 'y')),
+            'tracks': ('tracks-%s.csv' % self._session,
+                       ('timestamp', 'frame', 'track', 'cls', 'conf', 'plus', 'minus',
+                        'flips', 'share', 'x', 'y')),
+        }
+        for key, (name, header) in specs.items():
+            handle = open(folder / name, 'w', newline='', encoding='utf-8')
+            writer = csv.writer(handle)
+            writer.writerow(header)
+            self._writers[key] = (handle, writer)
 
     def _write_frame(self, payload, tracks):
         if not self.log_cells.isChecked() or self._closed:
             return
         stamp = time.strftime('%Y-%m-%d %H:%M:%S')
-        self._csv_writer_frames.writerow((
+        info = self._camera_info
+        handle, writer = self._writers['frames']
+        writer.writerow((
             stamp, self._frame, f"{payload.get('infer_ms', 0):.1f}", f"{self._fps:.2f}",
+            info.get('width'), info.get('height'),
+            _num(info.get('fps')),
             payload.get('boxes_raw'), payload.get('boxes_kept'),
             payload.get('boxes_dropped'),
             _num(payload.get('conf_min')), _num(payload.get('conf_mean')),
             _num(payload.get('conf_max')), _num(payload.get('blur')),
             len(tracks), payload.get('status')))
+        handle.flush()
+
+        handle, writer = self._writers['cells']
+        for cell in payload.get('cells') or []:
+            writer.writerow((stamp, self._frame, 1, cell.get('cls'), _num(cell.get('conf')),
+                             f"{cell.get('x', 0):.1f}", f"{cell.get('y', 0):.1f}"))
+        for cell in payload.get('dropped') or []:
+            writer.writerow((stamp, self._frame, 0, cell.get('cls'), _num(cell.get('conf')),
+                             f"{cell.get('x', 0):.1f}", f"{cell.get('y', 0):.1f}"))
+        handle.flush()
+
+        handle, writer = self._writers['tracks']
         for track in tracks:
             share, _ = CellTracker.share(track)
-            self._csv_writer_cells.writerow((
-                stamp, self._frame, track['id'], track['cls'], _num(track['conf']),
-                track['plus'], track['minus'], track['flips'], f"{share:.3f}",
-                f"{track['x']:.1f}", f"{track['y']:.1f}"))
-        self._csv_cells.flush()
-        self._csv_frames.flush()
+            writer.writerow((stamp, self._frame, track['id'], track['cls'],
+                             _num(track['conf']), track['plus'], track['minus'],
+                             track['flips'], f"{share:.3f}",
+                             f"{track['x']:.1f}", f"{track['y']:.1f}"))
+        handle.flush()
 
     # ------------------------------------------------------------- actions ---
     def _reset(self):
@@ -260,10 +291,9 @@ class DebugWindow(QDialog):
         # The camera thread keeps emitting after the operator closes this window, so the
         # handles are closed exactly once and every later frame is dropped.
         self._closed = True
-        for handle in (self._csv_cells, self._csv_frames):
+        for handle, _writer in self._writers.values():
             try:
-                if handle is not None:
-                    handle.close()
+                handle.close()
             except OSError:
                 pass
         super().closeEvent(event)

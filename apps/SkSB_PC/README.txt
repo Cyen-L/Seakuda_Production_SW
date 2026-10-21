@@ -97,10 +97,20 @@ It shows, once per frame:
      red; cells seen at least 10 frames with a 30-70% share (no majority either way) are
      highlighted yellow.
 
-Every frame is also appended to data\debug\frames.csv and data\debug\cells.csv, so a
-30-second session can be analysed afterwards (that is where the flip counts come from).
-Debug mode is for short tuning sessions: the CSVs are appended, never rotated, so turn it
-back off when finished.
+One session writes three CSV files in data\debug\, named with the time the window opened
+(frames-YYYYmmdd-HHMMSS.csv, cells-..., tracks-...), so two sessions never mix headers:
+
+   frames   one row per frame: inference time, loop rate, camera resolution, boxes
+            raw/kept/dropped, confidence spread, focus measure, status
+   cells    one row per *detection*, kept or dropped, with its class, confidence and
+            position. Dropped boxes are included on purpose: "which cell fell under the
+            confidence cut, and at what value" is the whole question.
+   tracks   one row per tracked cell per frame, with its accumulated + and - votes and
+            flip count - the numbers the table shows.
+
+Read the cells file when the table and the data disagree: the table tracks positions, the
+cells file records what the model actually said. Debug mode is for short tuning sessions -
+turn it back off when finished.
 
 RUN TAB (INSPECTION INTERFACE)
 ------------------------------

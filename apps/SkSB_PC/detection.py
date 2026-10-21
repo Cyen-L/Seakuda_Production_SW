@@ -297,11 +297,14 @@ class PolarityDetector:
         dropped = []
         for box in boxes:
             conf = float(box.conf)
+            x1, y1, x2, y2 = map(float, box.xyxy[0])
             if conf < CONF_THRESHOLD:
                 if self._debug:
-                    dropped.append({'cls': self._model.names[int(box.cls)], 'conf': conf})
+                    # Keep the position too: "which cell falls under the cut, and at what
+                    # confidence" is the question the debug CSV has to answer.
+                    dropped.append({'cls': self._model.names[int(box.cls)], 'conf': conf,
+                                    'x': (x1 + x2) / 2, 'y': (y1 + y2) / 2})
                 continue
-            x1, y1, x2, y2 = map(float, box.xyxy[0])
             detections.append({
                 'x': (x1 + x2) / 2,
                 'y': (y1 + y2) / 2,
@@ -327,7 +330,7 @@ class PolarityDetector:
                 'conf_min': min(confs) if confs else None,
                 'conf_mean': sum(confs) / len(confs) if confs else None,
                 'conf_max': max(confs) if confs else None,
-                'dropped': sorted(dropped, key=lambda d: -d['conf'])[:10],
+                'dropped': sorted(dropped, key=lambda d: -d['conf']),
                 'cells': [{'x': d['x'], 'y': d['y'], 'cls': d['cls_name'],
                            'conf': d['conf']} for d in detections],
                 'blur': _laplacian_variance(frame),
