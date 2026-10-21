@@ -25,6 +25,10 @@ DETECTION_DEFAULTS = {
     'frame_width': '0',
     'frame_height': '0',
     'imgsz': '640',
+    # Fractions of the frame to keep: x0,y0,x1,y1. The default keeps everything. Cropping
+    # before the model is the cheapest way to give each cell more pixels - it works with
+    # the camera and imgsz left alone.
+    'roi': '0,0,1,1',
 }
 
 # Only units whose battery uses this model may run the polarity check, and the
@@ -126,6 +130,28 @@ def inference_size():
     except (TypeError, ValueError):
         return 640
     return value if value > 0 else 640
+
+
+def frame_roi():
+    """(x0, y0, x1, y1) fractions of the frame to keep - (0, 0, 1, 1) is the whole frame.
+
+    Cropping here, before anything else looks at the frame, means the preview, the images
+    stored against a result and the model input all cover the same area - so what is
+    trained and what runs cannot drift apart. Anything unusable falls back to the full
+    frame, because a bad setting must not silently shrink what the station sees.
+    """
+    raw = str(load_detection_config().get('roi', '0,0,1,1')).strip()
+    try:
+        parts = [float(piece) for piece in raw.replace(';', ',').split(',')]
+    except ValueError:
+        return (0.0, 0.0, 1.0, 1.0)
+    if len(parts) != 4:
+        return (0.0, 0.0, 1.0, 1.0)
+    x0, y0, x1, y1 = (min(max(value, 0.0), 1.0) for value in parts)
+    if x1 - x0 < 0.1 or y1 - y0 < 0.1:
+        return (0.0, 0.0, 1.0, 1.0)
+    return (x0, y0, x1, y1)
+
 
 def model_path():
     """

@@ -5,7 +5,7 @@ from pathlib import Path
 import cv2
 from PyQt5.QtCore import QThread, pyqtSignal
 
-from detection import PolarityDetector, crop_pack, encode_jpeg
+from detection import PolarityDetector, crop_pack, crop_roi, encode_jpeg
 
 
 class CameraWorker(QThread):
@@ -19,12 +19,14 @@ class CameraWorker(QThread):
     status_ready = pyqtSignal(str, bool, int, int, int)  # (text, is_ok, packs, cells, bad)
     error = pyqtSignal(str)
 
-    def __init__(self, camera_index, model_path, frame_size=None, imgsz=None, parent=None):
+    def __init__(self, camera_index, model_path, frame_size=None, imgsz=None, roi=None,
+                 parent=None):
         super().__init__(parent)
         self._camera_index = camera_index
         self._model_path = model_path
         self._frame_size = frame_size      # (width, height) to ask for, or None
         self._imgsz = imgsz                # model input size, or None for the default
+        self._roi = roi                    # (x0, y0, x1, y1) fractions, or None
         # (raw frame, per-pack details) of the last analysed frame, updated
         # together so a crop always matches the status it was derived from.
         self._latest_detection = None
@@ -79,6 +81,7 @@ class CameraWorker(QThread):
                 if not ok:
                     self.error.emit("Failed to read a frame from the camera")
                     break
+                frame = crop_roi(frame, self._roi)
 
                 if detector is None:
                     self._latest_detection = (frame, [])

@@ -63,7 +63,6 @@ defaults below when it does not exist.
 
    [app]
    revision = 1            The released revision this copy runs (1, 2, 3 ... per station)
-   debug = false           Show the model-telemetry window and write its CSVs (see below)
 
    [detection]
    hold_seconds = 3        How long the detection must stay OK before a pass is recorded
@@ -71,11 +70,15 @@ defaults below when it does not exist.
    model_dir = weights     Folder holding the .pt model, relative to the program folder
    weight = <file>.pt      Model file used, looked up inside model_dir
    frame_width/height      Capture mode asked of the camera; 0 = the driver's default
-                           (usually 640x480). The driver may refuse it - the debug panel
-                           shows what was actually delivered.
-   imgsz = 640             The square size the model resizes each frame to. Raising the
+                           (usually 640x480). The driver may refuse it - train.ipynb
+                           reports what was actually delivered.
+   imgsz = 960             The square size the model resizes each frame to. Raising the
                            capture size without raising this changes nothing per cell: the
                            frame is simply scaled back down. Watch inference time.
+   roi = 0.2,0.2,0.8,0.8   Keep only this part of the frame, as fractions x0,y0,x1,y1;
+                           0,0,1,1 keeps everything. Cropping is the cheapest way to give
+                           each cell more pixels - no hardware, no extra time. Keep the
+                           packs inside it: a cell outside the crop is never seen.
 
 Notes:
    - Change the database password in this file; it is not read from anywhere else.
@@ -106,8 +109,13 @@ images for a new training set, training and scoring all live in train.ipynb next
 
 db/ops/export_pc_images.py can still pull historical images out of pc_image, but capture in
 the notebook is the primary way in: the frames that fail the count check are never stored by
-the station, and those are exactly the ones a new model needs. The full workflow, including
-the acceptance numbers, is in db/docs/pc_training.md.
+the station, and those are exactly the ones a new model needs.
+
+Telemetry and capture both cut every frame to the [detection] roi, exactly as the station
+does, so what you train on is what the station sees. The dataset therefore carries only the
+middle of the frame; do not mix it with images captured under a different roi.
+
+The full workflow, including the acceptance numbers, is in db/docs/pc_training.md.
 
 RUN TAB (INSPECTION INTERFACE)
 ------------------------------

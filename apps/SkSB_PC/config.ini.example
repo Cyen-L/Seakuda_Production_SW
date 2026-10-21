@@ -16,11 +16,16 @@ camera_index = 1
 model_dir = weights
 weight = 20260924.pt
 ; Capture size asked of the camera; 0 leaves the driver's default (usually 640x480).
-; The driver may refuse a mode, and the debug panel shows what was actually delivered.
+; The driver may refuse a mode; train.ipynb reports what was actually delivered.
 frame_width = 1280
 frame_height = 720
 ; The square size the model resizes each frame to. This is the half that decides how many
 ; pixels a cell gets: a 1280x720 capture fed to a 640 model has no more detail per cell
-; than a 640 capture, only less aliasing. Raise it with the capture size, and watch the
-; inference time in the debug panel.
+; than a 640 capture, only less aliasing. Raise it with the capture size and watch the
+; inference time in train.ipynb.
 imgsz = 960
+; Keep only this part of the frame, as fractions x0,y0,x1,y1. 0,0,1,1 keeps everything.
+; Cropping is the cheapest way to give each cell more pixels: no hardware, no extra time.
+; Keep the packs inside it - a cell outside the crop is never seen, and the station would
+; silently stop checking it.
+roi = 0.2,0.2,0.8,0.8

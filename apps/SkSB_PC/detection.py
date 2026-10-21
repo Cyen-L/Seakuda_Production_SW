@@ -342,6 +342,27 @@ class PolarityDetector:
         return annotated, status, status == "OK", packs, len(detections), len(bad_cells), debug
 
 
+def crop_roi(frame, roi):
+    """The part of the frame the station works on, given as fractions (x0, y0, x1, y1).
+
+    Done before the model and before anything is drawn or stored, so the preview, the
+    images saved against a result and the model input all cover the same area. Cropping
+    instead of moving the camera costs nothing and gives each cell more pixels at the same
+    imgsz - the cheapest of the resolution levers.
+    """
+    if not roi:
+        return frame
+    x0, y0, x1, y1 = roi
+    if (x0, y0, x1, y1) == (0.0, 0.0, 1.0, 1.0):
+        return frame
+    height, width = frame.shape[:2]
+    left, right = int(round(x0 * width)), int(round(x1 * width))
+    top, bottom = int(round(y0 * height)), int(round(y1 * height))
+    if right - left < 32 or bottom - top < 32:
+        return frame
+    return frame[top:bottom, left:right]
+
+
 def _laplacian_variance(frame):
     """Focus measure: a low value means the frame is soft (out of focus, motion blur)."""
     try:

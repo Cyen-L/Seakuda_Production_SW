@@ -362,14 +362,17 @@ class RunTab(QWidget):
 
         frame_size = config.capture_size()
         imgsz = config.inference_size()
+        roi = config.frame_roi()
         self.camera_worker = CameraWorker(self._camera_index(), str(self.model_path),
-                                          frame_size=frame_size, imgsz=imgsz, parent=self)
+                                          frame_size=frame_size, imgsz=imgsz, roi=roi,
+                                          parent=self)
         self.camera_worker.frame_ready.connect(self.on_frame)
         self.camera_worker.status_ready.connect(self.on_status)
         self.camera_worker.error.connect(self.on_camera_error)
         self.log_signal.emit(
             "Application", "Camera configuration",
-            f"requested {frame_size or 'driver default'}, model input {imgsz}")
+            f"requested {frame_size or 'driver default'}, model input {imgsz}, "
+            f"roi {roi}")
         self.camera_worker.start()
         self.detection_ready = True
         self.log_signal.emit("Application", "Model loaded", str(self.model_path))
