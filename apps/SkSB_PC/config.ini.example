@@ -28,4 +28,4 @@ imgsz = 960
 ; Cropping is the cheapest way to give each cell more pixels: no hardware, no extra time.
 ; Keep the packs inside it - a cell outside the crop is never seen, and the station would
 ; silently stop checking it.
-roi = 0.2,0.2,0.8,0.8
+roi = 0.15,0.15,0.85,0.85

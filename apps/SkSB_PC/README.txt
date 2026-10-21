@@ -75,10 +75,12 @@ defaults below when it does not exist.
    imgsz = 960             The square size the model resizes each frame to. Raising the
                            capture size without raising this changes nothing per cell: the
                            frame is simply scaled back down. Watch inference time.
-   roi = 0.2,0.2,0.8,0.8   Keep only this part of the frame, as fractions x0,y0,x1,y1;
+   roi = 0.15,0.15,0.85,0.85
+                           Keep only this part of the frame, as fractions x0,y0,x1,y1;
                            0,0,1,1 keeps everything. Cropping is the cheapest way to give
                            each cell more pixels - no hardware, no extra time. Keep the
-                           packs inside it: a cell outside the crop is never seen.
+                           packs inside it: a cell outside the crop is never seen, and
+                           the station reports no error for it.
 
 Notes:
    - Change the database password in this file; it is not read from anywhere else.
