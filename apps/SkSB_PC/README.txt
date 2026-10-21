@@ -96,7 +96,9 @@ images for a new training set, training and scoring all live in train.ipynb next
    capture    SPACE saves the current frame to training/images, together with the current
               model's boxes as a draft label (training/labels) and a row in
               training/manifest.csv (status, cell count, whether the count was complete,
-              mean confidence). q ends the session.
+              mean confidence). S opens a popup for an interval in minutes and then saves
+              one frame on that interval - press S again to stop; the countdown is drawn on
+              the preview. q ends the session.
    dataset    seeded train/val split, writes data.yaml
    train      tools/train.py — imgsz 960, fine-tuned from the current weights
    evaluate   tools/evaluate.py — the station's own rule: exact cell count, every polarity
