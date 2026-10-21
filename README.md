@@ -122,8 +122,10 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                            wd_result 的 UPDATE 与 wd_detail 的 DELETE；SkSB_Main 是通用表
                            编辑器，继续用 seakuda）
   preflight_checks.sql     只读数据预检（8 条；迁移前 / 改完主数据后都能跑）
-  dashboard_readonly_role.sql  建看板只读角色 dash_ro                            ✅
-  ops_metrics.sql          趋势指标表（供 Grafana 画曲线）                        ⬜
+  dashboard_readonly_role.sql  建看板只读角色 dash_ro（幂等；口令用 -v 传入）      ✅
+  metabase_app_db.sql      建 Metabase 应用库 metabase_app + 角色                    ✅
+  ops_metrics.sql          趋势指标表（供 Grafana 画曲线）                        ✅
+  ops_dashboard_tables.sql 运维看板三张表（backup health/query calls/os metrics）  ✅
   migrations/              **历史迁移**，全部已在 production_db 执行过
      production_db_migration.sql / optimize_schema.sql / pc_image_migration.sql /
      fk_result_product_unit.sql / battery_model_migration.sql / create_fc_tables.sql /
@@ -135,14 +137,25 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
      ft_tables_migration.sql  建 ft_result / ft_detail（DROP 掉空的 fc_*）        ✅
 
 【db/ops/】
-  deploy_ops.sh            一键部署 备份/WAL归档/监控（自包含）      ✅已运行（见 §7 待补）
-  backup_production_db.sh  每日 pg_dump 备份脚本（deploy 会内嵌一份）
-  collect_ops_metrics.sh   趋势采集脚本（cron 每 5 分钟）             ⬜未执行
+  deploy_ops.sh            一键部署 备份/WAL归档/监控（自包含）      ✅已运行
+  backup_production_db.sh  每日 pg_dump 备份脚本（production_db + metabase_app）
+  check_backup_health.sh   备份链健康检查（dump/base/WAL/归档失败/磁盘）  ✅
+  restore_drill.sh         把最新 dump 恢复到临时库做演练，不碰生产      ✅
+  install_backup_checks.sh 安装上面两个脚本 + cron（幂等，不重启 PG）    ✅
+  sync_backup_offsite.sh   异地镜像模板（还没有异地设备，未装 cron）      ⬜
+  chrony-seakuda-lan.conf  给 192.168.100.0/24 供时的 chrony 配置        ✅
+  collect_ops_metrics.sh   趋势采集脚本（cron 每 5 分钟）             ✅
+  install_ops_metrics.sh   装采集脚本 + cron（幂等）                     ✅
+  collect_os_metrics.sh    OS 指标采集（df/free/load，cron 每分钟）     ✅
+  collect_query_calls.sh   pg_stat_statements 按工站快照（cron 每 5 分钟） ✅
+  install_ops_dashboard.sh 装上面两个采集脚本 + cron（幂等）            ✅
 
 【db/dashboards/】
-  grafana_datasource.yaml  Grafana 数据源 provisioning（uid=prod-db）  ⬜待部署
-  grafana_ops_dashboard.json  Grafana 运维看板（可导入）               ⬜待导入
-  metabase_queries.sql     Metabase 业务查询（单电池/单产品追踪等）      ⬜待导入
+  grafana_datasource.yaml  Grafana 数据源 provisioning（uid=prod-db）  ✅模板
+  grafana_ops_dashboard.json  Grafana 运维看板（恢复 + 数据流动 + DB 健康） ✅
+  grafana_production_overview.json  Grafana 生产总览（固定口径，14 面板） ✅
+  metabase_queries.sql     Metabase 业务查询（单电池/单产品追踪等）      ✅
+  jumpbox/                 跳板机安装包模板与逐步说明                   ✅
 
 【backups/】
   backup_pre_battery_model.dump  电池型号拆分**前**的整库备份（本机，≈880KB）
@@ -433,6 +446,29 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
      追记 —— step 挪进 config.ini 之后，`[hipot] kind = DCW` 就得能记下来）。单位不变，
      DCW 的漏电流与 ACW 一样按 mA 记（列注释同步更新）。**只有 CHECK 和注释变，一行数据
      都没动，存量 ACW/GB 行照旧。**                                             ✅ 已执行
+(33) 运维（2026-10-19，只动服务器与 db/ops，不动库结构）：
+     - 核实备份确实在跑：15 份 dump、2 份 base backup、216 个 WAL，failed_count=0
+     - 新增 `check_backup_health.sh`（每 6 小时）+ `restore_drill.sh`（每月 1 日），
+       由 `install_backup_checks.sh` 装脚本和 root cron；恢复演练首次即通过
+     - chrony 本就在对上游（stratum 3）；新增 `/etc/chrony/conf.d/seakuda-lan.conf`
+       与 ufw 123/udp，让服务器给 192.168.100.0/24 供时
+     - `sync_backup_offsite.sh` 写好但未启用：产线侧还没有异地设备              ✅
+(34) 看板数据库侧（2026-10-19）：
+     - `dashboard_readonly_role.sql` 改幂等、口令用 psql 变量传入，新增
+       `GRANT pg_read_all_stats`（否则 Grafana 的慢查询/活跃会话只看得到自己的 SQL）
+     - `ops_metrics.sql` 执行；`collect_ops_metrics.sh` 每 5 分钟采集
+     - `metabase_app` 库/角色建好，Metabase 应用库不再用 H2
+     - 跳板机离线包与安装说明在 `db/dashboards/jumpbox/`，
+       实际安装包在 `release/dashboards/`（已 gitignore）
+     - Grafana 新增 `grafana_production_overview.json`（固定口径总览，14 个面板）；
+       Metabase 查询扩到 13 条，补了 HP 明细/通过率、FT 失败步骤、WD NG Top    ✅
+(35) 运维看板重构（2026-10-19）：
+     - 新增 `ops_dashboard_tables.sql`：`ops_backup_health` / `ops_query_calls` /
+       `ops_os_metrics`
+     - `check_backup_health.sh` 改为每小时并把结果写库；`restore_drill.sh` 写 PASS/FAIL
+     - 新增 `collect_os_metrics.sh`（每分钟）与 `collect_query_calls.sh`（每 5 分钟）
+     - Grafana Ops 改为“备份恢复 + 各站写入/查询频率 + DB 健康”一屏；
+       查询频率是 `pg_stat_statements` 按工站角色的 calls 代理，不是读取行数        ✅
 (36) 修订管理（2026-10-20，脚本 revision_migration.sql）：
      - 新表 `revision` —— 发布台账：一次 revision = 某工站的一次 "软件 + 测试设置"
        整体发布；号码每站独立（`(station, ver)` 联合主键），`git_ref` 指回构建，
@@ -466,7 +502,6 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
      - `shared/release.py`：把「该站与机器无关的设置 + 随包文件」编成快照与 sha256，
        与 `revision` 台账比对；BS/HP 启动同步缓存时比对并向 Log 报警（不拦开工），
        `db/ops/check_specs.py` 可对任意站单独查
-     - `seed_revisions.sql` 改为由 shared/release.py 生成（快照含 spec / 布局哈希）；
      - `seed_revisions.sql` 由 `shared/release.py` 生成（指纹覆盖各站设置与随包文件）
      - 删表脚本 `drop_master_config_tables_migration.sql` 已写好，**待各站换新程序后执行**
                                                                                      ⬜
@@ -548,16 +583,31 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 ================================================================================
 7. 运维基建现状
 ================================================================================
-已做（deploy_ops.sh 已运行）：
+已做（deploy_ops.sh 已运行，2026-10-19 实测核验）：
   - PostgreSQL：archive_mode=on、archive_timeout=300s、
     shared_preload_libraries=pg_stat_statements、log_min_duration_statement=500ms
   - 备份脚本 + cron（每日 23:59 pg_dump；每周日 23:59 pg_basebackup）
+    每日 dump 覆盖 production_db 与 metabase_app（Metabase 应用库）
   - WAL 归档目录 /var/backups/postgresql/wal
+    实测：16 份 dump（production_db 1.1MB / metabase_app 1.0MB）、2 份 base backup、
+    220 个 WAL，pg_stat_archiver.archived_count=220 / failed_count=0
+  - 备份健康检查（check_backup_health.sh，cron 每小时 :20）：
+    dump 年龄/大小/可读性、保留份数、base 年龄、归档失败增长、磁盘余量；
+    日志 /var/log/pg_backup_health.log + syslog(tag pg_backup_health)
+  - 恢复演练（restore_drill.sh，每月 1 日 03:17）：最新 dump 恢复进
+    production_db_drill，核对表数/关键行数/composition 唯一性后删除；
+    2026-10-19 首次演练通过（153 item、9130 ft_detail，与生产一致）
+  - NTP：服务器用 chrony 对上游（stratum 3），并已给 192.168.100.0/24 供时
+    （/etc/chrony/conf.d/seakuda-lan.conf + ufw 123/udp）
+  - 看板数据库侧（2026-10-19）：dash_ro 已换口令并授予 pg_read_all_stats；
+    ops_metrics 已建并每 5 分钟采集；metabase_app 已建
+  - 运维看板数据（2026-10-19）：ops_backup_health（健康检查/演练写入）、
+    ops_query_calls（pg_stat_statements 按工站快照）、ops_os_metrics（df/free/load）
 待补：
-  - ⚠️ 补跑首次备份：sudo /usr/local/bin/backup_production_db.sh
-     （deploy_ops.sh 第 7 步当时因"以 postgres 调备份脚本"失败）
-  - NTP(chrony) 未配
-  - 备份建议再异地（rsync/scp 到别的机器）
+  - 异地备份：还没有 NAS/备用机，sync_backup_offsite.sh 模板已就绪
+  - 备机/流复制：没有第二台机器，暂不部署（单机故障仍需停机恢复）
+  - 看板应用侧：release/dashboards 离线包已生成，按
+    db/dashboards/jumpbox/README.md 在跳板机装 Grafana/Metabase
 参数：8GB 内存下沿用现值，暂不调（升级硬件再按 ops_setup.md 调）
 
 ================================================================================
@@ -584,9 +634,14 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
         config.ini 与 release/ 里的也已改好，**只剩工站机器上那一份**
 [高] 🔐 轮换 postgres 口令（迁移时临时设过，且与 seakuda 相同）
      —— 明文口令仍留在 git 历史与旧的四个 GitHub 仓库中，唯一真解是轮换
-[中] 运维：补跑首次备份；配 NTP；确认归档计数增长
-[中] 看板：跑 dashboard_readonly_role.sql + ops_metrics.sql；装 Grafana/Metabase
-[中] 看板/查询已按新结构改过（metabase_queries.sql），部署时用那一份
+[已解决] 运维 P0/P1（2026-10-19）：核实三层备份真实在跑（15 dump / 2 base / 216 WAL、
+         failed_count=0）；装备份健康检查 + 月度恢复演练；首次演练通过；chrony 已对时并
+         给 192.168.100.0/24 供时。**剩**：异地备份（无设备）、备机/流复制（无第二台机器）
+[已解决] 看板数据库侧（2026-10-19）：dash_ro 幂等脚本 + pg_read_all_stats；
+         ops_metrics + 每 5 分钟采集；metabase_app 库；离线包在 release/dashboards/
+[中] 看板应用侧：跳板机装 Grafana + Metabase；Grafana 两张
+     （Ops / Production Overview），Metabase 三张业务
+     （单件追溯 / 工单与型号 / 工站质量），按 db/dashboards/jumpbox/README.md
 [已解决] 跑顺一段时间后，DROP 掉 9 张 legacy_* 表（2026-10-20 已执行；删前 CSV 快照在
      backups/legacy_before_drop_20261020/，随后 VACUUM (ANALYZE) 补齐全库统计信息）
 [低] 约束/序列名 "1" 后缀清理

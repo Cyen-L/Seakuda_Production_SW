@@ -1,0 +1,27 @@
+<service>
+  <id>Metabase</id>
+  <name>Metabase</name>
+  <description>Metabase business dashboard for production_db</description>
+  <executable>C:\dashboards\jre\bin\java.exe</executable>
+  <arguments>-Xmx2g -jar "C:\dashboards\metabase\metabase.jar"</arguments>
+  <workingdirectory>C:\dashboards\metabase</workingdirectory>
+
+  <env name="MB_DB_TYPE" value="postgres" />
+  <env name="MB_DB_HOST" value="192.168.100.2" />
+  <env name="MB_DB_PORT" value="5432" />
+  <env name="MB_DB_DBNAME" value="metabase_app" />
+  <env name="MB_DB_USER" value="metabase_app" />
+  <env name="MB_DB_PASS" value="CHANGE_ME_strong_password" />
+  <env name="MB_SESSION_SECRET_KEY" value="CHANGE_ME_session_secret" />
+  <env name="MB_JETTY_HOST" value="0.0.0.0" />
+  <env name="MB_JETTY_PORT" value="3001" />
+
+  <logpath>C:\dashboards\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+
+  <onfailure action="restart" delay="10 sec" />
+  <stoptimeout>30 sec</stoptimeout>
+</service>

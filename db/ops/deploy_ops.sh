@@ -3,6 +3,8 @@
 #   1) nightly pg_dump backup + 14-day retention
 #   2) WAL archiving (PITR) + weekly base backup
 #   3) monitoring: pg_stat_statements + slow-query log
+#   4) backup health check + monthly restore drill (separate, idempotent):
+#        sudo bash db/ops/install_backup_checks.sh
 #
 # Self-contained: it writes the backup script itself, no second file needed.
 #
@@ -34,18 +36,28 @@ cat > /usr/local/bin/backup_production_db.sh <<'EOF'
 set -euo pipefail
 BACKUP_DIR="/var/backups/postgresql/production_db"
 KEEP_DAYS=14
-DB="production_db"
+DATABASES="${DATABASES:-production_db metabase_app}"
 mkdir -p "$BACKUP_DIR"
 STAMP="$(date +%F_%H%M)"
-OUT="$BACKUP_DIR/${DB}_${STAMP}.dump"
-# works whether invoked as root (sudo -> postgres) or already as postgres
-if [ "$(id -un)" = "postgres" ]; then
-  pg_dump -Fc -d "$DB" -f "$OUT"
-else
-  sudo -u postgres pg_dump -Fc -d "$DB" -f "$OUT"
-fi
-find "$BACKUP_DIR" -name "${DB}_*.dump" -type f -mtime +"$KEEP_DAYS" -delete
-echo "[$(date -Is)] backup ok: $OUT ($(du -h "$OUT" | cut -f1))"
+as_postgres() {
+  if [ "$(id -un)" = "postgres" ]; then
+    "$@"
+  else
+    sudo -u postgres "$@"
+  fi
+}
+for DB in $DATABASES; do
+  exists=$(as_postgres psql -X -A -t -c \
+    "SELECT 1 FROM pg_database WHERE datname = '$DB'" | tr -d '[:space:]')
+  if [ "$exists" != "1" ]; then
+    echo "[$(date -Is)] skip $DB (database not found)"
+    continue
+  fi
+  OUT="$BACKUP_DIR/${DB}_${STAMP}.dump"
+  as_postgres pg_dump -Fc -d "$DB" -f "$OUT"
+  find "$BACKUP_DIR" -name "${DB}_*.dump" -type f -mtime +"$KEEP_DAYS" -delete
+  echo "[$(date -Is)] backup ok: $OUT ($(du -h "$OUT" | cut -f1))"
+done
 EOF
 chmod 0755 /usr/local/bin/backup_production_db.sh
 

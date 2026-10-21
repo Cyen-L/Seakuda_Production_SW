@@ -27,6 +27,10 @@ backups/
 # Local secrets
 config.ini
 
+# Metabase H2 scratch DB (when run without MB_DB_*)
+metabase.db.*.db
+
 # Editor / notebook scratch
 .ipynb_checkpoints/
+temp.ipynb
 apps/BTS

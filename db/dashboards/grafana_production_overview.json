@@ -1,0 +1,258 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "graphTooltip": 0,
+  "links": [],
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Today - Finished products",
+      "description": "Finished items registered today (Asia/Kuala_Lumpur).",
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "prod-db" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT count(*) AS value FROM item i JOIN model m ON m.id=i.model_id WHERE m.kind='product' AND i.registered_on=(now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null } ] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": [ "lastNotNull" ], "fields": "", "values": false }, "colorMode": "background", "graphMode": "none", "textMode": "auto" }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Today - BS",
+      "description": "Battery sorting records today.",
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "prod-db" },
+      "targets": [
+        { "refId": "A", "format": "table", "rawSql": "SELECT count(*) AS value FROM bs_result WHERE produced_on=(now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [ { "color": "#5794F2", "value": null } ] } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": [ "lastNotNull" ], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "auto" }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Today - PC",
+      "description": "Polarity checks today.",
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "prod-db" },
+      "targets": [
+        { "refId": "A", "format": "table", "rawSql": "SELECT count(*) AS value FROM pc_result WHERE produced_on=(now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [ { "color": "#5794F2", "value": null } ] } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": [ "lastNotNull" ], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "auto" }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Today - WD",
+      "description": "Welding records today.",
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "prod-db" },
+      "targets": [
+        { "refId": "A", "format": "table", "rawSql": "SELECT count(*) AS value FROM wd_result WHERE produced_on=(now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [ { "color": "#5794F2", "value": null } ] } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": [ "lastNotNull" ], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "auto" }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Today - FT",
+      "description": "Functional tests today.",
+      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "prod-db" },
+      "targets": [
+        { "refId": "A", "format": "table", "rawSql": "SELECT count(*) AS value FROM ft_result WHERE produced_on=(now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [ { "color": "#5794F2", "value": null } ] } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": [ "lastNotNull" ], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "auto" }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Today - HP",
+      "description": "HiPot runs today.",
+      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "prod-db" },
+      "targets": [
+        { "refId": "A", "format": "table", "rawSql": "SELECT count(*) AS value FROM hp_result WHERE produced_on=(now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [ { "color": "#5794F2", "value": null } ] } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": [ "lastNotNull" ], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "auto" }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Today - Defects (WD / FT / HP)",
+      "description": "Failed records today. BS and PC have no pass/fail by design.",
+      "gridPos": { "h": 4, "w": 8, "x": 0, "y": 4 },
+      "datasource": { "type": "postgres", "uid": "prod-db" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "WITH d AS (SELECT (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date AS today) SELECT (SELECT count(*) FROM wd_result, d WHERE produced_on=d.today AND NOT pass) AS wd_ng, (SELECT count(*) FROM ft_result, d WHERE produced_on=d.today AND NOT pass) AS ft_ng, (SELECT count(*) FROM hp_result, d WHERE produced_on=d.today AND NOT pass) AS hp_ng"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": [ "lastNotNull" ], "fields": "", "values": false }, "colorMode": "background", "graphMode": "none", "textMode": "auto" }
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Pending HiPot (last 14 days)",
+      "description": "Finished products from the last 14 days without a HiPot result.",
+      "gridPos": { "h": 4, "w": 6, "x": 8, "y": 4 },
+      "datasource": { "type": "postgres", "uid": "prod-db" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT count(*) AS value FROM item i JOIN model m ON m.id=i.model_id WHERE m.kind='product' AND i.registered_on >= (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date - 13 AND NOT EXISTS (SELECT 1 FROM hp_result h WHERE h.product_serial=i.serial)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 1 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": [ "lastNotNull" ], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "auto" }
+    },
+    {
+      "id": 9,
+      "type": "text",
+      "title": "Reading guide",
+      "gridPos": { "h": 4, "w": 10, "x": 14, "y": 4 },
+      "options": {
+        "mode": "markdown",
+        "content": "**Fixed wallboard**\n\n- Counts are **Asia/Kuala_Lumpur** production days.\n- BS / PC have no pass-fail: they are completion counts.\n- Need filters, drill-down or single-unit trace? Use **Metabase**."
+      }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Finished products per day (14 days)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "datasource": { "type": "postgres", "uid": "prod-db" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT (registered_on::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur') AS time, count(*) AS products FROM item i JOIN model m ON m.id=i.model_id WHERE m.kind='product' AND i.registered_on >= (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date - 13 GROUP BY registered_on ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": { "drawStyle": "bars", "lineWidth": 1, "fillOpacity": 60, "showPoints": "never" }
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "single" } }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Station output per day (14 days)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "datasource": { "type": "postgres", "uid": "prod-db" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT (d::date::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur') AS time, (SELECT count(*) FROM bs_result WHERE produced_on=d::date) AS bs, (SELECT count(*) FROM pc_result WHERE produced_on=d::date) AS pc, (SELECT count(*) FROM wd_result WHERE produced_on=d::date) AS wd, (SELECT count(*) FROM ft_result WHERE produced_on=d::date) AS ft, (SELECT count(*) FROM hp_result WHERE produced_on=d::date) AS hp FROM generate_series((now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date - 13, (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date, interval '1 day') d"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 10, "showPoints": "never" }
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 12,
+      "type": "table",
+      "title": "Work order output",
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 16 },
+      "datasource": { "type": "postgres", "uid": "prod-db" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT wo.id AS work_order, m.name AS product, wo.status, count(i.id) AS produced, max(i.registered_at) AS last_registered FROM work_order wo JOIN model m ON m.id=wo.product_model_id LEFT JOIN item i ON i.work_order_id=wo.id AND i.model_id=wo.product_model_id GROUP BY wo.id, m.name, wo.status ORDER BY wo.id"
+        }
+      ],
+      "fieldConfig": { "defaults": {}, "overrides": [] },
+      "options": { "showHeader": true }
+    },
+    {
+      "id": 13,
+      "type": "table",
+      "title": "Recent finished products",
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 16 },
+      "datasource": { "type": "postgres", "uid": "prod-db" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT i.serial, m.name AS product, i.work_order_id AS work_order, i.registered_at, CASE WHEN EXISTS (SELECT 1 FROM hp_result h WHERE h.product_serial=i.serial AND h.pass) THEN 'PASS' ELSE 'PENDING' END AS hipot FROM item i JOIN model m ON m.id=i.model_id WHERE m.kind='product' ORDER BY i.registered_at DESC LIMIT 20"
+        }
+      ],
+      "fieldConfig": { "defaults": {}, "overrides": [] },
+      "options": { "showHeader": true }
+    },
+    {
+      "id": 14,
+      "type": "table",
+      "title": "Recent defects (WD / FT / HP)",
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 25 },
+      "datasource": { "type": "postgres", "uid": "prod-db" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "WITH x AS (SELECT 'WD' AS station, d.welding_time AS ts, i.serial, m.name AS model, 'Weld '||d.wd_num||' '||coalesce(d.welding_location,'') AS detail FROM wd_detail d JOIN wd_result r ON r.id=d.wd_result_id JOIN item i ON i.serial=r.battery_id JOIN model m ON m.id=i.model_id WHERE d.result='NG' UNION ALL SELECT 'FT', d.tested_at, i.serial, m.name, coalesce(d.test_item, d.test_description, 'step '||d.step) FROM ft_detail d JOIN ft_result r ON r.id=d.ft_result_id JOIN item i ON i.id=r.item_id JOIN model m ON m.id=i.model_id WHERE d.result='FAIL' UNION ALL SELECT 'HP', r.produced_time, r.product_serial, m.name, d.test_kind||' step '||d.step FROM hp_detail d JOIN hp_result r ON r.id=d.hp_result_id JOIN item i ON i.serial=r.product_serial JOIN model m ON m.id=i.model_id WHERE NOT d.pass) SELECT * FROM x ORDER BY ts DESC LIMIT 50"
+        }
+      ],
+      "fieldConfig": { "defaults": {}, "overrides": [] },
+      "options": { "showHeader": true }
+    }
+  ],
+  "refresh": "1m",
+  "schemaVersion": 39,
+  "tags": [ "production_db", "production", "overview" ],
+  "templating": { "list": [] },
+  "time": { "from": "now-7d", "to": "now" },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "production_db - Production Overview",
+  "uid": "prod-db-overview",
+  "version": 1,
+  "weekStart": ""
+}

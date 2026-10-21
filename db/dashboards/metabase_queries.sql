@@ -6,7 +6,8 @@
 --
 -- Notes:
 --   * BS has no pass/fail column: the verdict is DERIVED by comparing the measured
---     max/min against the battery model limits (battery_spec, see queries below).
+--     max/min against the limits the build carried (shared/data/battery_spec.json; the
+--     battery_spec table was retired on 2026-10-20).
 --     Keep this rule in sync with the application's logic.
 --   * Results link to the item: bs/pc/wd_result.battery_id and hp_result.product_serial
 --     are FKs to item.serial, while ft_result.item_id is an FK to item.id (the FT
@@ -19,6 +20,11 @@
 --     the dashboard, a psql session and a cron script cannot disagree about
 --     which day a row belongs to. See queries 7 and 9.
 
+-- Dashboard mapping (Metabase business dashboards):
+--   1) Unit trace       : 1, 2, 3, 4, 5, 6, 10
+--   2) Work order/model : 7, 8, 9, 11
+--   3) Station quality  : 11, 12, 13
+--
 -- ---------------------------------------------------------------------------
 -- 1) 单颗电池 —— 上下文（属于哪个工单/产品，是否已有成品序列号）
 --    变量：{{battery_id}}
@@ -94,7 +100,9 @@ SELECT p.id AS product_item_id, bat.battery_serial AS battery_id,
        bs.produced_time AS bs_time,
        pc.produced_time AS pc_time, pc.force_pass,
        wd.produced_time AS wd_time, wd.pass AS wd_pass,
-       (SELECT count(*) FROM ft_result f WHERE f.item_id = p.id) AS ft_tests
+       hp.produced_time AS hp_time, hp.pass AS hp_pass,
+       (SELECT count(*) FROM ft_result f WHERE f.item_id = p.id) AS ft_tests,
+       (SELECT count(*) FROM hp_result f WHERE f.product_serial = p.serial) AS hp_tests
 FROM item p
 LEFT JOIN work_order wo ON wo.id = p.work_order_id
 LEFT JOIN LATERAL (
@@ -116,6 +124,13 @@ LEFT JOIN LATERAL (
 LEFT JOIN bs_result bs ON bs.battery_id = bat.battery_serial
 LEFT JOIN pc_result pc ON pc.battery_id = bat.battery_serial
 LEFT JOIN wd_result wd ON wd.battery_id = bat.battery_serial
+LEFT JOIN LATERAL (
+    SELECT h.produced_time, h.pass
+      FROM hp_result h
+     WHERE h.product_serial = p.serial
+     ORDER BY h.produced_time DESC
+     LIMIT 1
+) hp ON TRUE
 WHERE p.serial = {{product_serial}};
 
 -- ---------------------------------------------------------------------------
@@ -155,14 +170,71 @@ GROUP BY wo.id, wo.product_model_id, wo.status
 ORDER BY wo.id;
 
 -- ---------------------------------------------------------------------------
--- 9) 各工站当日产量（并排看 5 个工站）
+-- 9) 各工站当日产量（并排看 6 个工站）
 --    当日过滤一律用存储的本地日期列（produced_on / registered_on），不要用
---    produced_time::date —— 理由见 query 7 的注释。
+--    produced_time::date —— 理由见 query 7 的注释。current_date 也不能用：
+--    服务器会话是 UTC，凌晨 0-8 点会算成前一天。
 -- ---------------------------------------------------------------------------
-SELECT 'BS' AS station, count(*) AS today FROM bs_result WHERE produced_on = current_date
-UNION ALL SELECT 'PC', count(*) FROM pc_result WHERE produced_on = current_date
-UNION ALL SELECT 'WD', count(*) FROM wd_result WHERE produced_on = current_date
-UNION ALL SELECT 'FT', count(*) FROM ft_result WHERE produced_on = current_date
+WITH d AS (SELECT (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date AS today)
+SELECT 'BS' AS station, count(*) AS today FROM bs_result, d WHERE produced_on = d.today
+UNION ALL SELECT 'PC', count(*) FROM pc_result, d WHERE produced_on = d.today
+UNION ALL SELECT 'WD', count(*) FROM wd_result, d WHERE produced_on = d.today
+UNION ALL SELECT 'FT', count(*) FROM ft_result, d WHERE produced_on = d.today
+UNION ALL SELECT 'HP', count(*) FROM hp_result, d WHERE produced_on = d.today
 UNION ALL SELECT 'BC', count(*)
-  FROM item i JOIN model m ON m.id = i.model_id
- WHERE m.kind = 'product' AND i.registered_on = current_date;
+  FROM item i JOIN model m ON m.id = i.model_id, d
+ WHERE m.kind = 'product' AND i.registered_on = d.today;
+
+-- ---------------------------------------------------------------------------
+-- 10) 单个成品 —— HiPot 每次 run + 明细
+--     变量：{{product_serial}}
+-- ---------------------------------------------------------------------------
+SELECT r.produced_time AS hp_time, r.pass AS hp_pass, r.employee_id,
+       d.step, d.test_kind, d.set_value, d.high_limit,
+       d.measured_value, d.test_time, d.pass AS step_pass
+FROM hp_result r
+LEFT JOIN hp_detail d ON d.hp_result_id = r.id
+WHERE r.product_serial = {{product_serial}}
+ORDER BY r.produced_time DESC, d.step;
+
+-- ---------------------------------------------------------------------------
+-- 11) 工站每日通过率（FT 按 test_type、HP 按整次 run）
+-- ---------------------------------------------------------------------------
+SELECT 'FT' AS station, test_type AS kind, produced_on AS day,
+       count(*) AS total,
+       count(*) FILTER (WHERE pass) AS passed,
+       round(100.0 * count(*) FILTER (WHERE pass) / count(*), 2) AS pass_pct
+FROM ft_result
+GROUP BY test_type, produced_on
+UNION ALL
+SELECT 'HP', 'ALL', produced_on, count(*),
+       count(*) FILTER (WHERE pass),
+       round(100.0 * count(*) FILTER (WHERE pass) / count(*), 2)
+FROM hp_result
+GROUP BY produced_on
+ORDER BY station, day;
+
+-- ---------------------------------------------------------------------------
+-- 12) FT 失败步骤 Top 20
+-- ---------------------------------------------------------------------------
+SELECT coalesce(d.test_item, d.test_description, 'step ' || d.step) AS test_item,
+       count(*) AS failures,
+       max(d.tested_at) AS last_seen
+FROM ft_detail d
+JOIN ft_result r ON r.id = d.ft_result_id
+WHERE d.result = 'FAIL'
+GROUP BY 1
+ORDER BY failures DESC
+LIMIT 20;
+
+-- ---------------------------------------------------------------------------
+-- 13) WD 焊点 NG Top 20
+-- ---------------------------------------------------------------------------
+SELECT coalesce(d.welding_location, d.wd_num) AS location,
+       count(*) AS ng,
+       max(d.welding_time) AS last_seen
+FROM wd_detail d
+WHERE d.result = 'NG'
+GROUP BY 1
+ORDER BY ng DESC
+LIMIT 20;

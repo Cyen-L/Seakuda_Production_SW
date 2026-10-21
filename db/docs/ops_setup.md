@@ -11,7 +11,9 @@
 
 ### 1.1 每日逻辑备份（简单、可单表恢复）
 
-`db/ops/backup_production_db.sh` 已提供（相对仓库根）。部署：
+`db/ops/backup_production_db.sh` 已提供（相对仓库根）。默认 dump **两个库**：
+`production_db` 和 `metabase_app`（Metabase 自己的应用库；库不存在时自动跳过）。
+部署：
 
 ```bash
 sudo cp db/ops/backup_production_db.sh /usr/local/bin/
@@ -57,32 +59,72 @@ sudo systemctl restart postgresql          # archive_mode 需要重启
 
 > 只做 1.1（pg_dump）也能恢复，但会丢最近一天的数据；1.2 + 1.3 才能恢复到最后一次提交。
 
+### 1.4 备份健康检查（2026-10-19 已部署）
+
+`db/ops/check_backup_health.sh` → `/usr/local/bin/check_backup_health.sh`
+
+每 1 小时（每小时第 20 分）检查：
+
+- 最新 dump 的年龄、大小、能否被 `pg_restore -l` 读出
+- dump 保留份数（≥ 7）、最新 base backup 年龄（≤ 8 天）
+- `archive_mode`、WAL 归档数量与最近归档时间
+- `pg_stat_archiver.failed_count` 是否较上次增长
+- 备份盘剩余空间（≥ 10%）
+
+结果写 `/var/log/pg_backup_health.log`，异常同时进 syslog（tag `pg_backup_health`）；
+退出码 0/1/2 = OK/WARN/CRIT。
+
+```bash
+sudo bash db/ops/install_backup_checks.sh   # 安装脚本 + cron（幂等，不重启 PG）
+sudo /usr/local/bin/check_backup_health.sh  # 手动跑一次
+```
+
+### 1.5 恢复演练（2026-10-19 已部署）
+
+`restore_drill.sh` 把最新 dump 恢复到一个临时库 `production_db_drill`，核对表数、
+关键表行数和 `composition` 唯一性，然后删掉临时库 —— **不碰生产库**。
+
+- 每月 1 日 03:17 自动跑（root cron），日志 `/var/log/pg_restore_drill.log`
+- 手动：`sudo /usr/local/bin/restore_drill.sh`（`--keep` 保留临时库）
+- 2026-10-19 首次演练通过：153 item / 9130 ft_detail，与生产一致
+
+### 1.6 异地备份（未部署）
+
+`db/ops/sync_backup_offsite.sh` 已写好，但**还没有异地设备**，未装 cron。
+等 NAS / 备用机到位后按脚本头部说明配置 `DEST`、SSH key 和 cron。
+
 ---
 
 ## 2. NTP 对时（chrony）
 
-全产线的时间戳（`TIMESTAMPTZ`）依赖时钟一致，方案里预留了 NTP 端口但没配置。
+服务器**已经在用 chrony 对时**（上游是 Canonical NTP，经它自己的 WiFi 上行；
+2026-10-19 实测 stratum 3、偏移 < 1 ms）。产线内网 `192.168.100.0/24` 没有外网，
+所以从 2026-10-19 起由这台服务器给内网供时：
 
-```bash
-sudo apt install -y chrony
-sudo nano /etc/chrony/chrony.conf
-```
+`/etc/chrony/conf.d/seakuda-lan.conf`
 
 ```
-# 上游时间源（按现场选一个）
-pool ntp.ubuntu.com iburst
-# 若本机还要给产线终端/交换机提供时间：
 allow 192.168.100.0/24
 ```
 
 ```bash
+sudo ufw allow from 192.168.100.0/24 to any port 123 proto udp
 sudo systemctl restart chrony
-chronyc tracking        # 看 System time / Last offset 是否收敛
-chronyc sources -v
+chronyc tracking            # Stratum 3、Leap status Normal
+ss -lunp | grep :123        # 应看到 0.0.0.0:123
 ```
 
-> 客户端（终端/交换机）指向 `192.168.100.2`；防火墙放行 UDP 123：
-> `sudo ufw allow from 192.168.100.0/24 to any port 123 proto udp`
+各工站（Windows）把时间源指向服务器：
+
+```cmd
+w32tm /config /manualpeerlist:192.168.100.2 /syncfromflags:manual /update
+Restart-Service w32time
+w32tm /stripchart /computer:192.168.100.2 /samples:3
+```
+
+> 若将来服务器失去上游，`allow` 不会让 chrony 拿未校准的本地钟去服务客户端
+> （客户端会看到 stratum 16）；这是有意的，避免把漂移悄悄传给全厂。
+> 需要"即使断上游也继续供时"时再加 `local stratum 10`。
 
 ---
 

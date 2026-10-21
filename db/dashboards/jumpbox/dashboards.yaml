@@ -1,0 +1,18 @@
+# dashboards.yaml
+# Grafana dashboard provisioning.
+# Place at: C:\Program Files\GrafanaLabs\grafana\conf\provisioning\dashboards\dashboards.yaml
+# and put grafana_ops_dashboard.json in the same directory.
+
+apiVersion: 1
+
+providers:
+  - name: production
+    orgId: 1
+    folder: Production
+    folderUid: production
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: 'C:\Program Files\GrafanaLabs\grafana\conf\provisioning\dashboards'

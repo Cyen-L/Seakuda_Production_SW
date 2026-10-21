@@ -1,0 +1,27 @@
+# production_db.yaml
+# Grafana datasource provisioning for the ops dashboard.
+# Place at:  C:\Program Files\GrafanaLabs\grafana\conf\provisioning\datasources\production_db.yaml
+#
+# The password below must be the dash_ro password.
+
+apiVersion: 1
+
+datasources:
+  - name: production_db
+    uid: prod-db
+    type: postgres
+    access: proxy
+    url: 192.168.100.2:5432
+    database: production_db
+    user: dash_ro
+    secureJsonData:
+      password: CHANGE_ME_strong_password
+    jsonData:
+      sslmode: disable
+      postgresVersion: 1800
+      timescaledb: false
+      maxOpenConns: 4
+      maxIdleConns: 2
+      connMaxLifetime: 14400
+    isDefault: true
+    editable: false

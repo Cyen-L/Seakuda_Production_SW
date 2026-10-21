@@ -1,5 +1,7 @@
 {
-  "annotations": { "list": [] },
+  "annotations": {
+    "list": []
+  },
   "editable": true,
   "graphTooltip": 0,
   "links": [],
@@ -7,142 +9,825 @@
     {
       "id": 1,
       "type": "stat",
-      "title": "Connections",
-      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
-      "datasource": { "type": "postgres", "uid": "prod-db" },
+      "title": "Latest dump age",
+      "description": "Hours since the newest logical dump. Green < 20h, red >= 26h.",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "prod-db"
+      },
       "targets": [
-        { "refId": "A", "format": "table", "rawSql": "SELECT count(*) AS connections FROM pg_stat_activity;" }
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT dump_age_h AS value FROM ops_backup_health WHERE dump_age_h IS NOT NULL ORDER BY ts DESC LIMIT 1"
+        }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
-          "color": { "mode": "thresholds" },
-          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 20 }, { "color": "red", "value": 28 } ] }
+          "unit": "h",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 20
+              },
+              {
+                "color": "red",
+                "value": 26
+              }
+            ]
+          }
         },
         "overrides": []
       },
-      "options": { "reduceOptions": { "calcs": [ "lastNotNull" ], "fields": "", "values": false }, "colorMode": "background", "graphMode": "none", "textMode": "auto" }
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
     },
     {
       "id": 2,
       "type": "stat",
-      "title": "Cache hit %",
-      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
-      "datasource": { "type": "postgres", "uid": "prod-db" },
+      "title": "Base backup age",
+      "description": "Days since the newest pg_basebackup. Green < 6d, red >= 8d.",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 0
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "prod-db"
+      },
       "targets": [
-        { "refId": "A", "format": "table", "rawSql": "SELECT round(100.0*blks_hit/NULLIF(blks_hit+blks_read,0),2) AS cache_hit_pct FROM pg_stat_database WHERE datname='production_db';" }
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT base_age_d AS value FROM ops_backup_health WHERE base_age_d IS NOT NULL ORDER BY ts DESC LIMIT 1"
+        }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "percent",
-          "color": { "mode": "thresholds" },
-          "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "orange", "value": 95 }, { "color": "green", "value": 99 } ] }
+          "unit": "d",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 6
+              },
+              {
+                "color": "red",
+                "value": 8
+              }
+            ]
+          }
         },
         "overrides": []
       },
-      "options": { "reduceOptions": { "calcs": [ "lastNotNull" ], "fields": "", "values": false }, "colorMode": "background", "graphMode": "none", "textMode": "auto" }
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
     },
     {
       "id": 3,
       "type": "stat",
-      "title": "WAL archived",
-      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
-      "datasource": { "type": "postgres", "uid": "prod-db" },
+      "title": "Pending WAL",
+      "description": "WAL segments waiting in pg_wal/archive_status (*.ready). Green 0, red >= 5.",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 0
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "prod-db"
+      },
       "targets": [
-        { "refId": "A", "format": "table", "rawSql": "SELECT archived_count FROM pg_stat_archiver;" }
-      ],
-      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
-      "options": { "reduceOptions": { "calcs": [ "lastNotNull" ], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "auto" }
-    },
-    {
-      "id": 4,
-      "type": "stat",
-      "title": "WAL archive FAILED",
-      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
-      "datasource": { "type": "postgres", "uid": "prod-db" },
-      "targets": [
-        { "refId": "A", "format": "table", "rawSql": "SELECT failed_count FROM pg_stat_archiver;" }
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT pending_wal AS value FROM ops_backup_health WHERE pending_wal IS NOT NULL ORDER BY ts DESC LIMIT 1"
+        }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "color": { "mode": "thresholds" },
-          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] }
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 5
+              }
+            ]
+          }
         },
         "overrides": []
       },
-      "options": { "reduceOptions": { "calcs": [ "lastNotNull" ], "fields": "", "values": false }, "colorMode": "background", "graphMode": "none", "textMode": "auto" }
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 4,
+      "type": "table",
+      "title": "Last restore drill",
+      "description": "Latest PASS/FAIL from restore_drill.sh.",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 0
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "prod-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT restore_result AS result, ts AS checked_at, round(extract(epoch FROM (now() - ts)) / 86400.0, 1) AS age_days FROM ops_backup_health WHERE restore_result IS NOT NULL ORDER BY ts DESC LIMIT 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": []
+      }
     },
     {
       "id": 5,
-      "type": "timeseries",
-      "title": "Connections over time (ops_metrics)",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
-      "datasource": { "type": "postgres", "uid": "prod-db" },
+      "type": "gauge",
+      "title": "Disk free (fuel gauge)",
+      "description": "Root filesystem free %. Green >= 20%, red < 10%.",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 0
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "prod-db"
+      },
       "targets": [
-        { "refId": "A", "format": "time_series", "rawSql": "SELECT ts AS \"time\", connections FROM ops_metrics WHERE $__timeFilter(ts) ORDER BY ts;" }
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT COALESCE((SELECT disk_free_pct FROM ops_os_metrics ORDER BY ts DESC LIMIT 1), (SELECT disk_free_pct FROM ops_backup_health WHERE disk_free_pct IS NOT NULL ORDER BY ts DESC LIMIT 1)) AS value"
+        }
       ],
-      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
-      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "single" } }
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 10
+              },
+              {
+                "color": "green",
+                "value": 20
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showThresholdLabels": false,
+        "showThresholdMarkers": true,
+        "sizing": "auto",
+        "minVizWidth": 75,
+        "minVizHeight": 75,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "displayMode": "gradient",
+        "orientation": "auto"
+      }
     },
     {
       "id": 6,
       "type": "timeseries",
-      "title": "Row growth (ops_metrics)",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
-      "datasource": { "type": "postgres", "uid": "prod-db" },
+      "title": "Station writes / hour",
+      "description": "Records written per hour by each station (BC = finished products registered).",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 4
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "prod-db"
+      },
       "targets": [
-        { "refId": "A", "format": "time_series", "rawSql": "SELECT ts AS \"time\", bs_rows AS \"bs_result\", wd_detail_rows AS \"wd_detail\", ft_rows AS \"ft_result\" FROM ops_metrics WHERE $__timeFilter(ts) ORDER BY ts;" }
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "\nWITH w AS (\n  SELECT 'BS' AS station, produced_time AS ts FROM bs_result\n  UNION ALL SELECT 'PC', produced_time FROM pc_result\n  UNION ALL SELECT 'WD', produced_time FROM wd_result\n  UNION ALL SELECT 'FT', produced_time FROM ft_result\n  UNION ALL SELECT 'HP', produced_time FROM hp_result\n  UNION ALL SELECT 'BC', i.registered_at\n    FROM item i JOIN model m ON m.id = i.model_id\n   WHERE m.kind = 'product'\n)\nSELECT date_trunc('hour', ts) AS time,\n       count(*) FILTER (WHERE station='BS') AS bs,\n       count(*) FILTER (WHERE station='PC') AS pc,\n       count(*) FILTER (WHERE station='WD') AS wd,\n       count(*) FILTER (WHERE station='BC') AS bc,\n       count(*) FILTER (WHERE station='FT') AS ft,\n       count(*) FILTER (WHERE station='HP') AS hp\nFROM w\nWHERE $__timeFilter(ts)\nGROUP BY 1\nORDER BY 1\n"
+        }
       ],
-      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
-      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 2,
+            "fillOpacity": 60,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
     },
     {
       "id": 7,
-      "type": "table",
-      "title": "Table sizes",
-      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 12 },
-      "datasource": { "type": "postgres", "uid": "prod-db" },
+      "type": "timeseries",
+      "title": "Station query calls / hour (proxy)",
+      "description": "Cumulative pg_stat_statements calls per station role, differenced per snapshot. Proxy for reads.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 4
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "prod-db"
+      },
       "targets": [
-        { "refId": "A", "format": "table", "rawSql": "SELECT relname AS \"table\", pg_size_pretty(pg_total_relation_size(oid)) AS size FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r' ORDER BY pg_total_relation_size(oid) DESC;" }
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "\nWITH x AS (\n  SELECT ts, station_id, calls_read,\n         lag(calls_read) OVER (PARTITION BY station_id ORDER BY ts) AS prev\n  FROM ops_query_calls\n  WHERE $__timeFilter(ts)\n),\nd AS (\n  SELECT ts, station_id,\n         GREATEST(calls_read - coalesce(prev, calls_read), 0) AS reads\n  FROM x\n)\nSELECT date_trunc('hour', ts) AS time,\n       sum(reads) FILTER (WHERE station_id='BS') AS bs,\n       sum(reads) FILTER (WHERE station_id='PC') AS pc,\n       sum(reads) FILTER (WHERE station_id='WD') AS wd,\n       sum(reads) FILTER (WHERE station_id='BC') AS bc,\n       sum(reads) FILTER (WHERE station_id='FT') AS ft,\n       sum(reads) FILTER (WHERE station_id='HP') AS hp\nFROM d\nGROUP BY 1\nORDER BY 1\n"
+        }
       ],
-      "fieldConfig": { "defaults": {}, "overrides": [] },
-      "options": { "showHeader": true }
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
     },
     {
       "id": 8,
       "type": "table",
-      "title": "Slow queries (pg_stat_statements)",
-      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 12 },
-      "datasource": { "type": "postgres", "uid": "prod-db" },
+      "title": "Station writes (24h)",
+      "description": "Writes in the last 24 hours and the last write per station.",
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 12
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "prod-db"
+      },
       "targets": [
-        { "refId": "A", "format": "table", "rawSql": "SELECT left(query,80) AS query, calls, round(mean_exec_time::numeric,2) AS mean_ms, round(total_exec_time::numeric) AS total_ms FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20;" }
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "\nWITH s(station) AS (VALUES ('BS'),('PC'),('WD'),('BC'),('FT'),('HP')),\nw AS (\n  SELECT 'BS' AS station, produced_time AS ts FROM bs_result\n  UNION ALL SELECT 'PC', produced_time FROM pc_result\n  UNION ALL SELECT 'WD', produced_time FROM wd_result\n  UNION ALL SELECT 'FT', produced_time FROM ft_result\n  UNION ALL SELECT 'HP', produced_time FROM hp_result\n  UNION ALL SELECT 'BC', i.registered_at\n    FROM item i JOIN model m ON m.id = i.model_id\n   WHERE m.kind = 'product'\n)\nSELECT s.station,\n       count(w.ts) AS writes_24h,\n       max(w.ts) AS last_write,\n       round(extract(epoch FROM (now() - max(w.ts))) / 60) AS minutes_since\nFROM s\nLEFT JOIN w ON w.station = s.station AND w.ts >= now() - interval '24 hours'\nGROUP BY s.station\nORDER BY s.station\n"
+        }
       ],
-      "fieldConfig": { "defaults": {}, "overrides": [] },
-      "options": { "showHeader": true }
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": []
+      }
     },
     {
       "id": 9,
       "type": "table",
-      "title": "Long-running / active",
-      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 21 },
-      "datasource": { "type": "postgres", "uid": "prod-db" },
+      "title": "Station query calls (24h, proxy)",
+      "description": "SELECT/WITH calls in the last 24 hours per station role. Proxy, not row counts.",
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 12
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "prod-db"
+      },
       "targets": [
-        { "refId": "A", "format": "table", "rawSql": "SELECT pid, usename, state, round(extract(epoch from now()-query_start)) AS secs, left(query,80) AS query FROM pg_stat_activity WHERE state <> 'idle' ORDER BY secs DESC NULLS LAST LIMIT 20;" }
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "\nWITH s(station_id) AS (VALUES ('BS'),('PC'),('WD'),('BC'),('FT'),('HP')),\nx AS (\n  SELECT ts, station_id, calls_read,\n         lag(calls_read) OVER (PARTITION BY station_id ORDER BY ts) AS prev\n  FROM ops_query_calls\n  WHERE ts >= now() - interval '24 hours'\n),\nd AS (\n  SELECT ts, station_id,\n         GREATEST(calls_read - coalesce(prev, calls_read), 0) AS reads\n  FROM x\n),\nagg AS (\n  SELECT station_id, sum(reads) AS reads_24h, max(ts) AS last_snapshot\n  FROM d GROUP BY station_id\n)\nSELECT s.station_id AS station,\n       coalesce(a.reads_24h, 0) AS query_calls_24h,\n       a.last_snapshot\nFROM s\nLEFT JOIN agg a ON a.station_id = s.station_id\nORDER BY s.station_id\n"
+        }
       ],
-      "fieldConfig": { "defaults": {}, "overrides": [] },
-      "options": { "showHeader": true }
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": []
+      }
+    },
+    {
+      "id": 10,
+      "type": "row",
+      "title": "DB health",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 21
+      },
+      "panels": []
+    },
+    {
+      "id": 11,
+      "type": "stat",
+      "title": "Connections",
+      "description": "",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 22
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "prod-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT count(*) AS value FROM pg_stat_activity"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 20
+              },
+              {
+                "color": "red",
+                "value": 28
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 12,
+      "type": "stat",
+      "title": "Cache hit %",
+      "description": "",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 22
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "prod-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT round(100.0 * blks_hit / NULLIF(blks_hit + blks_read, 0), 2) AS value FROM pg_stat_database WHERE datname = current_database()"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 95
+              },
+              {
+                "color": "green",
+                "value": 99
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 13,
+      "type": "stat",
+      "title": "Long tx / lock waits",
+      "description": "",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 22
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "prod-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT (SELECT count(*) FROM pg_stat_activity WHERE state <> 'idle' AND now() - xact_start > interval '5 minutes') AS long_tx, (SELECT count(*) FROM pg_locks WHERE NOT granted) AS lock_waits"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 5
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 14,
+      "type": "stat",
+      "title": "Active sessions",
+      "description": "",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 22
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "prod-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT count(*) AS value FROM pg_stat_activity WHERE state = 'active'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 15,
+      "type": "table",
+      "title": "Table sizes",
+      "description": "",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 26
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "prod-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT relname AS table_name, pg_size_pretty(pg_total_relation_size(oid)) AS size FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' ORDER BY pg_total_relation_size(oid) DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": []
+      }
+    },
+    {
+      "id": 16,
+      "type": "table",
+      "title": "Slow queries (pg_stat_statements)",
+      "description": "",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 26
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "prod-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT left(query, 100) AS query, calls, round(mean_exec_time::numeric, 2) AS mean_ms, round(total_exec_time::numeric) AS total_ms FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": []
+      }
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "Row growth (ops_metrics)",
+      "description": "Row counts sampled every 5 minutes.",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 34
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "prod-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, bs_rows AS bs_result, wd_detail_rows AS wd_detail, ft_rows AS ft_result FROM ops_metrics WHERE $__timeFilter(ts) ORDER BY ts"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
     }
   ],
   "refresh": "1m",
   "schemaVersion": 39,
-  "tags": [ "production_db", "ops" ],
-  "templating": { "list": [] },
-  "time": { "from": "now-6h", "to": "now" },
+  "tags": [
+    "production_db",
+    "ops",
+    "recovery"
+  ],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
   "timepicker": {},
   "timezone": "browser",
   "title": "production_db - Ops",
   "uid": "prod-db-ops",
-  "version": 1,
+  "version": 2,
   "weekStart": ""
 }
