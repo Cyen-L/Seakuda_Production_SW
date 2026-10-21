@@ -10,11 +10,12 @@ from __future__ import annotations
 import threading
 from datetime import datetime
 
-from PyQt5.QtCore import QObject, QThread, pyqtSignal
+from PyQt5.QtCore import QObject, QThread, QTimer, pyqtSignal
 
 import config
 import database
 import loader
+import offline
 import tasks
 from manager import DeviceManager
 from models import TestRun
@@ -22,6 +23,9 @@ from runner import TestRunner
 
 # The connection panel and the health check both work off this interval.
 HEALTH_CHECK_INTERVAL_SEC = 5.0
+
+# How often a run left on disk by the offline queue is offered to the database again.
+FLUSH_INTERVAL_SEC = 60
 
 
 class ConnectionMonitor(QThread):
@@ -82,6 +86,13 @@ class Station(QObject):
         self._active_run = None
         self._run_active = threading.Event()
         self._monitor = None
+        self._last_flush_error = None
+
+        # A run that cannot reach the database waits on disk; this timer keeps offering
+        # it until it gets through (see offline.py).
+        self._flush_timer = QTimer(self)
+        self._flush_timer.setInterval(FLUSH_INTERVAL_SEC * 1000)
+        self._flush_timer.timeout.connect(self.flush_queue)
 
         self.manager = DeviceManager(log_fn=self._device_log)
         self.runner = TestRunner(
@@ -113,6 +124,28 @@ class Station(QObject):
             lambda error: self.log_entry.emit("Devices Error", error, ""))
         self._monitor.start()
         self.refresh_employees()
+        # Anything left on disk by an earlier session goes first, then the timer keeps up.
+        self.flush_queue()
+        self._flush_timer.start()
+
+    def flush_queue(self):
+        """Offer whatever the offline queue holds to the database, without blocking the UI."""
+        tasks.run_in_background(offline.flush, self._flushed, self._flush_failed, parent=self)
+
+    def _flushed(self, outcome):
+        uploaded, error = outcome
+        if uploaded:
+            self._last_flush_error = None
+            self.log_entry.emit("Database", "Queued results uploaded", f"{uploaded} run(s)")
+        if error:
+            self._flush_failed(error)
+
+    def _flush_failed(self, error):
+        """Report a queue that cannot drain, once per distinct reason (it retries every minute)."""
+        message = str(error)
+        if message != self._last_flush_error:
+            self._last_flush_error = message
+            self.log_entry.emit("Database", "Queued results still waiting", message)
 
     def load_program(self) -> bool:
         """Load the step table and its limits named by config.ini."""
@@ -157,6 +190,7 @@ class Station(QObject):
         if self._monitor is not None:
             self._monitor.stop()
             self._monitor = None
+        self._flush_timer.stop()
         self.runner.stop(wait=True)
         self.manager.shutdown()
         tasks.wait_for_tasks(self)
@@ -249,13 +283,20 @@ class Station(QObject):
         passed = status == "PASS"
         details = self._detail_rows(test_run)
         produced_time = test_run.start_time
+        employee_id = test_run.metadata.get('EmployeeID')
+        # Stamped with the run, not the upload: a queued run must keep the revision it was
+        # made under even if config.ini is edited before it reaches the database.
+        revision_ver = config.revision()
 
         def work():
-            return database.save_run(
-                test_run.metadata.get('EmployeeID'), item_id, self.test_type,
-                produced_time, passed, details)
+            return database.save_run(employee_id, item_id, self.test_type,
+                                     produced_time, passed, details)
 
-        tasks.run_in_background(work, self._saved, self._save_failed, parent=self)
+        def failed(error):
+            self._queue_unwritten_run(error, employee_id, item_id, produced_time, passed,
+                                      details, revision_ver)
+
+        tasks.run_in_background(work, self._saved, failed, parent=self)
 
     @staticmethod
     def _detail_rows(test_run):
@@ -290,8 +331,23 @@ class Station(QObject):
     def _saved(self, ft_result_id):
         self.run_saved.emit(True, f"saved as ft_result #{ft_result_id}")
 
-    def _save_failed(self, error):
-        self.run_saved.emit(False, str(error))
+    def _queue_unwritten_run(self, error, employee_id, item_id, produced_time, passed,
+                             details, revision_ver):
+        """The database would not take the run: keep it on disk instead of losing it.
+
+        Reported as saved, because it is - the operator's result is no longer only in the
+        tester's own log, and the flush timer uploads it once the database answers again.
+        Only a failed queue write is a real loss, and that is reported as one.
+        """
+        try:
+            offline.queue_run(employee_id, item_id, self.test_type, produced_time, passed,
+                              details, revision_ver)
+        except Exception as exc:
+            self.run_saved.emit(False, f"{error} - and queueing it locally failed too: {exc}")
+            return
+        self.run_saved.emit(True, "database unavailable - queued locally, it will upload "
+                                  "by itself once the database answers")
+        self.log_entry.emit("Database", "Run queued locally", str(error))
 
     # -- database queries -----------------------------------------------
 
