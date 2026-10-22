@@ -35,6 +35,13 @@ TEST_DEFAULTS = {
 # (a finished unit).
 TEST_TYPES = ('PCBA', 'Functional')
 
+# Debug mode: run the station with no database at all. The operator and the unit
+# are taken on trust and the result goes to data/debug/ instead of ft_result - for
+# testing the test flow on a rig that cannot reach the station network.
+DEBUG_DEFAULTS = {
+    'enabled': 'false',
+}
+
 
 def _read_config():
     """Read config.ini, creating it with the defaults when it does not exist."""
@@ -42,6 +49,7 @@ def _read_config():
     if not Path(CONFIG_FILE).exists():
         config['database'] = DATABASE_DEFAULTS
         config['test'] = TEST_DEFAULTS
+        config['debug'] = DEBUG_DEFAULTS
         with open(CONFIG_FILE, 'w', encoding='utf-8') as f:
             config.write(f)
     else:
@@ -88,6 +96,22 @@ def load_test_config():
         'model': (section['model'] or '').strip(),
         'test_type': (section['test_type'] or '').strip(),
     }
+
+
+def debug_enabled():
+    """
+    True when config.ini asks for a run without the database: `[debug] enabled`.
+
+    Only an explicit yes turns it on. A station that quietly stopped uploading
+    results would be worse than one that refuses to start, so a typo leaves it off.
+    """
+    return _flag('debug', 'enabled')
+
+
+def _flag(section, key):
+    """An opt-in switch: only an explicit yes is a yes."""
+    text = (_read_config().get(section, key, fallback='') or '').strip().lower()
+    return text in ('true', '1', 'yes')
 
 
 def load_device_bindings():

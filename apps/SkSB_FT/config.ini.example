@@ -39,3 +39,13 @@ test_type = Functional
 # Type is one of DMM/PSU/ELD/UPS. The MCP2221 is always found automatically.
 # [devices]
 # PSU1 = PSU,COM7
+
+[debug]
+# Run the station with no database at all, for testing the test flow on a rig that
+# cannot reach the station network. The operator is always DEBUG, the scanned
+# serial is taken on trust, and every run is appended to
+# data\debug\ft_result_debug.csv and data\debug\ft_detail_debug.csv - the same
+# columns as the offline queue, in a folder the upload never reads.
+#
+# Leave this false on a production rig: a debug run never reaches ft_result.
+enabled = false

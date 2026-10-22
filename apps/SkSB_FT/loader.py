@@ -207,7 +207,9 @@ def load_program(steps_csv, limits_csv) -> Tuple[List[TestStep], Dict[str, Limit
 
     Returns the steps, the limits, and the names the steps refer to that the
     limits file does not define - those steps would fail with "Unknown limit
-    name", so the caller warns about them as soon as the program is loaded.
+    name", so the caller warns about them as soon as the program is loaded. A
+    limit row with neither Min nor Max counts as undefined: it judges nothing, so
+    a half-filled limits file reads as "not filled in yet" rather than as "pass".
     """
     steps_path = paths.resolve_app_path(steps_csv)
     limits_path = paths.resolve_app_path(limits_csv) if limits_csv else None
@@ -215,8 +217,13 @@ def load_program(steps_csv, limits_csv) -> Tuple[List[TestStep], Dict[str, Limit
     steps = load_steps(steps_path)
     limits = load_limits(limits_path)
     missing = [name for name in named_limits_used(steps)
-               if resolve_limit_by_name(limits, name) is None]
+               if _judges_nothing(resolve_limit_by_name(limits, name))]
     return steps, limits, missing
+
+
+def _judges_nothing(limit) -> bool:
+    """True when the name resolves to nothing, or to a row with no Min and no Max."""
+    return limit is None or (limit.min is None and limit.max is None)
 
 
 def device_tokens(steps: List[TestStep]) -> List[str]:

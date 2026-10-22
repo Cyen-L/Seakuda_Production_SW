@@ -189,10 +189,52 @@ def test_two_runs_queue_and_upload_in_order():
         assert [h[4] for h in headers] == [True, False]
 
 
+def test_a_debug_run_goes_to_its_own_folder_and_is_never_uploaded():
+    """Debug mode must not be able to reach ft_result, even by accident."""
+    with _TempData() as tmp:
+        offline.debug_run('DEBUG', 'SN-1', 'Functional', datetime(2026, 10, 20, 9, 30, 0),
+                          True, [{'step': 1, 'tested_at': datetime(2026, 10, 20, 9, 30, 0)}],
+                          3)
+
+        assert offline.pending_runs() == 0
+        assert not (tmp / offline.RESULT_CSV).exists()
+        assert not (tmp / offline.DETAIL_CSV).exists()
+
+        folder = tmp / offline.DEBUG_DIR
+        result = offline._read_csv(offline.DEBUG_RESULT_CSV, offline.RESULT_HEADER, folder)[0]
+        assert result['item_id'] == 'SN-1' and result['employee_id'] == 'DEBUG'
+        assert result['test_type'] == 'Functional' and result['revision_ver'] == '3'
+        detail = offline._read_csv(offline.DEBUG_DETAIL_CSV, offline.DETAIL_HEADER, folder)[0]
+        assert detail['item_id'] == 'SN-1' and detail['step'] == '1'
+
+        conn = _FakeConn()
+        offline.database.get_connection = lambda: conn
+        try:
+            assert offline.flush() == (0, None)
+        finally:
+            del offline.database.get_connection
+        assert conn.executed == []
+
+
+def test_a_debug_file_keeps_the_queue_columns_so_it_can_be_imported():
+    with _TempData() as tmp:
+        offline.debug_run('DEBUG', 'SN-1', 'Functional', datetime(2026, 10, 20, 9, 30, 0),
+                          True, [{'step': 1, 'tested_at': datetime(2026, 10, 20, 9, 30, 0)}],
+                          3)
+
+        folder = tmp / offline.DEBUG_DIR
+        result = offline._read_csv(offline.DEBUG_RESULT_CSV, offline.RESULT_HEADER, folder)
+        detail = offline._read_csv(offline.DEBUG_DETAIL_CSV, offline.DETAIL_HEADER, folder)
+        assert list(result[0].keys()) == offline.RESULT_HEADER
+        assert list(detail[0].keys()) == offline.DETAIL_HEADER
+
+
 if __name__ == '__main__':
     test_a_run_is_written_to_both_files()
     test_flush_uploads_a_run_and_empties_the_queue()
     test_a_run_already_in_the_database_is_not_duplicated()
     test_an_unreachable_database_keeps_the_run()
     test_two_runs_queue_and_upload_in_order()
+    test_a_debug_run_goes_to_its_own_folder_and_is_never_uploaded()
+    test_a_debug_file_keeps_the_queue_columns_so_it_can_be_imported()
     print('ALL TESTS PASSED')

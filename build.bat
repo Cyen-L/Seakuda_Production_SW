@@ -56,6 +56,16 @@ if /i "%WHICH%"=="all" (
     exit /b 1
 )
 
+rem A subroutine can fail without stopping the run - the FT debug guard does, and so
+rem does anything that goes wrong before packaging. Report it and leave with a non-zero
+rem code rather than printing Done over a release that was never made.
+if errorlevel 1 (
+    echo.
+    echo The build did not finish - see the message above.
+    pause
+    exit /b 1
+)
+
 echo.
 echo Done.
 pause
@@ -108,6 +118,20 @@ rem Only the welding tool needs an extra hidden import (pandas loads xlrd by nam
 rem which PyInstaller's static analysis cannot follow).
 set "EXTRA="
 if /i "%APP_DIR%"=="SkSB_WD" set "EXTRA=--hidden-import xlrd"
+
+rem FT can be told to run without the database and with simulated instruments
+rem ([debug] in its config.ini). config.ini is copied into the release as-is, so a
+rem station built from a debug copy would quietly stop recording results - refuse
+rem here instead of finding out in the field.
+if /i "%APP_DIR%"=="SkSB_FT" (
+    "%PYTHON%" -c "import configparser, sys; c = configparser.ConfigParser(); c.read('config.ini'); v = c.get('debug', 'enabled', fallback='false').strip().lower(); sys.exit(0 if v in ('true', '1', 'yes') else 1)"
+    if not errorlevel 1 (
+        echo ERROR: config.ini has [debug] enabled - a debug copy must not be released.
+        echo        Set [debug] enabled = false ^(and simulate_devices = false^), then build again.
+        popd
+        exit /b 1
+    )
+)
 
 rem The battery specs are a data file inside shared\, and --paths only teaches PyInstaller
 rem about modules - a bundled shared\battery_specs.py would otherwise find no data\ beside

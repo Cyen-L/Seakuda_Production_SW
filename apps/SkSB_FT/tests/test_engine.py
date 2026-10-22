@@ -163,6 +163,14 @@ class LoaderTests(unittest.TestCase):
         _steps, _limits, missing = loader.load_program(steps_path, limits_path)
         self.assertEqual(missing, ["Cell_V"])
 
+    def test_a_limit_row_with_no_bounds_counts_as_unfilled(self):
+        """A skeleton limits.csv must warn, not silently pass every value."""
+        steps_path, limits_path = write_program(
+            ['1,1,MCP:0x08,MCP_READ,"0x14,2,little",,,STOP,Cell_V,0.1,1,Cell,Read'],
+            limits_rows=["Cell_V,,"])
+        _steps, _limits, missing = loader.load_program(steps_path, limits_path)
+        self.assertEqual(missing, ["Cell_V"])
+
     def test_device_tokens_keep_first_appearance_order(self):
         steps_path, _ = write_program([
             "1,1,MCP:0x08,MCP_READ,\"0x14,2,little\",,,RUN,,0.1,1,,",

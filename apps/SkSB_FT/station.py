@@ -27,6 +27,10 @@ HEALTH_CHECK_INTERVAL_SEC = 5.0
 # How often a run left on disk by the offline queue is offered to the database again.
 FLUSH_INTERVAL_SEC = 60
 
+# Who a debug run is recorded as: there is no employee table to pick from, and the
+# value has to be recognisable in the CSV as "not a real operator".
+DEBUG_OPERATOR = "DEBUG"
+
 
 class ConnectionMonitor(QThread):
     """Polls every device the program names, unless a test run is in progress."""
@@ -83,6 +87,15 @@ class Station(QObject):
         self.test_type = ""
         self.expected_model = ""
 
+        # Read once, before anything else can: with the database switched off the whole
+        # station behaves differently, and the pages ask as they are built.
+        try:
+            self.debug = config.debug_enabled()
+        except Exception:
+            # A broken config.ini is reported by load_program, where the operator can
+            # see it; until then, behave like a released station.
+            self.debug = False
+
         self._active_run = None
         self._run_active = threading.Event()
         self._monitor = None
@@ -123,6 +136,15 @@ class Station(QObject):
         self._monitor.failed.connect(
             lambda error: self.log_entry.emit("Devices Error", error, ""))
         self._monitor.start()
+        if self.debug:
+            # No database to ask and nothing to upload to: the operator is fixed, and the
+            # flush timer stays off so a run cannot be offered for upload behind the
+            # operator's back. Any queue left by an earlier session waits for debug to
+            # be switched off.
+            self.log_entry.emit("Debug", "Debug mode enabled",
+                                "results are written to data/debug and never uploaded")
+            self.employees_ready.emit([(DEBUG_OPERATOR, DEBUG_OPERATOR)])
+            return
         self.refresh_employees()
         # Anything left on disk by an earlier session goes first, then the timer keeps up.
         self.flush_queue()
@@ -271,9 +293,7 @@ class Station(QObject):
     def _save_run(self, test_run, status):
         """Runs on the GUI thread: queue the ft_result/ft_detail insert."""
         item_id = test_run.metadata.get('ItemId')
-        if item_id is None:
-            self.run_saved.emit(False, "no unit resolved - the run was not saved")
-            return
+        employee_id = test_run.metadata.get('EmployeeID')
         if not self.test_type or self.test_type not in config.TEST_TYPES:
             self.run_saved.emit(
                 False, f"config.ini [test] test_type must be one of "
@@ -283,10 +303,18 @@ class Station(QObject):
         passed = status == "PASS"
         details = self._detail_rows(test_run)
         produced_time = test_run.start_time
-        employee_id = test_run.metadata.get('EmployeeID')
         # Stamped with the run, not the upload: a queued run must keep the revision it was
         # made under even if config.ini is edited before it reaches the database.
         revision_ver = config.revision()
+
+        if self.debug:
+            self._save_debug_run(employee_id, test_run.metadata.get('ProductSerial') or "",
+                                 produced_time, passed, details, revision_ver)
+            return
+
+        if item_id is None:
+            self.run_saved.emit(False, "no unit resolved - the run was not saved")
+            return
 
         def work():
             return database.save_run(employee_id, item_id, self.test_type,
@@ -297,6 +325,17 @@ class Station(QObject):
                                       details, revision_ver)
 
         tasks.run_in_background(work, self._saved, failed, parent=self)
+
+    def _save_debug_run(self, employee_id, serial, produced_time, passed, details,
+                        revision_ver):
+        """Debug mode has no ft_result to write to: the run goes to data/debug instead."""
+        try:
+            offline.debug_run(employee_id, serial, self.test_type, produced_time, passed,
+                              details, revision_ver)
+        except Exception as exc:
+            self.run_saved.emit(False, f"the debug result could not be written: {exc}")
+            return
+        self.run_saved.emit(True, "debug mode - written to data/debug, nothing uploaded")
 
     @staticmethod
     def _detail_rows(test_run):
@@ -357,11 +396,29 @@ class Station(QObject):
 
     def resolve_unit(self, serial):
         """Look the scanned serial up and report the unit, or why it cannot run."""
+        if self.debug:
+            self._unit_from_serial(serial)
+            return
+
         def work():
             item = database.fetch_item(serial)
             return item
 
         tasks.run_in_background(work, self._unit_ok, self._query_failed, parent=self)
+
+    def _unit_from_serial(self, serial):
+        """Debug mode: there is no item table, so the serial the operator typed is the unit.
+
+        The program's model is carried in as the unit's, and nothing is compared: a
+        mismatch test against a unit that was never looked up would only be theatre.
+        """
+        model = self.expected_model
+        self.log_entry.emit("Debug", "Unit taken on trust",
+                            f"{serial} - not looked up" +
+                            (f" (program expects {model})" if model else ""))
+        self.unit_resolved.emit(
+            {'id': None, 'serial': serial, 'model_id': model, 'model_name': model,
+             'work_order_id': ''}, "")
 
     def _unit_ok(self, item):
         if item is None:

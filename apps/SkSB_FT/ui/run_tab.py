@@ -9,6 +9,10 @@ Three panels, as the station is worked:
 
 Start is refused until every device is green, an operator is picked and the
 scanned unit is known, so a run cannot begin against a half-connected rig.
+
+In debug mode (config.ini [debug] enabled) there is no database: the operator is
+always DEBUG, the scanned serial is taken on trust, and the banner above the two
+panels says the results stay on this PC.
 """
 from datetime import datetime
 
@@ -61,11 +65,22 @@ class RunTab(QWidget):
         root.addWidget(self._connection_group, 0)
 
         right = QVBoxLayout()
+        if self.station.debug:
+            right.addWidget(self._build_debug_banner())
         right.addLayout(self._build_top_row())
         right.addWidget(self._build_step_panel(), 1)
         root.addLayout(right, 1)
 
         self.setLayout(root)
+
+    def _build_debug_banner(self):
+        """A debug run never reaches the database; the page must not look like the real one."""
+        banner = QLabel("DEBUG MODE - no database. Results are written to "
+                        "data\\debug on this PC and are never uploaded.")
+        banner.setWordWrap(True)
+        banner.setStyleSheet(
+            "background-color: #f8d2d2; color: #8a1f1f; font-weight: bold; padding: 6px;")
+        return banner
 
     def _build_connection_panel(self):
         self._connection_group = QGroupBox("Connection")
@@ -214,7 +229,7 @@ class RunTab(QWidget):
             self.work_order_label.setText("-")
             self.status_label.setText(f"Unit rejected: {message}")
         else:
-            self.product_id_label.setText(item['model_name'] or item['model_id'])
+            self.product_id_label.setText(item['model_name'] or item['model_id'] or "-")
             self.work_order_label.setText(item['work_order_id'] or "-")
             self.status_label.setText(f"Unit {item['serial']} ready")
         self._refresh_fields()

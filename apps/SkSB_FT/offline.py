@@ -15,6 +15,11 @@ header row is already on disk. Upload is per run and idempotent - the header ins
 ON CONFLICT (item_id, produced_time) DO NOTHING and the steps with
 ON CONFLICT (ft_result_id, step) DO NOTHING - so retrying a half-written run cannot double
 it. Rows leave the CSVs only after their transaction commits.
+
+Debug mode writes elsewhere. A station running without a database (config.ini [debug])
+keeps its runs in data/debug/ with the same columns, and flush() never reads that folder:
+a debug run must be unable to reach ft_result even by accident. The columns match on
+purpose, so a debug run that turns out to matter can still be imported by hand.
 """
 import csv
 import os
@@ -30,6 +35,10 @@ import paths
 RESULT_CSV = 'ft_result.csv'
 DETAIL_CSV = 'ft_detail.csv'
 
+DEBUG_DIR = 'debug'
+DEBUG_RESULT_CSV = 'ft_result_debug.csv'
+DEBUG_DETAIL_CSV = 'ft_detail_debug.csv'
+
 RESULT_HEADER = ['employee_id', 'item_id', 'test_type', 'produced_time', 'pass',
                  'revision_ver']
 DETAIL_HEADER = ['item_id', 'produced_time', 'step', 'tested_at'] + list(database.DETAIL_COLUMNS)
@@ -38,22 +47,22 @@ DETAIL_HEADER = ['item_id', 'produced_time', 'step', 'tested_at'] + list(databas
 TRANSIENT_ERRORS = (psycopg2.OperationalError, psycopg2.InterfaceError)
 
 
-def _csv_path(name):
-    return str(paths.data_dir() / name)
+def _csv_path(name, folder=None):
+    return str((folder or paths.data_dir()) / name)
 
 
-def _read_csv(name, header):
+def _read_csv(name, header, folder=None):
     """Rows as dicts; [] when the file is absent or unreadable."""
     try:
-        with open(_csv_path(name), 'r', newline='', encoding='utf-8') as f:
+        with open(_csv_path(name, folder), 'r', newline='', encoding='utf-8') as f:
             return [dict(row) for row in csv.DictReader(f)]
     except (OSError, csv.Error):
         return []
 
 
-def _write_csv_atomic(name, header, rows):
+def _write_csv_atomic(name, header, rows, folder=None):
     """Rewrite one queue file through a temp file and an atomic replace."""
-    path = _csv_path(name)
+    path = _csv_path(name, folder)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(path), suffix='.tmp')
     try:
@@ -71,9 +80,9 @@ def _write_csv_atomic(name, header, rows):
         raise
 
 
-def _append(name, header, row):
+def _append(name, header, row, folder=None):
     """Append one row, writing the header when the file is new."""
-    path = _csv_path(name)
+    path = _csv_path(name, folder)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     new_file = not os.path.exists(path)
     with open(path, 'a', newline='', encoding='utf-8') as f:
@@ -97,18 +106,40 @@ def _flag(value):
 def queue_run(employee_id, item_id, test_type, produced_time, passed, details,
               revision_ver=None):
     """Buffer one finished run. The header goes first, so its steps are never orphaned."""
-    key = {'item_id': str(item_id), 'produced_time': _moment(produced_time)}
+    _record_run(paths.data_dir(), RESULT_CSV, DETAIL_CSV, {'item_id': str(item_id)},
+                employee_id, test_type, produced_time, passed, details, revision_ver)
+
+
+def debug_run(employee_id, serial, test_type, produced_time, passed, details,
+              revision_ver=None):
+    """
+    Write one run made without a database to data/debug/, where flush() never looks.
+
+    The columns are the queue's own, so the file can be imported by hand later. The
+    item_id column holds the scanned serial: a debug run has no database id, and the
+    serial is the value a hand import has to resolve into one.
+    """
+    _record_run(paths.data_dir() / DEBUG_DIR, DEBUG_RESULT_CSV, DEBUG_DETAIL_CSV,
+                {'item_id': str(serial)}, employee_id, test_type, produced_time, passed,
+                details, revision_ver)
+
+
+def _record_run(folder, result_name, detail_name, key, employee_id, test_type,
+                produced_time, passed, details, revision_ver):
+    """Write one run into `folder`: the header first, then its steps."""
+    key = dict(key, produced_time=_moment(produced_time))
     header = dict(key, employee_id=employee_id or '', test_type=test_type,
                   revision_ver=revision_ver if revision_ver else '')
     header['pass'] = bool(passed)          # 'pass' cannot be a keyword argument
-    _append(RESULT_CSV, RESULT_HEADER, header)
+    _append(result_name, RESULT_HEADER, header, folder)
     for row in details:
-        _append(DETAIL_CSV, DETAIL_HEADER,
+        _append(detail_name, DETAIL_HEADER,
                 dict(key,
                      step=row.get('step'),
                      tested_at=_moment(row.get('tested_at')),
                      **{column: database._text(row.get(column))
-                        for column in database.DETAIL_COLUMNS}))
+                        for column in database.DETAIL_COLUMNS}),
+                folder)
 
 
 def pending_runs():

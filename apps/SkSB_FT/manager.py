@@ -35,6 +35,7 @@ AUTO_CONNECT_RULES = (
     ("ITECH Ltd.", "IT8702", "ELD"),
     ("GWInstek", "APS7100", "PSU"),
     ("GWInstek", "GPM8213", "ELD"),
+    ("ITECH Electronics", "IT6952A", "PSU"),
 )
 
 # Baud rates tried while identifying a serial port.

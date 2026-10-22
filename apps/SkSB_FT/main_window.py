@@ -18,9 +18,11 @@ class MainWindow(QMainWindow):
         screen = QApplication.primaryScreen().availableGeometry()
         self.setMinimumSize(min(PREFERRED_SIZE[0], screen.width()),
                             min(PREFERRED_SIZE[1], screen.height()))
-        self.setWindowTitle(APP_TITLE)
 
         self.station = Station(self)
+        # A debug station keeps its results on this PC; the title has to say so, because
+        # from the Run page alone the two look the same.
+        self.setWindowTitle(f"{APP_TITLE} [DEBUG]" if self.station.debug else APP_TITLE)
 
         self.tab_widget = QTabWidget()
         self.setCentralWidget(self.tab_widget)

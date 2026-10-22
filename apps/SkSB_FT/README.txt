@@ -28,6 +28,8 @@ database password; config.ini.example shows every setting.
       test_type   what ft_result.test_type records: PCBA or Functional
   [devices]       optional: pin an instrument to a port when it does not answer
                   *IDN? and so cannot be found automatically
+  [debug]         optional: `enabled = true` runs the station with no database at
+                  all - see "Debug mode" below
 
 
 The Run page
@@ -73,6 +75,29 @@ item.serial: a serial that is not in the table stops the run before it starts.
 
 A unit may be tested again after repair, so nothing refuses a second run; the
 key on ft_result is (item_id, produced_time).
+
+
+Debug mode - running with no database
+-------------------------------------
+For a rig that cannot reach the station network, `[debug] enabled = true` in
+config.ini switches the database off completely:
+
+  * no employee list, no unit lookup, no upload queue and no flush timer - the
+    station never opens a connection, so it starts in seconds instead of timing
+    out, and the Log page is not filled with "Database Error" every minute,
+  * the operator is always DEBUG and the scanned serial is taken on trust; the
+    program's [test] model is recorded as the unit's model,
+  * every run is appended to data\debug\ft_result_debug.csv and
+    data\debug\ft_detail_debug.csv - the queue's own columns, in a folder
+    offline.flush() never reads, so a debug run cannot reach ft_result even by
+    accident. The item_id column holds the serial, which is what a hand import
+    would have to resolve anyway.
+
+Everything else is unchanged: the same devices must be green, the same steps run,
+and the same limits decide PASS/FAIL. The title bar reads "[DEBUG]" and the Run
+page carries a red banner, so a debug station cannot be mistaken for a released
+one. Anything left in the offline queue by an earlier session stays there until
+debug is switched off again.
 
 
 Logs
