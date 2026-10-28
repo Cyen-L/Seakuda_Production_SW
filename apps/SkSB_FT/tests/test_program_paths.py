@@ -1,0 +1,206 @@
+"""How [test] model + test_type resolve to a step table, its limits and its pictures.
+
+No station, no hardware: a temporary app folder stands in for the real one, so the
+lookup rules are checked on their own.
+
+    env\\Scripts\\python.exe -m unittest discover -s apps/SkSB_FT/tests
+"""
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+APP_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(APP_DIR))
+
+import config  # noqa: E402
+import paths  # noqa: E402
+from runner import TestRunner  # noqa: E402
+
+
+class _TempApp(unittest.TestCase):
+    """A temp folder that stands in for the app folder while a test runs."""
+
+    def setUp(self):
+        self._temp = tempfile.TemporaryDirectory(prefix="sksb_ft_config_")
+        self.root = Path(self._temp.name)
+        self._app_dir = paths.app_dir
+        self._config_file = config.CONFIG_FILE
+        paths.app_dir = lambda: self.root
+        config.CONFIG_FILE = self.root / "config.ini"
+        (self.root / "test_step" / "functional").mkdir(parents=True)
+
+    def tearDown(self):
+        paths.app_dir = self._app_dir
+        config.CONFIG_FILE = self._config_file
+        self._temp.cleanup()
+
+    def write_config(self, **test_section):
+        lines = ["[test]"] + [f"{key} = {value}" for key, value in test_section.items()]
+        config.CONFIG_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def write_step_table(self, relative_path, rows=("1,1,,SLEEP,0.01,,,RUN,,0,1,,",)):
+        path = self.root / relative_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            "Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,"
+            "OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription\n"
+            + "\n".join(rows) + "\n", encoding="utf-8")
+        return path
+
+
+class ProgramPathTests(_TempApp):
+    def test_a_flat_step_table_is_found_by_model(self):
+        self.write_step_table("test_step/functional/905021.csv")
+        self.write_config(model="905021", test_type="functional")
+
+        loaded = config.load_test_config()
+
+        self.assertEqual(loaded["steps_csv"], "test_step/functional/905021.csv")
+        self.assertEqual(loaded["limits_csv"], "")
+
+    def test_a_model_folder_holds_its_own_table(self):
+        self.write_step_table("test_step/functional/902051/test_step.csv")
+        self.write_config(model="902051", test_type="functional")
+
+        loaded = config.load_test_config()
+
+        self.assertEqual(loaded["steps_csv"],
+                         "test_step/functional/902051/test_step.csv")
+
+    def test_one_other_csv_in_the_model_folder_is_accepted(self):
+        self.write_step_table("test_step/functional/902051/LCD v1.2.csv")
+        self.write_config(model="902051", test_type="functional")
+
+        loaded = config.load_test_config()
+
+        self.assertEqual(loaded["steps_csv"],
+                         "test_step/functional/902051/LCD v1.2.csv")
+
+    def test_two_tables_in_the_model_folder_are_refused(self):
+        self.write_step_table("test_step/functional/902051/a.csv")
+        self.write_step_table("test_step/functional/902051/b.csv")
+        self.write_config(model="902051", test_type="functional")
+
+        with self.assertRaises(ValueError) as caught:
+            config.load_test_config()
+        self.assertIn("2 step tables", str(caught.exception))
+
+    def test_limits_come_from_the_nearest_folder_above(self):
+        self.write_step_table("test_step/functional/902051/test_step.csv")
+        (self.root / "test_step" / "limits.csv").write_text(
+            "LimitName,Min,Max\n", encoding="utf-8")
+        self.write_config(model="902051", test_type="functional")
+
+        loaded = config.load_test_config()
+
+        self.assertEqual(loaded["limits_csv"], "test_step/limits.csv")
+
+    def test_a_limit_file_beside_the_table_wins(self):
+        self.write_step_table("test_step/functional/902051/test_step.csv")
+        (self.root / "test_step" / "limits.csv").write_text(
+            "LimitName,Min,Max\n", encoding="utf-8")
+        (self.root / "test_step" / "functional" / "902051" / "limits.csv").write_text(
+            "LimitName,Min,Max\n", encoding="utf-8")
+        self.write_config(model="902051", test_type="functional")
+
+        loaded = config.load_test_config()
+
+        self.assertEqual(
+            loaded["limits_csv"],
+            "test_step/functional/902051/limits.csv")
+
+    def test_test_type_is_recorded_in_the_database_spelling(self):
+        self.write_step_table("test_step/functional/905021.csv")
+        self.write_config(model="905021", test_type="functional")
+        self.assertEqual(config.load_test_config()["test_type"], "Functional")
+
+        os.remove(self.root / "test_step" / "functional" / "905021.csv")
+        self.write_step_table("test_step/PCBA/905021.csv")
+        self.write_config(model="905021", test_type="pcba")
+        self.assertEqual(config.load_test_config()["test_type"], "PCBA")
+
+    def test_an_unknown_test_type_is_refused(self):
+        self.write_step_table("test_step/burn-in/905021.csv")
+        self.write_config(model="905021", test_type="burn-in")
+
+        with self.assertRaises(ValueError) as caught:
+            config.load_test_config()
+        self.assertIn("PCBA", str(caught.exception))
+
+    def test_a_missing_program_says_what_it_looked_for(self):
+        self.write_config(model="905021", test_type="functional")
+
+        with self.assertRaises(ValueError) as caught:
+            config.load_test_config()
+        message = str(caught.exception)
+        self.assertIn("test_step/functional/905021.csv", message)
+        self.assertIn("test_step/functional/905021/test_step.csv", message)
+
+    def test_an_empty_model_is_refused(self):
+        self.write_config(model="", test_type="functional")
+
+        with self.assertRaises(ValueError) as caught:
+            config.load_test_config()
+        self.assertIn("model is empty", str(caught.exception))
+
+    def test_an_obsolete_steps_csv_is_refused_rather_than_ignored(self):
+        self.write_step_table("test_step/functional/905021.csv")
+        self.write_config(model="905021", test_type="functional",
+                          steps_csv="905021.csv")
+
+        with self.assertRaises(ValueError) as caught:
+            config.load_test_config()
+        self.assertIn("steps_csv", str(caught.exception))
+
+
+class VisualCheckPictureTests(_TempApp):
+    """A picture a step names sits beside its step table."""
+
+    def runner_for(self, program):
+        runner = TestRunner(
+            device_manager=None,
+            log_fn=lambda *_args: None,
+            on_step=lambda _result: None,
+            on_progress=lambda *_args: None,
+            on_finished=lambda _run: None,
+        )
+        runner._active_run = SimpleNamespace(metadata={"TestStepFile": program})
+        return runner
+
+    def test_the_model_folder_is_searched_before_a_folder_of_its_own(self):
+        self.write_step_table("test_step/functional/902051/test_step.csv")
+        (self.root / "test_step" / "functional" / "902051" / "red.png").write_bytes(b"")
+
+        runner = self.runner_for("test_step/functional/902051/test_step.csv")
+        found = runner._find_program_image("red")
+
+        self.assertEqual(found.name, "red.png")
+        self.assertEqual(found.parent.name, "902051")
+
+    def test_a_table_on_its_own_keeps_a_picture_folder_of_its_own(self):
+        self.write_step_table("test_step/functional/905021.csv")
+        self.write_step_table("test_step/functional/905021/red.png")
+
+        runner = self.runner_for("test_step/functional/905021.csv")
+        found = runner._find_program_image("red")
+
+        self.assertEqual(found.name, "red.png")
+        self.assertEqual(found.parent.name, "905021")
+
+    def test_a_missing_picture_fails_with_the_folders_it_searched(self):
+        self.write_step_table("test_step/functional/902051/test_step.csv")
+        runner = self.runner_for("test_step/functional/902051/test_step.csv")
+
+        with self.assertRaises(Exception) as caught:
+            runner._find_program_image("purple")
+
+        message = str(caught.exception)
+        self.assertIn("purple.png", message)
+        self.assertIn("902051", message)
+
+
+if __name__ == "__main__":
+    unittest.main()

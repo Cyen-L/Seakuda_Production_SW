@@ -95,7 +95,11 @@ class SerialBackend:
         self._conn = None
 
     def open(self):
-        self._conn = serial.Serial(port=self.port, baudrate=self.baud, timeout=self.timeout)
+        # 8-N-1 is what every device on this rig speaks, and what pyserial defaults
+        # to; it is written out so the setting is visible rather than assumed.
+        self._conn = serial.Serial(port=self.port, baudrate=self.baud,
+                                   bytesize=serial.EIGHTBITS, parity=serial.PARITY_NONE,
+                                   stopbits=serial.STOPBITS_ONE, timeout=self.timeout)
 
     def close(self):
         if self._conn and self._conn.is_open:
@@ -105,11 +109,36 @@ class SerialBackend:
     def is_open(self):
         return bool(self._conn and self._conn.is_open)
 
+    def check_alive(self):
+        """Ask the driver about the port without writing to it; raises when it is gone."""
+        if not self._conn or not self._conn.is_open:
+            raise RuntimeError("port is closed")
+        self._conn.in_waiting
+
     def write(self, data: str):
         self._conn.write((data + '\n').encode(self.encoding, errors='replace'))
 
+    def write_bytes(self, data: bytes):
+        """Send bytes exactly as given: no terminator, no encoding.
+
+        A binary frame - a 0x00 is data, not something to strip - has to go out
+        untouched, which is why this is a separate call from write().
+        """
+        self._conn.write(bytes(data))
+
     def read(self, n=256) -> str:
         return self._conn.readline(n).decode(self.encoding, errors='replace').strip()
+
+    def read_available(self) -> str:
+        """Whatever the port has buffered right now, ending wherever it ends.
+
+        read() waits for a line feed; a board that prints its own progress may not
+        send one, so this returns the bytes that are there and nothing else.
+        """
+        waiting = self._conn.in_waiting
+        if not waiting:
+            return ""
+        return self._conn.read(waiting).decode(self.encoding, errors='replace')
 
     def read_ups_value(self, field_name: str, should_abort=None):
         """Read one value out of the UPS's continuous binary packet stream."""
@@ -138,17 +167,25 @@ class SerialBackend:
 class VisaBackend:
     """VISA transport for instruments behind a GPIB/USB-TMC resource."""
 
-    def __init__(self, resource_name):
+    # How long one read may wait. A probe on a silent instrument blocks for exactly
+    # this long, on every five-second cycle, so it stays at a second rather than the
+    # five it used to be.
+    TIMEOUT_MS = 1000
+
+    def __init__(self, resource_name, resource_manager=None):
         self.resource = resource_name
         self._conn = None
-        self._rm = None
+        # One ResourceManager for the whole application: building a new one per
+        # instrument re-scans every VISA layer on Windows and costs about a second.
+        self._rm = resource_manager
 
     def open(self):
         if pyvisa is None:
             raise RuntimeError("pyvisa is not installed; VISA instruments are unavailable")
-        self._rm = pyvisa.ResourceManager()
+        if self._rm is None:
+            self._rm = pyvisa.ResourceManager()
         self._conn = self._rm.open_resource(self.resource)
-        self._conn.timeout = 5000  # 5-second timeout to prevent indefinite hangs
+        self._conn.timeout = self.TIMEOUT_MS
 
     def close(self):
         if self._conn:
@@ -162,6 +199,10 @@ class VisaBackend:
     def write(self, data: str):
         self._conn.write(data)
 
+    def write_bytes(self, data: bytes):
+        """Send bytes exactly as given, for a binary frame."""
+        self._conn.write_raw(bytes(data))
+
     def read(self, _=None) -> str:
         return self._conn.read().strip()
 
@@ -170,7 +211,7 @@ class DeviceAdapter:
     """A connected instrument: write/read/query over whichever backend its port needs."""
 
     def __init__(self, device_slot, manufacturer, model, serial_number, baud=9600,
-                 timeout=1.0, log_fn=None):
+                 timeout=1.0, log_fn=None, identify=True):
         self.device_slot = device_slot
         self.manufacturer = manufacturer
         self.model = model
@@ -181,11 +222,14 @@ class DeviceAdapter:
         self._backend = None
         self.port = None
         self.answers_identification = False
+        # False for a device that is not an instrument and must not be sent *IDN? -
+        # an unknown line down its port is a command it may try to obey.
+        self.identify = identify
         self.lock = threading.RLock()
 
     # -- lifecycle ------------------------------------------------------
 
-    def open(self, port: str):
+    def open(self, port: str, resource_manager=None):
         with self.lock:
             if self._backend and self._backend.is_open:
                 self.close()
@@ -194,7 +238,7 @@ class DeviceAdapter:
                 backend = SerialBackend(port, baud=self.baud, timeout=self.timeout)
             elif any(port.upper().startswith(prefix)
                      for prefix in ("USB", "GPIB", "TCPIP", "ASRL", "PXI", "VXI")):
-                backend = VisaBackend(port)
+                backend = VisaBackend(port, resource_manager=resource_manager)
             else:
                 raise ValueError(f"Unsupported port: {port}")
 
@@ -202,7 +246,8 @@ class DeviceAdapter:
             self._backend = backend
             self.port = port
             self._log(f"[{self.device_slot}] Connected on {port}")
-        self._query_device_info()
+        if self.identify:
+            self._query_device_info()
 
     def close(self):
         with self.lock:
@@ -237,11 +282,33 @@ class DeviceAdapter:
                 raise RuntimeError(f"[{self.device_slot}] Device is not connected")
             self._backend.write(data)
 
+    def write_bytes(self, data: bytes):
+        """Send a binary frame: no terminator, no encoding, every byte as given."""
+        with self.lock:
+            if not self._backend:
+                raise RuntimeError(f"[{self.device_slot}] Device is not connected")
+            write_bytes = getattr(self._backend, "write_bytes", None)
+            if not callable(write_bytes):
+                raise RuntimeError(
+                    f"[{self.device_slot}] this connection cannot send raw bytes")
+            write_bytes(bytes(data))
+
     def read(self, n=256) -> str:
         with self.lock:
             if self._backend:
                 return self._backend.read(n)
         return ""
+
+    def read_available(self) -> str:
+        """Collect what the device has buffered, without waiting for a line feed."""
+        with self.lock:
+            if not self._backend:
+                raise RuntimeError(f"[{self.device_slot}] Device is not connected")
+            read_available = getattr(self._backend, "read_available", None)
+            if not callable(read_available):
+                raise RuntimeError(
+                    f"[{self.device_slot}] this connection cannot be read as a stream")
+            return read_available()
 
     def query(self, data: str, delay=0.1) -> str:
         self.write(data)
@@ -269,8 +336,11 @@ class DeviceAdapter:
 
         Returns (connected, detail). An instrument that identified itself when it
         was connected must keep answering; one that never identifies itself is
-        only judged by whether the port still takes a write and a read.
+        only judged by whether the port still takes a write and a read. A device
+        that is not an instrument (identify=False) is only judged by its port.
         """
+        if not self.identify:
+            return self.probe_port()
         try:
             response = self.query("*IDN?")
         except Exception as exc:
@@ -280,6 +350,157 @@ class DeviceAdapter:
         if self.answers_identification:
             return False, "no reply to *IDN?"
         return True, "port alive (instrument does not identify itself)"
+
+    def probe_port(self):
+        """
+        Is the port still there? For a device that must not be written to.
+
+        Nothing is sent: the driver is asked about the port, and a cable that has
+        been pulled out answers that question with an error.
+        """
+        try:
+            if not self._backend or not self._backend.is_open:
+                return False, "not connected"
+            self._backend.check_alive()
+        except Exception as exc:
+            return False, str(exc)
+        return True, f"port alive ({self.port})"
+
+
+# ----------------------------------------------------------------------
+# USB HID relay board
+# ----------------------------------------------------------------------
+
+def _usb_relay_library():
+    """Import pyhid_usb_relay on first use so a missing package is not fatal."""
+    try:
+        import pyhid_usb_relay
+    except ImportError as exc:
+        raise RuntimeError(
+            "pyhid_usb_relay is not installed; install requirements.txt to drive "
+            "the USB relay boards") from exc
+    return pyhid_usb_relay
+
+
+def list_usb_relay_devices():
+    """The serial numbers of the USB relay boards currently attached."""
+    try:
+        import pyhid_usb_relay
+    except ImportError:
+        return []
+    try:
+        boards = pyhid_usb_relay.find(find_all=True)
+    except Exception:
+        # The library raises when no matching board is attached; the station then
+        # simply finds no relay box.
+        return []
+    return sorted(board.serial for board in boards)
+
+
+def normalize_usb_relay_serial(port) -> str:
+    """The board serial carried by a USB relay 'port' value."""
+    serial = str(port or "").strip()
+    if not serial:
+        raise ValueError("USB relay board requires a serial number")
+    return serial
+
+
+class USBRelay8Adapter:
+    """An 8-channel USB HID relay board (dcttech USBRelay8), addressed by serial.
+
+    The board is opened per step (lazy_per_step) and closed right after, because
+    holding two handles open on one board interferes with itself. That is also why
+    is_connected only says "the board was found": between steps there is nothing
+    open, and probe() opens it for the health check instead.
+    """
+
+    lazy_per_step = True
+
+    # The board reports its real relay bitmask, so TOGGLE verifies the read-back.
+    verify_readback = True
+
+    def __init__(self, device_slot: str, log_fn=None, channels: int = 8, port=None):
+        self.device_slot = device_slot
+        self._log = log_fn or (lambda _message: None)
+        self._channels = int(channels)
+        self._relay = None
+        self.port = port
+
+    # -- lifecycle ------------------------------------------------------
+
+    def open(self, port=None):
+        if port:
+            self.port = port
+        serial = normalize_usb_relay_serial(self.port)
+        library = _usb_relay_library()
+        try:
+            self._relay = library.find(serial=serial)
+        except library.DeviceNotFoundError as exc:
+            raise RuntimeError(
+                f"[{self.device_slot}] USB relay board '{serial}' not found (the board "
+                "must be a dcttech USBRelay with that serial programmed)") from exc
+        self._log(f"[{self.device_slot}] USB relay connected (serial={serial})")
+
+    def close(self):
+        if self._relay is not None:
+            try:
+                import usb.util
+                usb.util.dispose_resources(self._relay.device)
+            except Exception:
+                pass
+        self._relay = None
+        # Keep self.port: it is the serial the next open() needs.
+
+    @property
+    def is_connected(self) -> bool:
+        return self._relay is not None
+
+    def probe(self):
+        """Open the board, read one relay and close it again - the health check."""
+        was_open = self._relay is not None
+        try:
+            if not was_open:
+                self.open()
+            self.read_channel(1)
+        except Exception as exc:
+            self.close()
+            return False, str(exc)
+        if not was_open:
+            self.close()
+        return True, f"USB relay board {self.port} ({self._channels} channels)"
+
+    # -- relays ---------------------------------------------------------
+
+    def _check_channel(self, channel: int) -> int:
+        channel = int(channel)
+        if not 1 <= channel <= self._channels:
+            raise ValueError(
+                f"[{self.device_slot}] Relay channel must be 1..{self._channels}, "
+                f"got {channel}")
+        return channel
+
+    def set_channel(self, channel: int, on: bool):
+        if self._relay is None:
+            raise RuntimeError(f"[{self.device_slot}] USB relay is not connected")
+        channel = self._check_channel(channel)
+        self._relay.set_state(channel, bool(on))
+        self._log(f"[{self.device_slot}] Relay {channel} {'on' if on else 'off'}")
+
+    def read_channel(self, channel: int) -> bool:
+        if self._relay is None:
+            raise RuntimeError(f"[{self.device_slot}] USB relay is not connected")
+        channel = self._check_channel(channel)
+        state = bool(self._relay.get_state(channel))
+        self._log(f"[{self.device_slot}] Relay {channel} state={state}")
+        return state
+
+    def set_all(self, on: bool):
+        if self._relay is None:
+            raise RuntimeError(f"[{self.device_slot}] USB relay is not connected")
+        # The board takes a single all-channels frame, so this switches every relay
+        # in one transaction instead of one frame per channel.
+        self._relay.set_state("all", bool(on))
+        self._log(f"[{self.device_slot}] All relays {'on' if on else 'off'}")
 
 
 # ----------------------------------------------------------------------

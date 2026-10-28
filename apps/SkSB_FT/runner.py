@@ -9,6 +9,7 @@ widget, so station.py can marshal those callbacks onto the GUI thread.
 """
 from __future__ import annotations
 
+import os
 import re
 import struct
 import threading
@@ -16,11 +17,88 @@ import time
 from datetime import datetime
 
 import expressions as expr
+import paths
 from models import StepResult, TestRun, TestStep
+
+# Images a VISUAL_CHECK step may name, in the order they are looked for.
+VISUAL_CHECK_SUFFIXES = (".png", ".jpg", ".jpeg", ".bmp")
+
+# The BUTTON_CHECK hint: two pictures of the button to press, held for these long and
+# swapped over and over until the board reports the press. The names are fixed because
+# the action is the LCD panel's own test - the pictures live beside its step table.
+BUTTON_CHECK_IMAGES = ("press_button_1", "press_button_2")
+BUTTON_CHECK_DURATIONS_SEC = (1.0, 0.5)
+
+
+class OperatorPrompter:
+    """What the runner needs to be able to ask the operator.
+
+    The Run page implements it (ui/prompts.py); every method blocks the runner
+    thread until the operator has answered. Kept here so the engine stays free of
+    Qt and a test can pass in its own answers.
+    """
+
+    def confirm(self, message):
+        """True when the operator accepted, False when they cancelled."""
+        raise NotImplementedError
+
+    def input_text(self, prompt):
+        """The text the operator typed, or None when they cancelled."""
+        raise NotImplementedError
+
+    def visual_check(self, image_path):
+        """True when the operator passed the picture, False when they failed it."""
+        raise NotImplementedError
+
+    def button_check(self, images, durations):
+        """Show the button hint; close() on the returned handle takes it down."""
+        raise NotImplementedError
+
+    def hint(self, message):
+        """Show a one-line hint; close() on the returned handle takes it down."""
+        raise NotImplementedError
+
+    def pause_after_step(self, message):
+        """'next', 'continue' (this run only) or 'stop'."""
+        raise NotImplementedError
+
+
+class NoPrompter(OperatorPrompter):
+    """Stand-in for a runner with no Run page: a step that asks is a failed step.
+
+    Answering by itself would turn an unattended run into one that quietly passes
+    the steps a human was supposed to look at.
+    """
+
+    def confirm(self, message):
+        raise Exception("CONFIRM needs the Run page to ask the operator")
+
+    def input_text(self, prompt):
+        raise Exception("INPUT needs the Run page to ask the operator")
+
+    def visual_check(self, image_path):
+        raise Exception("VISUAL_CHECK needs the Run page to show the image")
+
+    def button_check(self, images, durations):
+        raise Exception("BUTTON_CHECK needs the Run page to show the hint")
+
+    def hint(self, message):
+        raise Exception("WAIT_DEVICE needs the Run page to show its hint")
+
+    def pause_after_step(self, message):
+        return "next"
 
 
 class TestRunner:
     WAIT_POLL_INTERVAL_SEC = 1.0
+
+    # How often the button check looks for new bytes. Short, because it is only asking
+    # the driver for what is already buffered - nothing is written to the port.
+    READ_POLL_INTERVAL_SEC = 0.05
+
+    # How often the wait-for-device check re-lists the serial ports. Slower than the
+    # read poll: this goes out to the OS, not to a buffer that is already there.
+    DEVICE_POLL_INTERVAL_SEC = 0.5
 
     # action -> handler method name (each handler takes step, result, limits)
     ACTION_HANDLERS = {
@@ -41,16 +119,27 @@ class TestRunner:
         "WRITE_SERIAL": "_run_write_serial_step",
         "READ_SERIAL": "_run_read_serial_step",
         "CHECK_CONNECTION": "_run_check_connection_step",
+        "WAIT_DEVICE": "_run_wait_device_step",
+        "BUTTON_CHECK": "_run_button_check_step",
+        "HEX2BYTE": "_run_hex_to_byte_step",
+        "TOGGLE": "_run_toggle_step",
+        "INPUT": "_run_input_step",
+        "CONFIRM": "_run_confirm_step",
+        "VISUAL_CHECK": "_run_visual_check_step",
     }
 
     def __init__(self, device_manager, log_fn, on_step, on_progress, on_finished,
-                 on_wait=None):
+                 on_wait=None, prompter=None, pause_each_step=False):
         self.device_manager = device_manager
         self._log = log_fn
         self._on_step = on_step
         self._on_progress = on_progress
         self._on_finished = on_finished
         self._on_wait = on_wait or (lambda _message: None)
+        self._prompter = prompter or NoPrompter()
+        # Debug only: stop after every step and wait for the operator. Cleared by
+        # "continue" in the pause dialog, for the rest of this run.
+        self._pause_each_step = bool(pause_each_step)
 
         self._active_run = None
         self._limits = {}
@@ -149,6 +238,10 @@ class TestRunner:
                     if step.on_fail.upper() == "STOP":
                         test_run.metadata["RunStatus"] = "FAIL"
                         break
+
+                # Debug step-through. After the FAIL handling, so a step that already
+                # stopped the run is not asked about.
+                self._pause_after_step(step_result)
 
             if test_run.metadata.get("RunStatus") == "RUNNING":
                 if self._should_abort():
@@ -477,6 +570,14 @@ class TestRunner:
                             f"(resolved to {resolved})")
 
         if action == "WRITE":
+            payload = self._write_byte_payload(cmd)
+            if payload is not None:
+                adapter.write_bytes(payload)
+                result.response = payload.hex().upper()
+                result.result = "PASS"
+                result.info = (f"Sent {len(payload)} byte(s) to {resolved} from step "
+                               f"{cmd.strip()}: {result.response}")
+                return
             adapter.write(cmd)
             result.result = "PASS"
             result.info = f"Command sent: {cmd}"
@@ -563,6 +664,63 @@ class TestRunner:
             'signed': bool(signed_value), 'signed_text': signed_text,
             'bytes': byte_values, 'hex': hex_text,
         }
+
+    def _run_hex_to_byte_step(self, step, result, limits=None):
+        """Turn a hex string into a byte payload that WRITE can send.
+
+        A frame captured from another device is replayed byte for byte this way - the
+        0x00 bytes and the absent terminator are the point. The hex lives in the
+        Command column rather than in WRITE's, because a WRITE command like '12' is a
+        perfectly good hex byte as well as a decimal control value: nothing here ever
+        guesses which one was meant.
+        """
+        command = (step.command or "").strip()
+        if not command:
+            raise Exception("HEX2BYTE requires hex bytes in the Command column")
+
+        normalized = self._normalize_hex(command)
+        try:
+            payload = bytes.fromhex(normalized)
+        except ValueError as exc:
+            raise Exception(f"Invalid HEX2BYTE data: '{command}'. {exc}")
+
+        if not payload:
+            raise Exception("HEX2BYTE produced no bytes")
+
+        byte_values = [int(b) for b in payload]
+        hex_text = payload.hex().upper()
+        result.response = hex_text
+        result.result = "PASS"
+        result.info = f"HEX2BYTE {len(byte_values)} byte(s) -> {hex_text}"
+        result.metadata['byte_payload'] = {'action': 'HEX2BYTE', 'bytes': byte_values,
+                                           'hex': hex_text, 'length': len(byte_values)}
+
+    @staticmethod
+    def _normalize_hex(command: str) -> str:
+        """Hex as people write it down: spaces, commas and 0x prefixes are all fine."""
+        text = re.sub(r'0[xX]', ' ', command)
+        text = re.sub(r'[,;:_|]', ' ', text)
+        text = re.sub(r'\s+', ' ', text).strip()
+
+        # Fromhex takes an even number of digits; an odd one is a copy/paste slip and
+        # worth saying plainly rather than letting it shift every byte after it.
+        if len(text.replace(' ', '')) % 2:
+            raise Exception(f"HEX2BYTE needs an even number of hex digits, got "
+                            f"{len(text.replace(' ', ''))}")
+        return text
+
+    def _write_byte_payload(self, command):
+        """The bytes a WRITE sends when its command is '[n]', or None for text.
+
+        '[n]' is a reference to a step that produced a byte payload - HEX2BYTE,
+        TO_BYTE or PACK_FLOAT - the same way MCP_WRITE reads its data. A command that
+        is not a bare reference is sent as text, exactly as before.
+        """
+        text = (command or "").strip()
+        if not re.fullmatch(r'\[\d+\]', text):
+            return None
+        byte_values, _meta = expr.resolve_byte_payload_reference(self._active_run, text)
+        return bytes(byte_values)
 
     def _run_pack_float_step(self, step, result, limits=None):
         command = (step.command or "").strip()
@@ -791,6 +949,410 @@ class TestRunner:
         result.result = "PASS"
         result.info = f"CHECK_CONNECTION 0x{addr:02X}=" \
                       f"{'CONNECTED' if connected else 'NOT CONNECTED'}"
+
+    # -- waiting for a device to be plugged in ---------------------------
+
+    def _run_wait_device_step(self, step, result, limits=None):
+        """Wait until a serial device with these USB ids is there, and connect it.
+
+        A step that waits for the operator to plug a board in cannot lean on the
+        station's own five-second scan: that scan is paused while a run is in
+        progress. The ports are only listed, never opened to ask who they are - a
+        board that is still starting must not be sent anything.
+
+        The Device column is optional: empty means the step only waits and reports
+        the port it found, which is what a plain "is the board plugged in" gate
+        needs. Naming a device also connects it, so later steps can use it.
+        """
+        message, vid, pid, timeout_sec = self._parse_wait_device_command(step.command)
+        pattern = f"{'*' if vid is None else vid}:{'*' if pid is None else pid}"
+        token = (step.device or "").strip()
+        started = time.time()
+        last_error = ""
+
+        hint = self._prompter.hint(message) if message else None
+        try:
+            while True:
+                if self._should_abort():
+                    raise Exception("WAIT_DEVICE aborted by stop request")
+
+                if token and self.device_manager.is_connected(token):
+                    result.response = token
+                    result.result = "PASS"
+                    result.info = f"WAIT_DEVICE {pattern}: {token} is already connected"
+                    return
+
+                port = self.device_manager.find_port_by_vid_pid(vid, pid)
+                if port:
+                    if not token:
+                        result.response = port
+                        result.result = "PASS"
+                        result.info = f"WAIT_DEVICE {pattern} found on {port}"
+                        return
+                    if self.device_manager.connect_named_device(token, port):
+                        result.response = port
+                        result.result = "PASS"
+                        result.info = (f"WAIT_DEVICE {pattern} found on {port}, "
+                                       f"connected as {token}")
+                        return
+                    last_error = f"could not open {port}"
+
+                if timeout_sec > 0 and time.time() - started >= timeout_sec:
+                    detail = f" ({last_error})" if last_error else ""
+                    raise Exception(f"WAIT_DEVICE timeout after {timeout_sec}s: no "
+                                    f"serial device {pattern}{detail}")
+                time.sleep(self.DEVICE_POLL_INTERVAL_SEC)
+        finally:
+            if hint is not None:
+                hint.close()
+
+    @classmethod
+    def _parse_wait_device_command(cls, command):
+        """'[message|]vid:pid[;timeout_sec]' - the hint is optional.
+
+        The message is separated with '|', or with ',' when the value is quoted in the
+        step table - a bare comma there is a CSV column separator, so '|' is the
+        spelling that needs no quotes. The target has exactly one colon, and either
+        half of the ids may be left empty: an empty half is "any", so ':24577' waits
+        for that product id on any adapter and '1027:' for that vendor id whatever it
+        reports. Ids are read as written (1027 decimal, 0x0403 hex), and as hex when
+        the written form only parses that way.
+        """
+        text = (command or "").strip()
+        if not text:
+            raise Exception("WAIT_DEVICE requires '<vid>:<pid>' in the Command column")
+
+        message, target = cls._split_wait_device_message(text)
+
+        timeout_sec = 0.0
+        for separator in (";", ","):
+            head, found, tail = target.rpartition(separator)
+            if not found or not head.strip() or not tail.strip():
+                continue
+            try:
+                timeout_sec = float(tail.strip())
+            except ValueError:
+                continue
+            if timeout_sec < 0:
+                raise Exception(f"WAIT_DEVICE timeout must be >= 0, "
+                                f"got '{tail.strip()}'")
+            target = head.strip()
+            break
+
+        if target.count(":") != 1:
+            raise Exception(f"WAIT_DEVICE expects exactly one ':' in '<vid>:<pid>', "
+                            f"got '{command}'")
+        vid_text, _, pid_text = target.partition(":")
+        vid, pid = cls._usb_ids(vid_text.strip(), pid_text.strip(), command)
+        return message, vid, pid, timeout_sec
+
+    @staticmethod
+    def _split_wait_device_message(text):
+        """The hint, or None, and the '<vid>:<pid>' the rest of the command is."""
+        head, found, tail = text.rpartition("|")
+        if found and tail.strip():
+            return (head.strip() or None), tail.strip()
+
+        # A comma only separates a message when what follows is the target itself:
+        # '1027:24577,5' is an id pair with a timeout, not a message about one.
+        head, found, tail = text.rpartition(",")
+        if found and ":" in tail:
+            return (head.strip() or None), tail.strip()
+
+        return None, text
+
+    @staticmethod
+    def _usb_ids(vid_text, pid_text, command):
+        """The pair, with None for an empty half.
+
+        The base is chosen for the pair, not for each half - '0403:6001' has to read
+        as 0x0403:0x6001, not 0x0403:6001, or a station would silently wait for a
+        device that does not exist.
+        """
+        if not vid_text and not pid_text:
+            return None, None
+        if not vid_text:
+            return None, TestRunner._usb_id(pid_text, command)
+        if not pid_text:
+            return TestRunner._usb_id(vid_text, command), None
+
+        for base in (0, 16):
+            try:
+                return int(vid_text, base), int(pid_text, base)
+            except ValueError:
+                continue
+        raise Exception(f"WAIT_DEVICE ids must be numbers, got '{command}'")
+
+    @staticmethod
+    def _usb_id(text, command):
+        for base in (0, 16):
+            try:
+                return int(text, base)
+            except ValueError:
+                continue
+        raise Exception(f"WAIT_DEVICE ids must be numbers, got '{command}'")
+
+    # -- the button check ------------------------------------------------
+
+    def _run_button_check_step(self, step, result, limits=None):
+        """Blink the button the operator must press, and wait for the board to agree.
+
+        The picture is the instruction; the answer comes from the device, which prints
+        a marker once the button has been pressed. Nothing is written to the port - a
+        command in that stream would spoil the output being watched - and the hint
+        comes down however the wait ends.
+        """
+        resolved = self.device_manager.resolve_step_device_name(step.device)
+        if not resolved:
+            raise Exception(f"Unknown device name in step: {step.device}")
+        adapter = self.device_manager.get_adapter(resolved)
+        if not adapter:
+            raise Exception(f"Device adapter not found for {step.device} "
+                            f"(resolved to {resolved})")
+
+        marker, timeout_sec = self._parse_marker_command(step.command)
+        images = self._button_check_images()
+
+        hint = self._prompter.button_check(images, BUTTON_CHECK_DURATIONS_SEC)
+        try:
+            received = self._collect_until_marker(adapter, marker, timeout_sec)
+        finally:
+            if hint is not None:
+                hint.close()
+
+        result.response = received
+        result.result = "PASS"
+        result.info = (f"BUTTON_CHECK received {len(received)} char(s) until "
+                       f"'{marker}': {self._preview(received)}")
+
+    def _collect_until_marker(self, adapter, marker, timeout_sec):
+        """Read the stream until the marker shows up; never writes to the port."""
+        started = time.time()
+        received = ""
+
+        while True:
+            # Stop has to work here too: a marker that never comes would otherwise
+            # hold the run until the process is killed.
+            if self._should_abort():
+                raise Exception("BUTTON_CHECK aborted by stop request")
+
+            chunk = adapter.read_available()
+            if chunk:
+                received += chunk
+                if marker in received:
+                    return received
+
+            if timeout_sec > 0 and time.time() - started >= timeout_sec:
+                raise Exception(
+                    f"BUTTON_CHECK timeout after {timeout_sec}s: '{marker}' did not "
+                    f"arrive (received {len(received)} char(s))")
+            time.sleep(self.READ_POLL_INTERVAL_SEC)
+
+    def _button_check_images(self):
+        return [self._find_program_image(name) for name in BUTTON_CHECK_IMAGES]
+
+    @staticmethod
+    def _parse_marker_command(command):
+        """'marker', 'marker;timeout_sec' or 'marker,timeout_sec'.
+
+        The marker may itself contain commas, and a comma in the Command column is a
+        CSV separator - so the semicolon is the spelling that needs no quotes.
+        """
+        text = (command or "").strip()
+        if not text:
+            raise Exception("BUTTON_CHECK requires a marker in the Command column")
+
+        for separator in (";", ","):
+            head, found, tail = text.rpartition(separator)
+            if not found or not head.strip() or not tail.strip():
+                continue
+            try:
+                timeout_sec = float(tail.strip())
+            except ValueError:
+                continue
+            if timeout_sec < 0:
+                raise Exception(f"BUTTON_CHECK timeout must be >= 0, "
+                                f"got '{tail.strip()}'")
+            return head.strip(), timeout_sec
+
+        return text, 0.0
+
+    @staticmethod
+    def _preview(text, limit=200):
+        """A short version of what arrived, for the log line; ft_detail keeps it all."""
+        text = text.replace("\r\n", " | ").replace("\r", " | ").replace("\n", " | ")
+        return text if len(text) <= limit else text[:limit] + "..."
+
+    # -- relay box ------------------------------------------------------
+
+    def _run_toggle_step(self, step, result, limits=None):
+        """Switch one relay channel, or all of them, on the board the step names."""
+        resolved = self.device_manager.resolve_step_device_name(step.device)
+        if not resolved or "RLB" not in resolved.upper():
+            raise Exception("TOGGLE is only available for Device='RLB'")
+        adapter = self.device_manager.get_adapter(resolved)
+        if adapter is None:
+            raise Exception("Relay box is not connected")
+
+        channel, on = self._parse_toggle_command(step.command)
+        # The USB HID board is opened per step: two handles on one board interfere.
+        lazy = getattr(adapter, "lazy_per_step", False)
+        if lazy:
+            adapter.open()
+        try:
+            if channel == "all":
+                adapter.set_all(on)
+                result.response = "all"
+                result.info = f"All relays {'on' if on else 'off'}"
+            else:
+                adapter.set_channel(channel, on)
+                state = adapter.read_channel(channel)
+                # A board that reports its real relay state must agree with the command.
+                if getattr(adapter, "verify_readback", False) and bool(state) != bool(on):
+                    raise Exception(f"Relay channel {channel} did not switch "
+                                    f"{'on' if on else 'off'} (read back {state})")
+                result.response = str(state)
+                result.info = f"Relay channel {channel} {'on' if on else 'off'}, state={state}"
+            result.result = "PASS"
+        finally:
+            if lazy:
+                adapter.close()
+
+    @staticmethod
+    def _parse_toggle_command(command: str):
+        """Parse 'channel,ON|OFF', where channel is 1..8 or 'all'."""
+        parts = [p.strip() for p in (command or "").split(",")]
+        if len(parts) != 2 or not parts[0] or not parts[1]:
+            raise Exception(f"Invalid TOGGLE format: '{command}'. Expected 'channel,ON', "
+                            "'channel,OFF', 'all,ON', or 'all,OFF'")
+
+        channel_text = parts[0]
+        if channel_text.lower() == "all":
+            channel = "all"
+        else:
+            try:
+                channel = int(channel_text)
+            except ValueError:
+                raise Exception(f"Invalid TOGGLE channel: '{parts[0]}'. Expected an "
+                                "integer channel number or 'all'")
+
+        state_text = parts[1].upper()
+        if state_text == "ON":
+            return channel, True
+        if state_text == "OFF":
+            return channel, False
+        raise Exception(f"Invalid TOGGLE state: '{parts[1]}'. Expected ON or OFF")
+
+    # -- steps that wait for the operator ---------------------------------
+
+    def _run_confirm_step(self, step, result, limits=None):
+        """Show a message and take the operator's OK (PASS) or Cancel (FAIL)."""
+        message = self._resolve_step_references(step.command or "").strip()
+        if not message:
+            raise Exception("CONFIRM requires a message in the Command column")
+
+        confirmed = self._prompter.confirm(message)
+        result.response = "CONFIRMED" if confirmed else "CANCELLED"
+        if confirmed:
+            result.result = "PASS"
+            result.info = "Operator confirmed"
+        else:
+            result.result = "FAIL"
+            result.info = "Operator cancelled"
+
+    def _run_input_step(self, step, result, limits=None):
+        """Take a value the operator types and judge it like a measurement."""
+        prompt_text = (step.command or "").strip() or "Input"
+        raw = self._prompter.input_text(prompt_text)
+        if raw is None:
+            raise Exception("INPUT cancelled by operator")
+
+        raw = raw.strip()
+        result.response = raw
+        self._apply_evaluation(result, step.evaluate(raw, limits))
+
+    def _run_visual_check_step(self, step, result, limits=None):
+        """Show the picture the Command names and take the operator's verdict."""
+        image_name = (step.command or "").strip()
+        if not image_name:
+            raise Exception("VISUAL_CHECK requires an image name in the Command column")
+
+        image_path = self._find_program_image(image_name)
+        passed = self._prompter.visual_check(image_path)
+        result.response = image_path.name
+        result.metadata['visual_check'] = {'image': str(image_path),
+                                           'passed': bool(passed)}
+        if passed:
+            result.result = "PASS"
+            result.info = f"Operator passed {image_path.name}"
+        else:
+            result.result = "FAIL"
+            result.info = f"Operator failed {image_path.name}"
+
+    def _find_program_image(self, image_name):
+        """A picture that belongs to the program, looked up beside its step table.
+
+        A model folder keeps the table and its pictures together, so
+        test_step/functional/902051/ holds test_step.csv, red.png, press_button_1.png.
+        A table that sits on its own still gets a folder of its own, named after it
+        (test_step/functional/905021.csv -> test_step/functional/905021/).
+
+        The name is given without the extension, so a picture can be replaced by a
+        .jpg without editing the table.
+        """
+        folders = self._program_folders()
+        names = [image_name]
+        if not os.path.splitext(image_name)[1]:
+            names += [image_name + suffix for suffix in VISUAL_CHECK_SUFFIXES]
+
+        for folder in folders:
+            for name in names:
+                path = folder / name
+                if path.is_file():
+                    return path
+
+        searched = '; '.join(f"{folder} ({', '.join(names)})" for folder in folders)
+        raise Exception(f"image not found - looked for {searched}")
+
+    def _program_folders(self):
+        active_run = self._active_run
+        program = str((active_run.metadata.get("TestStepFile") if active_run else "")
+                      or "").strip()
+        if not program:
+            raise Exception("needs the step table name to find its pictures")
+        steps_path = paths.resolve_app_path(program)
+        return [steps_path.parent, steps_path.parent / steps_path.stem]
+
+    def _resolve_step_references(self, text):
+        """Put earlier measurements into a CONFIRM message: '[4]' -> its value.
+
+        A reference that does not resolve is left as written, so the operator still
+        sees what the step meant instead of an error they can do nothing about.
+        """
+
+        def replace(match):
+            try:
+                value, _measurement = expr.resolve_measurement_reference(
+                    self._active_run, match.group(0))
+            except Exception:
+                return match.group(0)
+            return str(value)
+
+        return re.sub(r'\[\d+(?::\d+)?\]', replace, text)
+
+    def _pause_after_step(self, step_result):
+        """Debug only: hold the run after a step until the operator says to go on."""
+        if not self._pause_each_step:
+            return
+        message = (f"Step {step_result.step_number} finished: {step_result.result}."
+                   + (f"\n{step_result.test_item}" if step_result.test_item else ""))
+        action = self._prompter.pause_after_step(message)
+        if action == "continue":
+            self._pause_each_step = False
+            self._log("[Runner] Debug step-through off for the rest of this run", "INFO")
+        elif action == "stop":
+            self._log("[Runner] Run stopped from the debug pause", "WARNING")
+            self._abort.set()
 
     # -- wait loop ------------------------------------------------------
 

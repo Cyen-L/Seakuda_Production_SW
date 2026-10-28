@@ -68,7 +68,7 @@ def resolve_measurement_reference(active_run: TestRun, reference: str):
 
 
 def resolve_byte_payload_reference(active_run: TestRun, reference: str):
-    """Resolve '[7]' to (byte values, metadata) produced by TO_BYTE/PACK_FLOAT."""
+    """Resolve '[7]' to (byte values, metadata) produced by HEX2BYTE/TO_BYTE/PACK_FLOAT."""
     ref_text = (reference or "").strip()
     match = re.fullmatch(r'\[(\d+)\]', ref_text)
     if not match:
@@ -85,7 +85,8 @@ def resolve_byte_payload_reference(active_run: TestRun, reference: str):
     payload_meta = step_result.metadata.get('byte_payload') if step_result.metadata else None
     if not isinstance(payload_meta, dict):
         raise Exception(
-            f"Referenced step {step_number} is not a byte-producing output (TO_BYTE/PACK_FLOAT)")
+            f"Referenced step {step_number} is not a byte-producing output "
+            "(HEX2BYTE/TO_BYTE/PACK_FLOAT)")
 
     raw_bytes = payload_meta.get('bytes')
     if not isinstance(raw_bytes, list) or not raw_bytes:

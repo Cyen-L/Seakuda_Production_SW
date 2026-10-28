@@ -12,12 +12,14 @@ from __future__ import annotations
 
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import serial
 import serial.tools.list_ports
 
 import expressions
-from devices import DeviceAdapter, MCPService
+from devices import (DeviceAdapter, MCPService, USBRelay8Adapter, VisaBackend,
+                     list_usb_relay_devices)
 
 try:
     import pyvisa
@@ -26,9 +28,11 @@ except Exception:  # pragma: no cover
 
 # Instrument types the station can connect, and the prefix their auto-numbered
 # name carries (DMM1, PSU1, ...). The step table's Device column names them.
-DEVICE_TYPES = ("DMM", "UPS", "PSU", "ELD")
+DEVICE_TYPES = ("DMM", "UPS", "PSU", "ELD", "LCD", "RLB")
 
 # (manufacturer, model, device type) recognised on a port that identifies itself.
+# The USB relay boards are a special case: they have no port and do not answer
+# *IDN?, so refresh_ports() lists each board's programmed serial as its "port".
 AUTO_CONNECT_RULES = (
     ("Rigol Technologies", "DM3058E", "DMM"),
     ("ITECH", "IT6154", "PSU"),
@@ -36,21 +40,44 @@ AUTO_CONNECT_RULES = (
     ("GWInstek", "APS7100", "PSU"),
     ("GWInstek", "GPM8213", "ELD"),
     ("ITECH Electronics", "IT6952A", "PSU"),
+    ("USB", "USBRelay8", "RLB"),
 )
 
-# Baud rates tried while identifying a serial port.
-PROBE_BAUDS = (9600, 115200, 57600, 38400, 19200, 4800)
+# (usb VID, usb PID) -> device type, for a device whose adapter chip is the only
+# thing that identifies it. The LCD module sits behind an FTDI FT232R
+# (1027:24577 = 0x0403:0x6001) and answers nothing, so the descriptor is all there is.
+# Every FTDI cable looks like this, which is why a station with more than one should
+# pin the real one in [devices] ("LCD = LCD,COM7").
+AUTO_CONNECT_VID_PID = {
+    (0x0403, 0x6001): "LCD",
+}
+
+# Devices that must never be sent *IDN?: it is not an instrument, and an unknown
+# line through its serial port is a command it may try to obey. They are recognised
+# from the port descriptor instead, and the health check only touches the port.
+NO_IDENTIFICATION_TYPES = frozenset({"LCD"})
+
+# Baud rates tried while identifying a serial port. Only the two rates this station's
+# instruments speak: every rate costs a timeout on a port that stays silent, and a
+# blind sweep of six was most of why the health check felt slow.
+PROBE_BAUDS = (9600, 115200)
 
 DEFAULT_PARAMS = {
     "DMM": {"baudrate": 9600, "timeout": 1.0},
     "UPS": {"baudrate": 9600, "timeout": 1.0},
     "PSU": {"baudrate": 9600, "timeout": 1.0},
     "ELD": {"baudrate": 9600, "timeout": 1.0},
+    "LCD": {"baudrate": 9600, "timeout": 1.0},
     "MCP": {"i2c_speed": 100000},
+    "RLB": {"channels": 8},
 }
 
 # How long an identification probe waits for a reply before trying the next baud.
-IDENTIFY_TIMEOUT_SEC = 0.5
+IDENTIFY_TIMEOUT_SEC = 0.2
+
+# How many devices the health check asks at the same time. A rig has a handful; the
+# ceiling is only there so a huge program cannot open a thread per token.
+CHECK_WORKERS = 4
 
 
 def token_type(token: str):
@@ -59,7 +86,7 @@ def token_type(token: str):
     if normalized.startswith('mcp'):
         return "MCP"
     for key, device_type in (("dmm", "DMM"), ("ups", "UPS"), ("psu", "PSU"),
-                             ("eld", "ELD"), ("pwa", "PWA")):
+                             ("eld", "ELD"), ("pwa", "PWA"), ("lcd", "LCD")):
         if key in normalized:
             return device_type
     return None
@@ -78,23 +105,31 @@ class DeviceManager:
         self.adapters = {}
         self.types = {}
         self.available_ports = {}
+        # port -> (descriptor key, identification). Asking a port who it is costs a
+        # timeout per baud rate, so an answer is kept: the descriptor key catches a
+        # different instrument moved onto the same port.
+        self._identified = {}
         self.mcp = MCPService(log_fn=self.log)
         self._visa_rm = None
 
     # -- discovery ------------------------------------------------------
 
+    def _resource_manager(self):
+        """The one VISA session this application uses, or None when VISA is absent."""
+        if pyvisa is None:
+            return None
+        if self._visa_rm is None:
+            try:
+                self._visa_rm = pyvisa.ResourceManager()
+            except Exception as exc:
+                self.log(f"[Devices] VISA unavailable: {exc}", "WARNING")
+                self._visa_rm = False
+        return self._visa_rm or None
+
     def refresh_ports(self) -> dict:
         """Enumerate serial and VISA ports, skipping the ones already connected."""
-        if pyvisa is not None:
-            if self._visa_rm is None:
-                try:
-                    self._visa_rm = pyvisa.ResourceManager()
-                except Exception as exc:
-                    self.log(f"[Devices] VISA unavailable: {exc}", "WARNING")
-                    self._visa_rm = False
-            visa_ports = list(self._visa_rm.list_resources()) if self._visa_rm else []
-        else:
-            visa_ports = []
+        resource_manager = self._resource_manager()
+        visa_ports = list(resource_manager.list_resources()) if resource_manager else []
 
         connected_ports = {adapter.port for adapter in self.adapters.values() if adapter.port}
         ports = {}
@@ -102,15 +137,56 @@ class DeviceManager:
         for port_info in serial.tools.list_ports.comports():
             if port_info.device in connected_ports:
                 continue
-            ports[port_info.device] = self._identify_serial_port(port_info)
+            key = (port_info.device, (getattr(port_info, 'serial_number', '') or '').strip())
+            ports[port_info.device] = self._identify_once(port_info.device, key,
+                                                          lambda: self._identify_serial_port(port_info))
 
         for resource in visa_ports:
             if resource in connected_ports:
                 continue
-            ports[resource] = self._identify_visa_port(resource)
+            ports[resource] = self._identify_once(resource, None,
+                                                  lambda: self._identify_visa_port(resource))
+
+        # A USB relay board has no port to identify: it is addressed by the serial
+        # programmed into it, which is what refresh_ports() offers as its "port".
+        for serial_number in list_usb_relay_devices():
+            if serial_number in connected_ports:
+                continue
+            ports[serial_number] = {'port': serial_number, 'manufacturer': 'USB',
+                                    'model': 'USBRelay8', 'serial_number': serial_number}
 
         self.available_ports = ports
         return ports
+
+    def find_port_by_vid_pid(self, vid, pid):
+        """The first serial port whose USB ids match, or None.
+
+        None on either side matches anything: a step can wait on the product id alone
+        ('the board, whatever adapter vendor') or on the vendor id alone. Plain
+        enumeration, not identification - a step waiting for a board to be plugged in
+        wants an answer now, not after two identification timeouts.
+        """
+        for port_info in serial.tools.list_ports.comports():
+            port_vid = getattr(port_info, 'vid', None)
+            port_pid = getattr(port_info, 'pid', None)
+            if vid is not None and port_vid != vid:
+                continue
+            if pid is not None and port_pid != pid:
+                continue
+            return port_info.device
+        return None
+
+    def _identify_once(self, port, key, identify):
+        """The identification for `port`, asking the instrument only the first time."""
+        cached = self._identified.get(port)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        info = identify()
+        # Only a port that said who it is gets remembered. A silent one is asked again
+        # next pass, so an instrument that was still waking up is not written off.
+        if info.get('baud') or self._type_for_port(info) is not None:
+            self._identified[port] = (key, info)
+        return info
 
     def _identify_serial_port(self, port_info) -> dict:
         """Read the USB descriptor, then ask the instrument who it is."""
@@ -135,6 +211,11 @@ class DeviceManager:
         if vid is not None and pid is not None:
             info['vid'] = vid
             info['pid'] = pid
+
+        # A port whose adapter chip already says what it is never gets asked *IDN?:
+        # the LCD module would be sent a line it may treat as a command.
+        if self._type_from_vid_pid(info):
+            return info
 
         for baud in PROBE_BAUDS:
             reply = self._probe_serial_port(port_info.device, baud)
@@ -177,10 +258,11 @@ class DeviceManager:
     def _identify_visa_port(self, resource: str) -> dict:
         info = {'port': resource, 'manufacturer': 'Unknown', 'model': 'Unknown',
                 'serial_number': 'Unknown'}
-        if not self._visa_rm:
+        resource_manager = self._resource_manager()
+        if not resource_manager:
             return info
         try:
-            instrument = self._visa_rm.open_resource(resource, timeout=1000)
+            instrument = resource_manager.open_resource(resource, timeout=VisaBackend.TIMEOUT_MS)
             try:
                 parts = instrument.query('*IDN?').split(',')
                 info['manufacturer'] = parts[0] if len(parts) > 0 else ''
@@ -202,6 +284,26 @@ class DeviceManager:
             return False
 
         info = self.available_ports.pop(port, None) or {'port': port}
+        if device_type == "RLB":
+            # No *IDN? on a relay board: it is opened by the serial programmed into it.
+            adapter = USBRelay8Adapter(
+                name,
+                log_fn=lambda message: self.log(f"[Devices] {message}"),
+                channels=params.get('channels', 8),
+                port=port,
+            )
+            try:
+                adapter.open()
+            except Exception as exc:
+                self.log(f"[Devices] {name} failed to open relay board {port}: {exc}",
+                         "WARNING")
+                adapter.close()
+                return False
+            self.adapters[name] = adapter
+            self.types[name] = device_type
+            self.log(f"[Devices] {name} connected (USB relay board, serial={port})", "INFO")
+            return True
+
         adapter = DeviceAdapter(
             name,
             manufacturer=info.get('manufacturer', 'Unknown'),
@@ -210,10 +312,14 @@ class DeviceManager:
             baud=params.get('baudrate', 9600),
             timeout=params.get('timeout', 1.0),
             log_fn=lambda message: self.log(f"[Devices] {message}"),
+            identify=device_type not in NO_IDENTIFICATION_TYPES,
         )
         try:
-            adapter.open(port)
+            adapter.open(port, resource_manager=self._resource_manager())
         except Exception as exc:
+            # Whatever was identified on that port is not what answered after all, so the
+            # cache entry goes and the next pass asks again.
+            self._identified.pop(port, None)
             self.log(f"[Devices] {name} failed to open {port}: {exc}", "WARNING")
             adapter.close()
             return False
@@ -224,6 +330,14 @@ class DeviceManager:
                  f"({adapter.manufacturer} {adapter.model})", "INFO")
         return True
 
+    def connect_named_device(self, token: str, port: str) -> bool:
+        """Connect a step table's device name to a port, using the type its name carries."""
+        device_type = token_type(token)
+        if device_type not in DEVICE_TYPES:
+            self.log(f"[Devices] {token}: the name carries no device type", "ERROR")
+            return False
+        return self.connect_device(token, device_type, port)
+
     def disconnect_device(self, name: str):
         if is_mcp_token(name):
             self.mcp.disable()
@@ -233,7 +347,8 @@ class DeviceManager:
         self.types.pop(name, None)
         if adapter is not None:
             adapter.close()
-            if adapter.port:
+            # A relay board's "port" is its serial number, not a port to offer back.
+            if adapter.port and not getattr(adapter, "lazy_per_step", False):
                 self.available_ports[adapter.port] = {'port': adapter.port}
         self.log(f"[Devices] {name} disconnected", "INFO")
 
@@ -267,7 +382,14 @@ class DeviceManager:
         if is_mcp_token(token):
             return self.mcp.is_connected()
         name = self.resolve_step_device_name(token)
-        return bool(name and self.adapters.get(name) and self.adapters[name].is_connected)
+        adapter = self.adapters.get(name) if name else None
+        if adapter is None:
+            return False
+        # A relay board is opened per step and closed straight after, so "registered"
+        # is what there is to know between steps - probe() asks the board itself.
+        if getattr(adapter, "lazy_per_step", False):
+            return True
+        return bool(adapter.is_connected)
 
     # -- the five-second health check ------------------------------------
 
@@ -275,20 +397,30 @@ class DeviceManager:
         """
         Bring up whatever the program needs and report on every device token.
 
-        Returns {token: (connected, detail)}. Called from the monitor thread:
-        the missing devices are discovered first, then every connected device is
-        asked whether it is still there, and one that is not is dropped so the
-        next pass can pick it up again.
+        Returns {token: (connected, detail)}. Called from the monitor thread: the
+        missing devices are discovered first (one at a time, because that decides who
+        goes on which port), then the devices are asked in parallel - a silent
+        instrument costs its read timeout, and waiting for four of those in a row is
+        what made the panel slow to settle.
         """
         self._discover_missing(tokens)
 
-        results = {}
-        for token in tokens:
+        tokens = list(tokens)
+        if not tokens:
+            return {}
+        if len(tokens) == 1:
+            return {tokens[0]: self._check_token(tokens[0])}
+        with ThreadPoolExecutor(max_workers=min(CHECK_WORKERS, len(tokens))) as pool:
+            return dict(zip(tokens, pool.map(self._check_token, tokens)))
+
+    def _check_token(self, token):
+        """One token's verdict; a probe that throws is a device that is not there."""
+        try:
             if is_mcp_token(token):
-                results[token] = self._check_mcp_token(token)
-            else:
-                results[token] = self._check_instrument_token(token)
-        return results
+                return self._check_mcp_token(token)
+            return self._check_instrument_token(token)
+        except Exception as exc:
+            return False, str(exc)
 
     def _discover_missing(self, tokens):
         """Connect the devices the program names that are not connected yet."""
@@ -306,11 +438,13 @@ class DeviceManager:
 
         missing_names = {token for token, _ in missing}
 
-        # An explicit binding wins over discovery: it names the port outright.
+        # An explicit binding wins over discovery: it names the port outright, and
+        # may pin the baud rate for a device the station cannot interview.
         for binding in self.bindings:
             if binding['name'] in self.adapters or binding['name'] not in missing_names:
                 continue
-            self.connect_device(binding['name'], binding['type'], binding['port'])
+            self.connect_device(binding['name'], binding['type'], binding['port'],
+                                binding.get('params'))
 
         missing = self._missing_instruments(tokens)
         if not missing:
@@ -346,6 +480,9 @@ class DeviceManager:
 
     @staticmethod
     def _type_for_port(info: dict):
+        identified = DeviceManager._type_from_vid_pid(info)
+        if identified:
+            return identified
         detected = (re.sub(r'[^a-z0-9]', '', str(info.get('manufacturer', '')).lower()),
                     re.sub(r'[^a-z0-9]', '', str(info.get('model', '')).lower()))
         for manufacturer, model, device_type in AUTO_CONNECT_RULES:
@@ -354,6 +491,17 @@ class DeviceManager:
             if detected == wanted:
                 return device_type
         return None
+
+    @staticmethod
+    def _type_from_vid_pid(info: dict):
+        """The device type a port's USB VID:PID names, or None when it names nothing."""
+        vid, pid = info.get('vid'), info.get('pid')
+        if vid is None or pid is None:
+            return None
+        try:
+            return AUTO_CONNECT_VID_PID.get((int(vid), int(pid)))
+        except (TypeError, ValueError):
+            return None
 
     def _check_mcp_token(self, token):
         if not self.mcp.is_enabled():

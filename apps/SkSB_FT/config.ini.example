@@ -13,32 +13,50 @@ password =
 [app]
 # The revision number this copy runs (1, 2, 3 ... counted per station) - see db/docs/revision_policy.md. Every
 # ft_result row names it, and Run stays disabled while it is not a whole number. The revision
-# covers the step table and the limits below too, so changing either (or swapping
-# steps_csv for another program) means releasing a new revision.
+# covers the step table and the limits below too, so changing either (or pointing
+# [test] at another model, or editing that model's step table) means releasing a new
+# revision.
 revision = 1
 
 [test]
-# The step table this station runs, relative to this folder (or an absolute path).
-# It is the tester's own CSV: Step,Enabled,Device,Action,Command,...
-steps_csv = Battery Functional Test v0.1.csv
+# The model this station tests: the item model ID from the model table (905021),
+# not the name (48V Battery). It names the step table, so it is not optional:
+#
+#     test_step\<test_type>\<model>.csv
+#     test_step\<test_type>\<model>\test_step.csv     (a model folder, with its pictures)
+#
+# A scanned unit of another model is refused, and the step table cannot drift away
+# from the model the station is set up for.
+model = 905021
 
-# The named limits the PassCriteria column refers to. A step whose criteria names
-# a limit that is not in this file fails with "Unknown limit name".
-limits_csv = limits.csv
-
-# Optional: the item model id this program is allowed to test. Leave empty to
-# accept any unit. When set, a scanned unit of another model is refused.
-model = BAT360-8
-
-# What ft_result.test_type records for a run: PCBA (a board) or Functional.
+# The kind of test, which is also the folder under test_step\ and what
+# ft_result.test_type records: PCBA (a board) or Functional (a finished unit).
 test_type = Functional
 
-# Optional: pin an instrument to a port when it does not identify itself with
-# *IDN? and so cannot be found automatically. One line per device:
-#   <name from the step table> = <type>,<port>
-# Type is one of DMM/PSU/ELD/UPS. The MCP2221 is always found automatically.
+# The named limits the PassCriteria column refers to come from limits.csv in the
+# nearest folder above the step table - normally test_step\limits.csv. A step whose
+# criteria names a limit that is not in that file fails with "Unknown limit name".
+
+# Optional: pin a device to a port when it cannot be found automatically. One line
+# per device:
+#   <name from the step table> = <type>,<port>[,<baud>]
+# Type is one of DMM/PSU/ELD/UPS/LCD/RLB. For RLB the port is the serial number
+# programmed into the USB relay board (for example SkdR1), not a COM port. The
+# baud rate is optional and only needed when the default is wrong: the LCD module
+# speaks 9600 8-N-1 and never answers *IDN?, so if it cannot be identified by its
+# USB ids (1027:24577) on a rig with more than one FTDI cable, pin it here.
+# The MCP2221 and the USB relay boards are otherwise found automatically.
 # [devices]
 # PSU1 = PSU,COM7
+# LCD = LCD,COM7
+# RLB = RLB,SkdR1
+
+[ui]
+# true starts the run from the scan itself: the operator types or scans the serial,
+# presses Enter, and the run begins as soon as the unit resolves. false keeps the
+# unit on screen until Start is pressed - for a station that wants a look at the
+# model and work order first.
+start_on_scan = true
 
 [debug]
 # Run the station with no database at all, for testing the test flow on a rig that
@@ -49,3 +67,14 @@ test_type = Functional
 #
 # Leave this false on a production rig: a debug run never reaches ft_result.
 enabled = false
+
+# false means a run does not wait for every device to be green - the Connection panel
+# is checked and painted exactly as usual, Start just does not act on it. Only read
+# in debug; a released station always waits.
+connection_check = true
+
+# true holds the run after every step and asks the operator: Next step / Continue to
+# end / Stop run. Only read in debug. Leave it false unless you are watching a
+# sequence go by: a run that holds after every step cannot prove the program itself
+# runs from end to end.
+pause_each_step = false

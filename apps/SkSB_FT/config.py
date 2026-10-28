@@ -19,20 +19,27 @@ DATABASE_DEFAULTS = {
     'password': '',
 }
 
-# The test program. `steps_csv` is the tester's own step table (the BTS CSV
-# format: Step,Enabled,Device,Action,...). `limits_csv` holds the named limits
-# that the table's PassCriteria column refers to by name; without it any step
-# whose criteria names a limit fails with "Unknown limit name".
+# The test program. `[test]` names the unit's model id and the kind of test, and
+# the step table is found from those two - a station cannot be pointed at a program
+# that does not belong to the model it is set up for:
+#
+#     test_step/<test_type>/<model>.csv
+#     test_step/<test_type>/<model>/test_step.csv     (a model folder, with its pictures)
+#
+# The limits every PassCriteria name resolves against are `limits.csv` in the
+# nearest folder above the step table - normally test_step/limits.csv.
 TEST_DEFAULTS = {
-    'steps_csv': 'Battery Functional Test v0.1.csv',
-    'limits_csv': 'limits.csv',
     'model': '',
     'test_type': 'Functional',
 }
 
+TEST_STEPS_FOLDER = 'test_step'
+PROGRAM_FILE_NAME = 'test_step.csv'
+LIMITS_FILE_NAME = 'limits.csv'
+
 # The kind of run written to ft_result.test_type. The column says what was
 # tested, and the two values the table uses are PCBA (a board) and Functional
-# (a finished unit).
+# (a finished unit). [test] test_type names the folder too, in any case.
 TEST_TYPES = ('PCBA', 'Functional')
 
 # Debug mode: run the station with no database at all. The operator and the unit
@@ -40,6 +47,16 @@ TEST_TYPES = ('PCBA', 'Functional')
 # testing the test flow on a rig that cannot reach the station network.
 DEBUG_DEFAULTS = {
     'enabled': 'false',
+    'connection_check': 'true',
+    'pause_each_step': 'false',
+}
+
+
+# How the Run page is worked. `start_on_scan` starts the run the moment a scanned
+# serial resolves, so the operator only scans; false puts the confirmation back in
+# the operator's hands (scan, look at the unit, press Start).
+UI_DEFAULTS = {
+    'start_on_scan': 'true',
 }
 
 
@@ -50,6 +67,7 @@ def _read_config():
         config['database'] = DATABASE_DEFAULTS
         config['test'] = TEST_DEFAULTS
         config['debug'] = DEBUG_DEFAULTS
+        config['ui'] = UI_DEFAULTS
         with open(CONFIG_FILE, 'w', encoding='utf-8') as f:
             config.write(f)
     else:
@@ -76,7 +94,13 @@ def revision():
 
 
 def load_test_config():
-    """The test program settings, with any missing key filled from the defaults."""
+    """
+    The test program `[test]` names, resolved to the files it is kept in.
+
+    Only two settings are read: the model id (which names the step table) and the
+    kind of test (which names its folder). Everything else is looked up, so a
+    station cannot run one model's program against another model's unit.
+    """
     config = _read_config()
     if 'test' not in config:
         config['test'] = TEST_DEFAULTS
@@ -85,17 +109,84 @@ def load_test_config():
     section = {key: config['test'].get(key, default)
                for key, default in TEST_DEFAULTS.items()}
 
-    steps_csv = (section['steps_csv'] or '').strip()
-    if not steps_csv:
-        raise ValueError("config.ini [test] steps_csv is empty")
-    limits_csv = (section['limits_csv'] or '').strip()
+    obsolete = [key for key in ('steps_csv', 'limits_csv')
+                if (config['test'].get(key, '') or '').strip()]
+    if obsolete:
+        raise ValueError(
+            f"[test] {' and '.join(obsolete)} is no longer read - the step table is "
+            "found from [test] model and test_type (see config.ini.example)")
+
+    model = (section['model'] or '').strip()
+    if not model:
+        raise ValueError("config.ini [test] model is empty - it names the step table")
+    test_type = (section['test_type'] or '').strip()
+    if not test_type:
+        raise ValueError("config.ini [test] test_type is empty - PCBA or Functional")
+
+    steps_path = _find_program(model, test_type)
+    limits_path = _find_limits(steps_path)
 
     return {
-        'steps_csv': steps_csv,
-        'limits_csv': limits_csv,
-        'model': (section['model'] or '').strip(),
-        'test_type': (section['test_type'] or '').strip(),
+        'steps_csv': _app_relative(steps_path),
+        'limits_csv': _app_relative(limits_path) if limits_path else '',
+        'model': model,
+        'test_type': _canonical_test_type(test_type),
     }
+
+
+def _canonical_test_type(value: str) -> str:
+    """The spelling ft_result.test_type uses, from the folder name in any case."""
+    for known in TEST_TYPES:
+        if known.lower() == value.lower():
+            return known
+    raise ValueError(f"config.ini [test] test_type must be one of "
+                     f"{', '.join(TEST_TYPES)}, got '{value}'")
+
+
+def _find_program(model: str, test_type: str):
+    """The step table for a model: <model>.csv, or a model folder's own table."""
+    type_dir = paths.app_dir() / TEST_STEPS_FOLDER / test_type
+    flat = type_dir / f"{model}.csv"
+    if flat.is_file():
+        return flat
+
+    model_dir = type_dir / model
+    named = model_dir / PROGRAM_FILE_NAME
+    if named.is_file():
+        return named
+
+    if model_dir.is_dir():
+        tables = sorted(path for path in model_dir.glob('*.csv') if path.is_file())
+        if len(tables) == 1:
+            return tables[0]
+        if len(tables) > 1:
+            raise ValueError(
+                f"{_app_relative(model_dir)} holds {len(tables)} step tables; keep one, "
+                f"or name it {PROGRAM_FILE_NAME}")
+
+    raise ValueError(f"no step table for model {model}: looked for "
+                     f"{_app_relative(flat)} and {_app_relative(named)}")
+
+
+def _find_limits(steps_path):
+    """The nearest limits.csv above the step table - normally test_step/limits.csv."""
+    folder = steps_path.parent
+    app_dir = paths.app_dir()
+    while True:
+        candidate = folder / LIMITS_FILE_NAME
+        if candidate.is_file():
+            return candidate
+        if folder == app_dir or folder.parent == folder:
+            return None
+        folder = folder.parent
+
+
+def _app_relative(path) -> str:
+    """A path as the station records it: with forward slashes, below the app folder."""
+    try:
+        return path.relative_to(paths.app_dir()).as_posix()
+    except ValueError:
+        return str(path)
 
 
 def debug_enabled():
@@ -108,9 +199,44 @@ def debug_enabled():
     return _flag('debug', 'enabled')
 
 
-def _flag(section, key):
-    """An opt-in switch: only an explicit yes is a yes."""
+def start_on_scan():
+    """
+    Whether a scanned serial starts the run: `[ui] start_on_scan`.
+
+    Absent means yes - the operator scans and the run begins. False keeps the unit on
+    screen until Start is pressed, which is what a station that wants a look at the
+    model and work order first should use.
+    """
+    return _flag('ui', 'start_on_scan', default=True)
+
+
+def connection_check():
+    """
+    Whether a run waits for every device to be green: `[debug] connection_check`.
+
+    Absent means yes, which is what a released station does. The five-second check
+    itself always runs either way - this only decides whether Start is held back by
+    its answer. Only read in debug; a released station always waits.
+    """
+    return _flag('debug', 'connection_check', default=True)
+
+
+def pause_each_step():
+    """
+    Whether a debug run stops after every step: `[debug] pause_each_step`.
+
+    Off unless asked for: debug mode is also how a rig proves that a program runs
+    from end to end, and a run that waits after every step cannot do that on its
+    own. Only read in debug - a released station never pauses.
+    """
+    return _flag('debug', 'pause_each_step')
+
+
+def _flag(section, key, default=False):
+    """An opt-in switch: only an explicit yes is a yes, and an empty one is `default`."""
     text = (_read_config().get(section, key, fallback='') or '').strip().lower()
+    if not text:
+        return default
     return text in ('true', '1', 'yes')
 
 
@@ -120,8 +246,12 @@ def load_device_bindings():
 
     Auto connect identifies instruments that answer ``*IDN?``; a rig whose
     instrument cannot be identified is pinned here instead, one line per
-    device, ``<name> = <type>,<port>`` (for example ``PSU1 = PSU,COM7``).
-    The type is one of DMM/PSU/ELD/UPS; MCP2221 boards are found, never bound.
+    device, ``<name> = <type>,<port>[,<baud>]`` (for example ``PSU1 = PSU,COM7``).
+    The type is one of DMM/PSU/ELD/UPS/LCD/RLB; RLB takes the serial number
+    programmed into the relay board instead of a port. The optional third field
+    pins the baud rate for a device that cannot be interviewed about it - the
+    LCD module speaks 9600 8-N-1 unless this says otherwise.
+    MCP2221 boards are found, never bound.
     """
     config = _read_config()
     if 'devices' not in config:
@@ -133,8 +263,19 @@ def load_device_bindings():
         if not text:
             continue
         parts = [part.strip() for part in text.split(',')]
-        if len(parts) != 2 or not parts[0] or not parts[1]:
+        if len(parts) not in (2, 3) or not parts[0] or not parts[1]:
             raise ValueError(
-                f"config.ini [devices] {name} must be '<type>,<port>', got '{value}'")
-        bindings.append({'name': name.strip(), 'type': parts[0].upper(), 'port': parts[1]})
+                f"config.ini [devices] {name} must be '<type>,<port>[,<baud>]', "
+                f"got '{value}'")
+
+        params = {}
+        if len(parts) == 3:
+            if not parts[2].isdigit():
+                raise ValueError(
+                    f"config.ini [devices] {name} baud rate must be a whole number, "
+                    f"got '{parts[2]}'")
+            params['baudrate'] = int(parts[2])
+
+        bindings.append({'name': name.strip(), 'type': parts[0].upper(),
+                         'port': parts[1], 'params': params})
     return bindings

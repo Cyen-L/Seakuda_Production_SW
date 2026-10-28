@@ -8,11 +8,14 @@ Three panels, as the station is worked:
 * Test Steps - the progress bar and the live step table.
 
 Start is refused until every device is green, an operator is picked and the
-scanned unit is known, so a run cannot begin against a half-connected rig.
+scanned unit is known, so a run cannot begin against a half-connected rig. Once
+those are in place the scan is the order to start: type or scan the serial, press
+Enter, and the run begins as soon as the unit resolves.
 
 In debug mode (config.ini [debug] enabled) there is no database: the operator is
 always DEBUG, the scanned serial is taken on trust, and the banner above the two
-panels says the results stay on this PC.
+panels says the results stay on this PC. Debug also stops waiting for the green
+devices, so the button is never dead there.
 """
 from datetime import datetime
 
@@ -49,6 +52,9 @@ class RunTab(QWidget):
         self._unit = None
         self._employee_id = None
         self._run_active = False
+        # Set while a serial is being looked up for a run that has already been
+        # ordered - by the scan itself or by Start - so it begins on resolve.
+        self._start_after_resolve = False
 
         self._build_ui()
         self._connect_station()
@@ -81,6 +87,12 @@ class RunTab(QWidget):
         banner.setStyleSheet(
             "background-color: #f8d2d2; color: #8a1f1f; font-weight: bold; padding: 6px;")
         return banner
+
+    def _idle_hint(self):
+        """What the Connection panel says when no run is in progress."""
+        if not self.station.check_connections:
+            return "Checked every 5 s, but off for debug - Start does not wait for green"
+        return "Checked every 5 s - all devices must be green to start"
 
     def _build_connection_panel(self):
         self._connection_group = QGroupBox("Connection")
@@ -185,9 +197,14 @@ class RunTab(QWidget):
         self._program_loaded = True
         self._steps_group.setTitle(f"Test Steps - {program['name']}")
         self._build_connection_rows(program['tokens'])
+        # What the station is waiting for next. Start stays disabled until a unit is
+        # scanned, so saying "waiting for the devices" to a rig that does not wait for
+        # them would send the operator looking at the wrong thing.
+        waiting_for = ("Scan a unit serial to begin." if not self.station.check_connections
+                       else "Waiting for the devices.")
         self.status_label.setText(
-            f"{program['name']}: {len([s for s in program['steps'] if s.enabled])} enabled steps. "
-            "Waiting for the devices.")
+            f"{program['name']}: {len([s for s in program['steps'] if s.enabled])} "
+            f"enabled steps. {waiting_for}")
         self._refresh_fields()
 
     def on_program_error(self, message):
@@ -202,6 +219,10 @@ class RunTab(QWidget):
         self.employee_combo.addItem("", None)
         for employee_id, name in employees:
             self.employee_combo.addItem(name or employee_id, employee_id)
+        # Debug invents exactly one operator, so choosing it is a click for nothing. A
+        # released station still opens with nobody picked.
+        if self.station.debug and self.employee_combo.count() == 2:
+            self.employee_combo.setCurrentIndex(1)
         self.employee_combo.blockSignals(False)
         self._refresh_fields()
 
@@ -218,8 +239,7 @@ class RunTab(QWidget):
             (bool(value[0]) if isinstance(value, (tuple, list)) else bool(value))
             for value in results.values())
         self.connection_hint.setText(
-            RUNNING_HINT if self._run_active
-            else "Checked every 5 s - all devices must be green to start")
+            RUNNING_HINT if self._run_active else self._idle_hint())
         self._refresh_fields()
 
     def on_unit_resolved(self, item, message):
@@ -233,6 +253,14 @@ class RunTab(QWidget):
             self.work_order_label.setText(item['work_order_id'] or "-")
             self.status_label.setText(f"Unit {item['serial']} ready")
         self._refresh_fields()
+        starts_when_resolved = self._start_after_resolve
+        self._start_after_resolve = False
+        if starts_when_resolved and item is not None and self.start_button.isEnabled():
+            # The order to run was given before the unit was known - a scan with
+            # [ui] start_on_scan, or Start with a serial in the box. Anything still
+            # missing keeps the run from starting: a station that began against a
+            # half-wired rig would be worse than one that waited.
+            self.on_start()
 
     def on_run_state_changed(self, active):
         self._run_active = active
@@ -243,7 +271,7 @@ class RunTab(QWidget):
         else:
             self.serial_edit.setEnabled(True)
         self.connection_hint.setText(
-            RUNNING_HINT if active else "Checked every 5 s - all devices must be green to start")
+            RUNNING_HINT if active else self._idle_hint())
         self._refresh_fields()
 
     def on_run_finished(self, test_run, status):
@@ -268,14 +296,24 @@ class RunTab(QWidget):
         self.serial_edit.clear()
         if not serial:
             return
-        self._unit = None
-        self.product_id_label.setText("-")
-        self.work_order_label.setText("-")
-        self.status_label.setText(f"Looking up {serial}...")
-        self._refresh_fields()
-        self.station.resolve_unit(serial)
+        # Scanning is the operator's whole action when [ui] start_on_scan is on: the run
+        # begins as soon as the unit resolves (see on_unit_resolved).
+        self._begin_lookup(serial, start_after=self.station.start_on_scan)
 
     def on_start(self):
+        if self._unit is None:
+            # A run still has to name a unit, so Start does the one thing that can
+            # move it along: look up what is in the scan box, or send the operator
+            # there. Whatever is typed is resolved first and the run begins as soon
+            # as it does, whether or not [ui] start_on_scan is on - pressing Start is
+            # an order to run, not a request for a lookup.
+            serial = self.serial_edit.text().strip()
+            if not serial:
+                self.serial_edit.setFocus()
+                self.status_label.setText("Scan a unit serial to start")
+                return
+            self._begin_lookup(serial, start_after=True)
+            return
         employee_id = self.employee_combo.currentData()
         serial = self._unit['serial'] if self._unit else ""
         self.station.start_run(
@@ -285,6 +323,16 @@ class RunTab(QWidget):
             work_order=(self._unit or {}).get('work_order_id') or "",
             product_id=(self._unit or {}).get('model_name') or "",
         )
+
+    def _begin_lookup(self, serial, start_after):
+        self._start_after_resolve = bool(start_after)
+        self._unit = None
+        self.product_id_label.setText("-")
+        self.work_order_label.setText("-")
+        self.status_label.setText(f"Looking up {serial}...")
+        self.serial_edit.clear()
+        self._refresh_fields()
+        self.station.resolve_unit(serial)
 
     # ------------------------------------------------------------------
     # helpers
@@ -335,9 +383,18 @@ class RunTab(QWidget):
         """One place decides what the operator may do next."""
         employee_id = self.employee_combo.currentData()
         self._employee_id = employee_id
-        ready = (self._program_loaded and self._connections_ok and self._unit is not None
-                 and employee_id is not None and not self._run_active
+        connections_ok = self._connections_ok or not self.station.check_connections
+        # The unit is deliberately not part of this: a run still needs a serial, but
+        # Start answers for that itself - it looks up whatever is in the scan box and
+        # names the reason when the box is empty. A greyed button cannot do either,
+        # and a station that cannot be started until a scan has resolved leaves the
+        # operator clicking a dead button.
+        ready = (self._program_loaded and connections_ok and not self._run_active
                  and bool(configured_revision()))
+        if not self.station.debug:
+            # Debug has its own operator, so only a released station can be held
+            # back by one.
+            ready = ready and employee_id is not None
         self.start_button.setEnabled(ready)
         self.stop_button.setEnabled(self._run_active)
         self.start_button.setToolTip("" if ready else self._blocking_reason())
@@ -347,11 +404,9 @@ class RunTab(QWidget):
             return "No test program loaded"
         if self._run_active:
             return "A test is already running"
-        if self.employee_combo.currentData() is None:
+        if not self.station.debug and self.employee_combo.currentData() is None:
             return "Select the operator"
-        if self._unit is None:
-            return "Scan a unit serial"
-        if not self._connections_ok:
+        if not self._connections_ok and self.station.check_connections:
             return "Not every device is connected"
         if not configured_revision():
             return "config.ini [app] revision is not a number - see db/docs/revision_policy.md"

@@ -311,17 +311,22 @@ if errorlevel 1 exit /b 1
 exit /b 0
 
 rem Functional Test station: create the empty data\ folder, start the activity log
-rem with just its header row, and ship the test programs (and their limits) that
-rem config.ini names, so a program is edited next to the exe like config.ini is.
+rem with just its header row, and ship the whole test_step tree - every model's step
+rem table, the limits above it and the pictures the steps name. config.ini only names
+rem the model, so the folder layout is the program and has to travel with it.
 :extra_ft
 echo Creating an empty data folder...
 mkdir "%RELEASE_DIR%\data" 2>nul
 echo Resetting the activity log to its header row...
 "%PYTHON%" -c "import csv, sys; from logger import HEADERS; f=open(sys.argv[1], 'w', newline='', encoding='utf-8'); csv.writer(f).writerow(HEADERS); f.close()" "%RELEASE_DIR%\data\activity_log.csv"
 if errorlevel 1 exit /b 1
-if exist "*.csv" (
-    echo Copying the test programs...
-    copy /y "*.csv" "%RELEASE_DIR%\" >nul
-    if errorlevel 1 exit /b 1
+if exist "test_step" (
+    echo Copying test_step - step tables, limits and pictures...
+    rem The .psd files are where the pictures are drawn; they are not part of a release.
+    robocopy "test_step" "%RELEASE_DIR%\test_step" /E /XF *.psd /NFL /NDL /NJH /NJS /NP >nul
+    rem Robocopy calls 0-7 success (7 means "files copied, extra files present"); 8 and up are errors.
+    if errorlevel 8 exit /b 1
+) else (
+    echo WARNING: no test_step folder - the released station will have no test program.
 )
 exit /b 0

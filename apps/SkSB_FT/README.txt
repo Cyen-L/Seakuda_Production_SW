@@ -22,12 +22,29 @@ database password; config.ini.example shows every setting.
 
   [database]  host / port / dbname / user / password
   [test]
-      steps_csv   the step table to run (relative to the app folder, or absolute)
-      limits_csv  the named limits the PassCriteria column refers to
-      model       optional: the item model id this program may test
-      test_type   what ft_result.test_type records: PCBA or Functional
-  [devices]       optional: pin an instrument to a port when it does not answer
-                  *IDN? and so cannot be found automatically
+      model       the item model ID this station tests (905021), not the name
+                  (48V Battery). It names the step table, so it is required.
+      test_type   PCBA or Functional - the folder under test_step\ and what
+                  ft_result.test_type records
+
+The step table and the limits are not named in config.ini; they are found from
+those two settings:
+
+    test_step\<test_type>\<model>.csv
+    test_step\<test_type>\<model>\test_step.csv     a model folder, with its pictures
+
+    test_step\limits.csv                            the named limits every
+                                                    PassCriteria column refers to
+
+A station set to model 905021 therefore cannot be pointed at another model's
+program, and a scanned unit of another model is refused.
+
+  [devices]       optional: pin a device to a port when it cannot be found
+                  automatically. A relay box is pinned by the serial programmed
+                  into the board (RLB = RLB,SkdR1)
+  [ui]
+      start_on_scan  true (default) starts the run from the scan; false waits for
+                  Start so the unit can be looked at first
   [debug]         optional: `enabled = true` runs the station with no database at
                   all - see "Debug mode" below
 
@@ -43,8 +60,11 @@ Three panels:
   Test Steps           The progress bar and the live step table.
 
 Start is refused until every device is green, an operator is picked and the
-scanned unit is known. Stop ends the run at the next safe point and still runs
-the FINAL (teardown) steps.
+scanned unit is known. Once that is in place, `[ui] start_on_scan` (the default)
+makes the scan itself the order to start: type or scan the serial, press Enter, and
+the run begins as soon as the unit resolves. Turn it off to keep the unit on screen
+until Start is pressed. Stop ends the run at the next safe point and still runs the
+FINAL (teardown) steps.
 
 
 The five-second health check
@@ -62,9 +82,176 @@ connected ones whether they are still there:
 The check is paused while a test runs - probing an instrument mid-step would
 fight the step for the same port.
 
+The pass is kept short: the devices are asked at the same time rather than one
+after another, a port that has already said who it is is not interviewed again
+(only silence is retried), and every wait is a fraction of a second - a VISA read
+gives up after one, an identification after 0.2 s per baud rate, and only 9600
+and 115200 are tried.
+
 Auto connect recognises an instrument by manufacturer and model (Rigol DM3058E,
-ITECH IT6154/IT8702, GWInstek APS7100/GPM8213). Anything else is pinned in
-[devices] in config.ini.
+ITECH IT6154/IT8702, GWInstek APS7100/GPM8213), a USB HID relay board by its
+serial number, and the LCD module by the USB ids of its FTDI adapter
+(1027:24577). The LCD is not an instrument: it is never sent *IDN?, at any
+point, because an unknown line down its port is a command it may try to obey -
+the health check only asks the driver whether the port is still there. It speaks
+9600 8-N-1. Anything else is pinned in [devices] in config.ini, which is also
+where a second FTDI cable is told apart from the LCD.
+
+
+Steps that wait for the operator
+--------------------------------
+Most steps run on their own. Four actions stop the run and wait for the person at
+the station, for as long as it takes - none of them has a timeout:
+
+  CONFIRM       Command is the question. OK passes the step, Cancel fails it.
+                '[4]' in the question is replaced by step 4's measurement, so the
+                operator reads the value and confirms it fits the unit.
+  INPUT         Command is the prompt. What the operator types is judged by
+                PassCriteria exactly like an instrument reading, so
+                PassCriteria can name a limit (Gap_mm) or an interval
+                (>=12,<13). Cancel fails the step.
+  VISUAL_CHECK  Command is the name of a picture, without the extension. The
+                picture and two buttons, Pass and Fail, are shown until one is
+                pressed. Closing the dialog with Esc or the window's X counts as
+                Fail, so the run can never continue without a verdict.
+
+A VISUAL_CHECK picture is looked up beside its step table. A model folder keeps the
+table and its pictures together, which is the tidy way to do it:
+
+    test_step\functional\902051\test_step.csv    the step table
+    test_step\functional\902051\red.png          shown by 'VISUAL_CHECK,red'
+
+A table that sits on its own gets a folder of pictures named after it instead
+(test_step\functional\905021.csv -> test_step\functional\905021\):
+
+    test_step\functional\905021.csv              the step table
+    test_step\functional\905021\red.png          shown by 'VISUAL_CHECK,red'
+
+The name is tried as given first, then with .png / .jpg / .jpeg / .bmp. A picture
+that is not there fails the step and says which folders were searched - it is never
+skipped.
+
+TOGGLE switches a relay on the RLB board named by the Device column: '3,ON',
+'3,OFF', or 'all,OFF'. The board reports its real relay state, so a channel that
+did not switch fails the step instead of being recorded as if it had. The USB HID
+board is opened per step and closed straight after.
+
+
+Sending a binary frame
+----------------------
+A text WRITE is sent as text with a line feed after it, which is right for an
+instrument and wrong for a frame of bytes. A frame goes out in two steps:
+
+    HEX2BYTE   Command is the frame in hex. The Device column stays empty - the
+               step touches no device, it only builds the bytes. Spaces between
+               the bytes are fine and no quotes are needed. The step reports the
+               bytes it built, so ft_detail holds exactly what was sent.
+    WRITE      Command is '[n]', the HEX2BYTE step that built the frame, and the
+               Device column names the panel. The bytes go out as given: no
+               terminator, no encoding, the 0x00 bytes are data.
+
+So replaying a captured packet onto the LCD panel looks like this:
+
+    1,1,,HEX2BYTE,00 00 00 00 01 00 ... A0 00,,,RUN,,0,1,UPS frame,Build
+    2,1,LCD,WRITE,[1],,,RUN,,0,1,UPS frame,Send
+
+The hex is space-separated on purpose: a comma in the Command column is a CSV
+column separator, so a comma-separated frame would be silently cut at the first
+comma (quote the value if you really need commas).
+
+The hex deliberately never goes in WRITE's own Command. A WRITE command such as
+'12' is a decimal control value in the LCD's own step table, and it is also a
+perfectly good hex byte (0x12) - nothing here guesses which one was meant, so
+'WRITE,12' keeps sending the text '12' and only a '[n]' reference sends bytes.
+A reference to a step that produced no bytes fails the step rather than falling
+back to text.
+
+
+The button check
+----------------
+BUTTON_CHECK is the LCD panel's own test. It puts a hint on screen - the words
+"Please press the button." and a picture of the button, held for one second, then
+a second picture of it held for half a second, swapping over and over - while it
+waits for the board to report the press:
+
+    1,1,LCD,BUTTON_CHECK,xaaUy,,,RUN,,0,1,Press the button,Firmware reports the press
+
+The Command column is the marker the board prints once the button has been pressed.
+The step passes when that marker arrives, and the collected text becomes the step's
+response, so ft_detail holds exactly what the board said.
+
+The two pictures are fixed names, looked up beside the step table like a
+VISUAL_CHECK picture:
+
+    test_step\functional\902051\press_button_1.png    held 1.0 s
+    test_step\functional\902051\press_button_2.png    held 0.5 s
+
+A missing picture fails the step before any hint is shown - there would be nothing
+to point at, and an operator staring at an empty box is worse than a clear error.
+
+The hint is not modal: the station stays usable while it is up, and it comes down
+by itself however the wait ends - marker, timeout or Stop. It cannot be dismissed
+by hand either: there is no close button, and Esc is ignored. A hint that vanishes
+while the run still waits would leave the operator with nothing telling them what
+the run is waiting for.
+Nothing is written to the port at any point: a command in that stream would spoil
+the output being watched. By default the wait has no limit; add one with a
+semicolon:
+
+    BUTTON_CHECK,xaaUy;5   give up after five seconds and fail the step
+
+The semicolon rather than a comma because a comma in the Command column is a CSV
+separator. A comma inside the marker itself is fine either way. A marker split
+over two reads is still found, and Stop works while the hint is up.
+
+
+Waiting for a device to be plugged in
+-------------------------------------
+WAIT_DEVICE holds the run until a serial device with a given USB id is there. The
+Device column is not needed - the step is a gate on its own, and it reports the
+port it found:
+
+    1,1,,WAIT_DEVICE,1027:24577,,,RUN,,0,1,Wait for the board,Wait for the board to appear
+
+The Command column is `<vid>:<pid>`, with exactly one colon. Either half may be
+left empty, and an empty half means "any": `:24577` waits for that product id on
+any adapter, `1027:` for that vendor id whatever it reports. Plain digits are
+decimal (1027:24577), and an 0x prefix - or a value that only reads as hex - is
+taken as hex (0x0403:0x6001, 0403:6001); the base is chosen for the pair, so both
+halves always agree.
+
+A hint can be put in front of it, shown while the run waits:
+
+    1,1,,WAIT_DEVICE,Please plug the board in|1066:6451,,,RUN,,0,1,Wait,Wait
+    1,1,,WAIT_DEVICE,"Please plug the board in,1066:6451",,,RUN,,0,1,Wait,Wait
+
+'|' is the separator to prefer: a comma in the Command column is a CSV column
+separator, so a comma only works when the whole value is quoted. The hint is the
+same kind of window BUTTON_CHECK uses - one sentence, no buttons, no close button,
+Esc ignored - and the runner takes it down by itself when the device appears, the
+wait times out or the run is stopped. Only the video-less version of it: no
+picture.
+
+Naming a device in the Device column also connects it, when the later steps need
+to talk to it:
+
+    1,1,LCD,WAIT_DEVICE,1027:24577,,,RUN,,0,1,Wait for the board,Connect it too
+
+The port list is polled every half second. A device that is already connected
+passes at once, without listing anything. A port that is there but cannot be
+opened yet is retried, and the reason is reported if the wait runs out. By default
+there is no limit; add one with a semicolon:
+
+    WAIT_DEVICE,1027:24577;30
+
+This is the one place the station looks for a device during a run: its own
+five-second scan is paused while a run is in progress, so a step cannot lean on
+it. Only the port list is read - nothing is sent to the port to ask who it is.
+
+Note that a device the program names is also part of the start gate: with the
+station released, a missing board keeps Start disabled before the run ever
+begins. A program that waits for a board to be plugged in therefore needs that
+device out of the gate, or a pinned port in [devices].
 
 
 Where the result goes
@@ -98,6 +285,10 @@ and the same limits decide PASS/FAIL. The title bar reads "[DEBUG]" and the Run
 page carries a red banner, so a debug station cannot be mistaken for a released
 one. Anything left in the offline queue by an earlier session stays there until
 debug is switched off again.
+
+`[debug] connection_check = false` drops the gate only: the five-second check still
+runs and the Connection panel still paints what is really there, but Start is not
+held back by it. A released station always waits for every device.
 
 
 Logs

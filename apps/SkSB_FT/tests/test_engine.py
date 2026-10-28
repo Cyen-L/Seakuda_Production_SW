@@ -55,12 +55,20 @@ class FakeMCP:
 class FakeInstrument:
     """A serial instrument that replays queued responses and records writes."""
 
-    def __init__(self, responses=()):
+    def __init__(self, responses=(), chunks=()):
         self.responses = list(responses)
+        self.chunks = list(chunks)
         self.writes = []
+        self.raw_writes = []
 
     def write(self, data):
         self.writes.append(data)
+
+    def write_bytes(self, data):
+        self.raw_writes.append(bytes(data))
+
+    def read_available(self):
+        return self.chunks.pop(0) if self.chunks else ""
 
     def read(self, n=256):
         return self.responses.pop(0) if self.responses else ""
@@ -71,6 +79,86 @@ class FakeInstrument:
 
     def read_ups_value(self, field_name, should_abort=None):
         return 42
+
+
+class FakeRelay:
+    """A relay board whose channels report back what was switched."""
+
+    verify_readback = True
+    lazy_per_step = False
+
+    def __init__(self):
+        self.channels = {}
+        self.calls = []
+
+    def set_channel(self, channel, on):
+        self.calls.append((channel, on))
+        self.channels[channel] = bool(on)
+
+    def read_channel(self, channel):
+        return self.channels.get(channel, False)
+
+    def set_all(self, on):
+        self.calls.append(("all", on))
+        self.channels = {channel: bool(on) for channel in self.channels}
+
+
+class StuckRelay(FakeRelay):
+    """A board that ignores the command: TOGGLE must notice the read-back."""
+
+    def set_channel(self, channel, on):
+        self.calls.append((channel, on))
+
+
+class FakeHint:
+    """The dialog handle BUTTON_CHECK gets back; the runner closes it when done."""
+
+    def __init__(self):
+        self.closed = False
+
+    def close(self):
+        self.closed = True
+
+
+class FakePrompter:
+    """Answers the operator's questions on the runner's behalf, and records them."""
+
+    def __init__(self, confirm=True, input_text="0", visual_check=True, pauses=()):
+        self.confirm_answer = confirm
+        self.input_answer = input_text
+        self.visual_answer = visual_check
+        self.pauses = list(pauses)
+        self.messages = []
+        self.pause_messages = []
+        # Not "hint": that is the method name, and an attribute would shadow it.
+        self.last_hint = None
+
+    def confirm(self, message):
+        self.messages.append(("confirm", message))
+        return self.confirm_answer
+
+    def input_text(self, prompt):
+        self.messages.append(("input", prompt))
+        return self.input_answer
+
+    def visual_check(self, image_path):
+        self.messages.append(("visual_check", str(image_path)))
+        return self.visual_answer
+
+    def button_check(self, images, durations):
+        self.messages.append(("button_check", [str(image) for image in images],
+                              list(durations)))
+        self.last_hint = FakeHint()
+        return self.last_hint
+
+    def hint(self, message):
+        self.messages.append(("hint", message))
+        self.last_hint = FakeHint()
+        return self.last_hint
+
+    def pause_after_step(self, message):
+        self.pause_messages.append(message)
+        return self.pauses.pop(0) if self.pauses else "next"
 
 
 class FakeManager:
@@ -104,9 +192,17 @@ def write_program(rows, limits_rows=None):
     return steps_path, limits_path
 
 
-def run_program(rows, manager, limits_rows=None, metadata=None):
-    """Load a program, run it to completion and return the finished TestRun."""
+def run_program(rows, manager, limits_rows=None, metadata=None, prompter=None,
+                pause_each_step=False):
+    """Write a program, run it to completion and return the finished TestRun."""
     steps_path, limits_path = write_program(rows, limits_rows)
+    return run_program_file(steps_path, manager, limits_path, metadata, prompter,
+                            pause_each_step)
+
+
+def run_program_file(steps_path, manager, limits_path=None, metadata=None,
+                     prompter=None, pause_each_step=False):
+    """Run a step table that is already on disk."""
     steps, limits, _missing = loader.load_program(steps_path, limits_path)
 
     finished = []
@@ -117,8 +213,14 @@ def run_program(rows, manager, limits_rows=None, metadata=None):
         on_progress=lambda *_args: None,
         on_finished=lambda run: finished.append(run),
         on_wait=lambda _message: None,
+        prompter=prompter,
+        pause_each_step=pause_each_step,
     )
-    test_run = TestRun(run_id="test", metadata=dict(metadata or {}),
+    run_metadata = dict(metadata or {})
+    # What station.py records: the step table the run came from. VISUAL_CHECK reads
+    # its image folder from it.
+    run_metadata.setdefault("TestStepFile", str(steps_path))
+    test_run = TestRun(run_id="test", metadata=run_metadata,
                        start_time=datetime.datetime.now(), steps=steps)
     if runner.start(test_run, limits):
         deadline = time.time() + 30
@@ -288,6 +390,461 @@ class RunnerTests(unittest.TestCase):
         ], manager, metadata={"ProductSerial": "ABC123", "EmployeeID": "LOCAL"})
         self.assertEqual(run.results[0].response, "ABC123")
         self.assertEqual(run.results[1].response, "LOCAL")
+
+
+class OperatorStepTests(unittest.TestCase):
+    """The steps that stop and wait for a person - and the relay box."""
+
+    def test_operator_and_relay_actions_load(self):
+        steps_path, _ = write_program([
+            '1,1,,CONFIRM,"Is it seated?",,,RUN,,0,1,,',
+            "2,1,,INPUT,Gap,,,RUN,,0,1,,",
+            "3,1,,VISUAL_CHECK,LCD_Polarity,,,RUN,,0,1,,",
+            '4,1,RLB,TOGGLE,"1,ON",,,RUN,,0,1,,',
+            "5,1,LCD,BUTTON_CHECK,xaaUy,,,RUN,,0,1,,",
+            "6,1,,WAIT_DEVICE,1027:24577,,,RUN,,0,1,,",
+        ])
+        steps, _limits, _missing = loader.load_program(steps_path, None)
+        self.assertEqual([s.action for s in steps],
+                         ["CONFIRM", "INPUT", "VISUAL_CHECK", "TOGGLE", "BUTTON_CHECK",
+                          "WAIT_DEVICE"])
+
+    def test_confirm_passes_when_the_operator_accepts(self):
+        prompter = FakePrompter(confirm=True)
+        run = run_program(
+            ["1,1,,CONFIRM,Sample is seated?,,,STOP,,0,1,Seat,Check"],
+            FakeManager(), prompter=prompter)
+        self.assertEqual(prompter.messages, [("confirm", "Sample is seated?")])
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(run.metadata["RunStatus"], "PASS")
+
+    def test_confirm_fails_when_the_operator_cancels(self):
+        prompter = FakePrompter(confirm=False)
+        run = run_program(
+            ["1,1,,CONFIRM,Sample is seated?,,,STOP,,0,1,Seat,Check"],
+            FakeManager(), prompter=prompter)
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertEqual(run.metadata["RunStatus"], "FAIL")
+
+    def test_confirm_message_names_an_earlier_measurement(self):
+        manager = FakeManager(mcp=FakeMCP(registers={(0x08, 0x14): 3600}))
+        prompter = FakePrompter(confirm=True)
+        run_program([
+            '1,1,MCP:0x08,MCP_READ,"0x14,2,little",Voltage:mV,,RUN,,0.1,1,Cell 1,Read',
+            "2,1,,CONFIRM,Cell is [1]mV - does the label match?,,,STOP,,0,1,Label,Check",
+        ], manager, prompter=prompter)
+        self.assertEqual(prompter.messages[0][1],
+                         "Cell is 3600.0mV - does the label match?")
+
+    def test_input_value_is_judged_by_a_named_limit(self):
+        prompter = FakePrompter(input_text="12.4")
+        run = run_program(
+            ["1,1,,INPUT,Measure the fixture gap,,,STOP,Gap_mm,0,1,Gap,Type it"],
+            FakeManager(), limits_rows=["Gap_mm,12,13"], prompter=prompter)
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(run.results[0].response, "12.4")
+        self.assertEqual(run.results[0].measurement_values, [12.4])
+
+    def test_cancelled_input_fails_the_step(self):
+        prompter = FakePrompter(input_text=None)
+        run = run_program(
+            ["1,1,,INPUT,Measure the fixture gap,,,STOP,,0,1,Gap,Type it"],
+            FakeManager(), prompter=prompter)
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("cancelled", run.results[0].info)
+
+    def _visual_program(self, command="LCD_Polarity", image_name="LCD_Polarity.png"):
+        steps_path, limits_path = write_program(
+            [f"1,1,,VISUAL_CHECK,{command},,,STOP,,0,1,LCD,Look at it"])
+        image_folder = os.path.join(os.path.dirname(steps_path), "program")
+        os.makedirs(image_folder, exist_ok=True)
+        if image_name:
+            open(os.path.join(image_folder, image_name), "wb").close()
+        return steps_path, limits_path
+
+    def test_visual_check_shows_the_picture_beside_the_step_table(self):
+        steps_path, limits_path = self._visual_program()
+        prompter = FakePrompter(visual_check=True)
+        run = run_program_file(steps_path, FakeManager(), limits_path, prompter=prompter)
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertTrue(prompter.messages[0][1].endswith("LCD_Polarity.png"))
+
+    def test_visual_check_fails_when_the_operator_fails_it(self):
+        steps_path, limits_path = self._visual_program()
+        run = run_program_file(steps_path, FakeManager(), limits_path,
+                               prompter=FakePrompter(visual_check=False))
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertEqual(run.metadata["RunStatus"], "FAIL")
+
+    def test_missing_visual_check_picture_fails_the_step(self):
+        steps_path, limits_path = self._visual_program(image_name=None)
+        prompter = FakePrompter()
+        run = run_program_file(steps_path, FakeManager(), limits_path, prompter=prompter)
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("image not found", run.results[0].info)
+        self.assertEqual(prompter.messages, [])
+
+    def test_toggle_switches_the_relay_and_checks_the_readback(self):
+        relay = FakeRelay()
+        run = run_program(['1,1,RLB,TOGGLE,"3,ON",,,RUN,,0.1,1,Relay,Switch'],
+                          FakeManager(instruments={"RLB": relay}))
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(relay.calls, [(3, True)])
+        self.assertEqual(run.results[0].response, "True")
+
+    def test_toggle_all_is_one_command(self):
+        relay = FakeRelay()
+        run = run_program(['1,1,RLB,TOGGLE,"all,OFF",,,RUN,,0.1,1,Relay,Switch'],
+                          FakeManager(instruments={"RLB": relay}))
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(relay.calls, [("all", False)])
+
+    def test_toggle_fails_when_the_board_does_not_switch(self):
+        run = run_program(['1,1,RLB,TOGGLE,"3,ON",,,RUN,,0.1,1,Relay,Switch'],
+                          FakeManager(instruments={"RLB": StuckRelay()}))
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("did not switch", run.results[0].info)
+
+    def test_debug_pause_can_stop_the_run(self):
+        prompter = FakePrompter(pauses=["stop"])
+        run = run_program([
+            "1,1,,SLEEP,0.01,,,RUN,,0,1,Wait,Wait",
+            "2,1,,SLEEP,0.01,,,RUN,,0,1,Wait,Wait",
+        ], FakeManager(), prompter=prompter, pause_each_step=True)
+        self.assertEqual([r.step_number for r in run.results], [1])
+        self.assertEqual(run.metadata["RunStatus"], "ABORTED")
+
+    def test_debug_pause_can_be_switched_off_for_the_rest_of_the_run(self):
+        prompter = FakePrompter(pauses=["continue"])
+        run = run_program([
+            "1,1,,SLEEP,0.01,,,RUN,,0,1,Wait,Wait",
+            "2,1,,SLEEP,0.01,,,RUN,,0,1,Wait,Wait",
+        ], FakeManager(), prompter=prompter, pause_each_step=True)
+        self.assertEqual(run.metadata["RunStatus"], "PASS")
+        self.assertEqual(len(prompter.pause_messages), 1)
+
+
+class HexFrameTests(unittest.TestCase):
+    """HEX2BYTE builds a binary frame; WRITE sends it byte for byte."""
+
+    # The 62-byte UPS packet the LCD panel is fed during its own test.
+    FRAME = ("00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 "
+             "E8 03 00 00 01 00 0E 00 00 00 00 00 00 00 00 00 "
+             "00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 "
+             "3C 00 00 00 00 00 00 00 00 00 00 00 A0 00")
+
+    def test_hex2byte_makes_the_bytes_the_frame_was_copied_from(self):
+        run = run_program([f"1,1,,HEX2BYTE,{self.FRAME},,,RUN,,0,1,Frame,Build"],
+                          FakeManager(instruments={"LCD": FakeInstrument()}))
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(run.results[0].response, self.FRAME.replace(" ", ""))
+        self.assertEqual(len(run.results[0].metadata["byte_payload"]["bytes"]), 62)
+
+    def test_hex2byte_needs_no_device(self):
+        """It only builds bytes, so the Device column stays empty - as typed in the table."""
+        steps_path, _ = write_program([
+            f"1,1,,HEX2BYTE,{self.FRAME},,,RUN,,0,1,Frame,Build",
+            "2,1,LCD,WRITE,[1],,,RUN,,0,1,Frame,Send",
+        ])
+        steps, _limits, _missing = loader.load_program(steps_path, None)
+
+        self.assertEqual(steps[0].device, "")
+        self.assertEqual(loader.device_tokens(steps), ["LCD"])
+
+    def test_write_sends_the_bytes_and_not_the_text(self):
+        lcd = FakeInstrument()
+        run = run_program([
+            f"1,1,,HEX2BYTE,{self.FRAME},,,RUN,,0,1,Frame,Build",
+            "2,1,LCD,WRITE,[1],,,RUN,,0,1,Frame,Send",
+        ], FakeManager(instruments={"LCD": lcd}))
+
+        self.assertEqual(run.results[1].result, "PASS")
+        self.assertEqual(lcd.writes, [], "a binary frame must not go out as text")
+        self.assertEqual(lcd.raw_writes, [bytes.fromhex(self.FRAME)])
+        self.assertEqual(len(lcd.raw_writes[0]), 62)
+        self.assertEqual(lcd.raw_writes[0][0], 0x00)
+
+    def test_a_plain_write_is_still_sent_as_text(self):
+        """'12' in the LCD's own table is a decimal control value, not 0x12."""
+        lcd = FakeInstrument()
+        run = run_program(["1,1,LCD,WRITE,12,,,RUN,,0,1,Control,Send"],
+                          FakeManager(instruments={"LCD": lcd}))
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(lcd.writes, ["12"])
+        self.assertEqual(lcd.raw_writes, [])
+
+    def test_hex2byte_accepts_0x_prefixes(self):
+        run = run_program(["1,1,,HEX2BYTE,0x00 0x01 0xA0,,,RUN,,0,1,Frame,Build"],
+                          FakeManager(instruments={"LCD": FakeInstrument()}))
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(run.results[0].response, "0001A0")
+
+    def test_an_odd_number_of_digits_is_refused(self):
+        run = run_program(["1,1,,HEX2BYTE,00 1,,,RUN,,0,1,Frame,Build"],
+                          FakeManager(instruments={"LCD": FakeInstrument()}))
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("even number", run.results[0].info)
+
+    def test_hex_that_is_not_hex_is_refused(self):
+        run = run_program(["1,1,,HEX2BYTE,ZZ 00,,,RUN,,0,1,Frame,Build"],
+                          FakeManager(instruments={"LCD": FakeInstrument()}))
+        self.assertEqual(run.results[0].result, "FAIL")
+
+    def test_writing_a_reference_that_has_no_bytes_fails(self):
+        run = run_program([
+            "1,1,,GET_INFO,ProductSerial,,,RUN,,0,1,Serial,Get",
+            "2,1,LCD,WRITE,[1],,,RUN,,0,1,Frame,Send",
+        ], FakeManager(instruments={"LCD": FakeInstrument()}),
+            metadata={"ProductSerial": "ABC"})
+        self.assertEqual(run.results[1].result, "FAIL")
+        self.assertIn("not a byte-producing", run.results[1].info)
+
+
+class ButtonCheckTests(unittest.TestCase):
+    """BUTTON_CHECK blinks the button picture and waits for the board's marker."""
+
+    def program(self, command="xaaUy;5", images=("press_button_1", "press_button_2")):
+        """A one-step LCD program, with the pictures its hint blinks beside it."""
+        steps_path, limits_path = write_program(
+            [f"1,1,LCD,BUTTON_CHECK,{command},,,RUN,,0,1,Press,"
+             "Firmware reports the press"])
+        for name in images:
+            open(os.path.join(os.path.dirname(steps_path), name + ".png"), "wb").close()
+        return steps_path, limits_path
+
+    def test_it_blinks_the_button_and_stops_at_the_marker(self):
+        steps_path, limits_path = self.program()
+        lcd = FakeInstrument(chunks=["waiting\r\n", "xaaUy\r\n"])
+        prompter = FakePrompter()
+
+        run = run_program_file(steps_path, FakeManager(instruments={"LCD": lcd}),
+                               limits_path, prompter=prompter)
+
+        self.assertEqual(run.results[0].result, "PASS")
+        kind, images, durations = prompter.messages[0]
+        self.assertEqual(kind, "button_check")
+        self.assertEqual([os.path.basename(image) for image in images],
+                         ["press_button_1.png", "press_button_2.png"])
+        self.assertEqual(durations, [1.0, 0.5])
+        self.assertTrue(prompter.last_hint.closed, "the hint must come down when it ends")
+        self.assertIn("xaaUy", run.results[0].response)
+
+    def test_it_never_writes_to_the_port(self):
+        """A command mid-stream would spoil the output being watched."""
+        steps_path, limits_path = self.program()
+        lcd = FakeInstrument(chunks=["xaaUy"])
+
+        run_program_file(steps_path, FakeManager(instruments={"LCD": lcd}),
+                         limits_path, prompter=FakePrompter())
+
+        self.assertEqual(lcd.writes, [])
+        self.assertEqual(lcd.raw_writes, [])
+
+    def test_the_marker_split_across_reads_is_still_found(self):
+        steps_path, limits_path = self.program()
+        lcd = FakeInstrument(chunks=["xaa", "", "Uy"])
+
+        run = run_program_file(steps_path, FakeManager(instruments={"LCD": lcd}),
+                               limits_path, prompter=FakePrompter())
+
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(run.results[0].response, "xaaUy")
+
+    def test_the_hint_comes_down_when_the_marker_never_comes(self):
+        steps_path, limits_path = self.program("xaaUy;0.2")
+        lcd = FakeInstrument(chunks=["still waiting\r\n"])
+        prompter = FakePrompter()
+
+        run = run_program_file(steps_path, FakeManager(instruments={"LCD": lcd}),
+                               limits_path, prompter=prompter)
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("timeout", run.results[0].info)
+        self.assertTrue(prompter.last_hint.closed, "a failed wait must not leave it up")
+
+    def test_a_missing_button_picture_fails_before_the_hint_shows(self):
+        steps_path, limits_path = self.program(images=())
+        prompter = FakePrompter()
+
+        run = run_program_file(steps_path, FakeManager(instruments={"LCD": FakeInstrument()}),
+                               limits_path, prompter=prompter)
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("image not found", run.results[0].info)
+        self.assertEqual(prompter.messages, [], "nothing to blink, so nothing shown")
+
+    def test_a_marker_may_contain_a_comma(self):
+        steps_path, limits_path = self.program("a,b")
+        lcd = FakeInstrument(chunks=["ready:a,b\r\n"])
+
+        run = run_program_file(steps_path, FakeManager(instruments={"LCD": lcd}),
+                               limits_path, prompter=FakePrompter())
+
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertIn("a,b", run.results[0].response)
+
+    def test_an_empty_marker_is_refused(self):
+        steps_path, limits_path = self.program("")
+
+        run = run_program_file(steps_path, FakeManager(instruments={"LCD": FakeInstrument()}),
+                               limits_path, prompter=FakePrompter())
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("marker", run.results[0].info)
+
+
+class WaitDeviceTests(unittest.TestCase):
+    """WAIT_DEVICE polls the serial port list for a USB id, then connects the device."""
+
+    def manager_with(self, ports=(), connected=False, connect_ok=True):
+        manager = FakeManager()
+        manager.ports = list(ports)
+        manager.connected = connected
+        manager.connects = []
+        manager.lookups = 0
+        manager.ids = None
+
+        def find_port_by_vid_pid(vid, pid):
+            manager.lookups += 1
+            manager.ids = (vid, pid)
+            return manager.ports.pop(0) if manager.ports else None
+
+        def connect_named_device(token, port):
+            manager.connects.append((token, port))
+            return connect_ok
+
+        manager.find_port_by_vid_pid = find_port_by_vid_pid
+        manager.connect_named_device = connect_named_device
+        manager.is_connected = lambda _token: manager.connected
+        return manager
+
+    def test_an_already_connected_device_passes_without_scanning(self):
+        manager = self.manager_with(connected=True)
+
+        run = run_program(["1,1,LCD,WAIT_DEVICE,1027:24577,,,RUN,,0,1,Wait,Wait"],
+                          manager)
+
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertIn("already connected", run.results[0].info)
+        self.assertEqual(manager.lookups, 0, "no need to list ports it already has")
+
+    def test_the_device_is_connected_when_its_port_appears(self):
+        manager = self.manager_with(ports=[None, None, "COM9"])
+
+        run = run_program(["1,1,LCD,WAIT_DEVICE,1027:24577;5,,,RUN,,0,1,Wait,Wait"],
+                          manager)
+
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(manager.ids, (1027, 24577))
+        self.assertEqual(manager.connects, [("LCD", "COM9")])
+        self.assertEqual(run.results[0].response, "COM9")
+
+    def test_a_device_that_never_appears_times_out(self):
+        manager = self.manager_with(ports=[None])
+
+        run = run_program(["1,1,LCD,WAIT_DEVICE,1027:24577;0.6,,,RUN,,0,1,Wait,Wait"],
+                          manager)
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("timeout", run.results[0].info)
+        self.assertIn("1027", run.results[0].info)
+
+    def test_a_port_that_cannot_be_opened_times_out_with_the_reason(self):
+        manager = self.manager_with(ports=["COM9"], connect_ok=False)
+
+        run = run_program(["1,1,LCD,WAIT_DEVICE,1027:24577;0.6,,,RUN,,0,1,Wait,Wait"],
+                          manager)
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("could not open COM9", run.results[0].info)
+
+    def test_it_needs_no_device(self):
+        """The step is a gate on its own: no Device column, nothing to connect."""
+        manager = self.manager_with(ports=["COM9"])
+
+        run = run_program(["1,1,,WAIT_DEVICE,1027:24577;5,,,RUN,,0,1,Wait,Wait"],
+                          manager)
+
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(run.results[0].response, "COM9")
+        self.assertEqual(manager.connects, [])
+
+    def test_the_product_id_alone_may_be_waited_on(self):
+        manager = self.manager_with(ports=[None, "COM9"])
+
+        run = run_program(["1,1,,WAIT_DEVICE,:24577;5,,,RUN,,0,1,Wait,Wait"],
+                          manager)
+
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(manager.ids, (None, 24577))
+        self.assertIn("*:24577", run.results[0].info)
+
+    def test_the_ids_may_be_written_in_hex_or_decimal(self):
+        parse = TestRunner._parse_wait_device_command
+        self.assertEqual(parse("1027:24577"), (None, 1027, 24577, 0.0))
+        self.assertEqual(parse("0x0403:0x6001"), (None, 0x0403, 0x6001, 0.0))
+        self.assertEqual(parse("0403:6001"), (None, 0x0403, 0x6001, 0.0))
+        self.assertEqual(parse("1027:24577;5"), (None, 1027, 24577, 5.0))
+
+    def test_either_half_may_be_empty(self):
+        parse = TestRunner._parse_wait_device_command
+        self.assertEqual(parse(":24577"), (None, None, 24577, 0.0))
+        self.assertEqual(parse("1027:"), (None, 1027, None, 0.0))
+        self.assertEqual(parse(":"), (None, None, None, 0.0))
+        self.assertEqual(parse(":24577;5"), (None, None, 24577, 5.0))
+
+    def test_a_message_is_shown_and_taken_down_again(self):
+        manager = self.manager_with(ports=[None, "COM9"])
+        prompter = FakePrompter()
+
+        run = run_program(["1,1,,WAIT_DEVICE,Wait for the board|1027:24577;5,,,RUN,,0,1,Wait,Wait"],
+                          manager, prompter=prompter)
+
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(prompter.messages, [("hint", "Wait for the board")])
+        self.assertTrue(prompter.last_hint.closed, "the hint must come down when it passes")
+
+    def test_a_message_may_be_written_with_a_comma(self):
+        """A comma works when the step table quotes the value; '|' never needs that."""
+        parse = TestRunner._parse_wait_device_command
+        self.assertEqual(parse("Wait for the board,1027:24577"),
+                         ("Wait for the board", 1027, 24577, 0.0))
+        self.assertEqual(parse("Wait; then press,1027:24577;5"),
+                         ("Wait; then press", 1027, 24577, 5.0))
+
+    def test_no_message_means_no_hint(self):
+        manager = self.manager_with(ports=["COM9"])
+        prompter = FakePrompter()
+
+        run = run_program(["1,1,,WAIT_DEVICE,1027:24577;5,,,RUN,,0,1,Wait,Wait"],
+                          manager, prompter=prompter)
+
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(prompter.messages, [])
+
+    def test_the_hint_comes_down_when_the_wait_fails(self):
+        manager = self.manager_with(ports=[None])
+        prompter = FakePrompter()
+
+        run = run_program(["1,1,,WAIT_DEVICE,Please plug the board in|1027:24577;0.6,,,RUN,,0,1,Wait,Wait"],
+                          manager, prompter=prompter)
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertTrue(prompter.last_hint.closed, "a failed wait must not leave the hint up")
+
+    def test_more_than_one_colon_is_refused(self):
+        run = run_program(["1,1,,WAIT_DEVICE,1027:24577:1,,,RUN,,0,1,Wait,Wait"],
+                          self.manager_with())
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("exactly one ':'", run.results[0].info)
+
+    def test_an_empty_command_is_refused(self):
+        run = run_program(["1,1,,WAIT_DEVICE,,,,RUN,,0,1,Wait,Wait"],
+                          self.manager_with())
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("vid", run.results[0].info.lower())
 
 
 class LimitModelTests(unittest.TestCase):

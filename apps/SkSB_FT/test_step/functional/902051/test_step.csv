@@ -1,0 +1,19 @@
+Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription
+17,1,,VISUAL_CHECK,init,,,STOP,,0,1,Check initial screen,Make sure initial screen is displayed on LCD
+1,1,LCD,WRITE,red,,,STOP,,1,1,LCD: Display red screen,Set the LDC to display red screen
+2,1,,VISUAL_CHECK,red,,,STOP,,0,1,Check red screen,Make sure red screen is displayed on LCD
+3,1,LCD,WRITE,green,,,STOP,,1,1,LCD: Display green screen,Set the LDC to display green screen
+4,1,,VISUAL_CHECK,green,,,STOP,,0,1,Check green screen,Make sure green screen is displayed on LCD
+5,1,LCD,WRITE,blue,,,STOP,,1,1,LCD: Display blue screen,Set the LDC to display blue screen
+6,1,,VISUAL_CHECK,blue,,,STOP,,0,1,Check blue screen,Make sure blue screen is displayed on LCD
+16,1,LCD,WRITE,close,,,STOP,,0.1,1,LCD: Exit color test mode,Quit the color test mode on the LCD
+7,1,LCD,HEX2BYTE,FC 08 00 00 01 00 00 00 00 00 00 00 00 00 00 00 E8 03 00 00 01 00 0C 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 3C 00 00 00 00 00 00 00 00 00 00 00 A0 00,,,STOP,,0,1,Convert hex to bytes,Convert to LCD readable BYTES format
+8,1,LCD,WRITE,[7],,,STOP,,1,1,LCD: Display AC screen,Set the LDC to display AC screen
+9,1,,VISUAL_CHECK,ac,,,STOP,,0,1,Check AC screen,Make sure AC screen is displayed on LCD
+10,1,LCD,HEX2BYTE,00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 E8 03 00 00 01 00 0E 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 3C 00 00 00 00 00 00 00 00 00 00 00 A0 00,,,STOP,,0,1,Convert hex to bytes,Convert to LCD readable BYTES format
+11,1,LCD,WRITE,[10],,,STOP,,1,1,LCD: Display MB screen,Set the LDC to display MB screen
+12,1,,VISUAL_CHECK,mb,,,STOP,,0,1,Check MB screen,Make sure MC screen is displayed on LCD
+13,1,LCD,HEX2BYTE,00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 E8 03 00 00 00 00 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 A0 00,,,STOP,,0,1,Convert hex to bytes,Convert to LCD readable BYTES format
+14,1,LCD,WRITE,[13],,,STOP,,1,1,LCD: Display BUB screen,Set the LDC to display BUB screen
+15,1,,VISUAL_CHECK,bub,,,STOP,,0,1,Check BUB screen,Make sure BUB screen is displayed on LCD
+18,1,LCD,BUTTON_CHECK,Uy,,,STOP,,0,1,LCD: Check button functionality,Make sure the LCD button is functioning

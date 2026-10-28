@@ -11,6 +11,7 @@ import threading
 from datetime import datetime
 
 from PyQt5.QtCore import QObject, QThread, QTimer, pyqtSignal
+from PyQt5.QtWidgets import QApplication, QWidget
 
 import config
 import database
@@ -20,6 +21,7 @@ import tasks
 from manager import DeviceManager
 from models import TestRun
 from runner import TestRunner
+from ui.prompts import Prompter
 
 # The connection panel and the health check both work off this interval.
 HEALTH_CHECK_INTERVAL_SEC = 5.0
@@ -91,10 +93,23 @@ class Station(QObject):
         # station behaves differently, and the pages ask as they are built.
         try:
             self.debug = config.debug_enabled()
+            # Debug may drop the green-devices gate. A released station never does: the
+            # devices are the test, and a run against a missing instrument is worthless.
+            self.check_connections = not self.debug or config.connection_check()
+            self.start_on_scan = config.start_on_scan()
+            # Step-through is a debug tool too: it is what makes a run stop so the
+            # sequence can be watched, and a released station must never hold.
+            self.pause_each_step = self.debug and config.pause_each_step()
         except Exception:
             # A broken config.ini is reported by load_program, where the operator can
             # see it; until then, behave like a released station.
             self.debug = False
+            self.check_connections = True
+            self.start_on_scan = True
+            self.pause_each_step = False
+
+        # The steps that ask the operator go through the GUI thread; see ui/prompts.py.
+        self.prompter = Prompter(window_getter=self._prompt_window, parent=self)
 
         self._active_run = None
         self._run_active = threading.Event()
@@ -115,6 +130,8 @@ class Station(QObject):
             on_progress=self._on_progress,
             on_finished=self._on_finished,
             on_wait=self.wait_message.emit,
+            prompter=self.prompter,
+            pause_each_step=self.pause_each_step,
         )
         # The runner reports from its own thread; saving the result is a database
         # call, so it is handed to the GUI thread through this queued connection.
@@ -143,6 +160,10 @@ class Station(QObject):
             # be switched off.
             self.log_entry.emit("Debug", "Debug mode enabled",
                                 "results are written to data/debug and never uploaded")
+            if not self.check_connections:
+                self.log_entry.emit("Debug", "Connection check off",
+                                    "Start does not wait for the devices; the panel still "
+                                    "shows what is really connected")
             self.employees_ready.emit([(DEBUG_OPERATOR, DEBUG_OPERATOR)])
             return
         self.refresh_employees()
@@ -213,9 +234,17 @@ class Station(QObject):
             self._monitor.stop()
             self._monitor = None
         self._flush_timer.stop()
+        # Answer whatever the run is asking before stopping it, or the runner thread
+        # would be left blocked on a question nobody can answer any more.
+        self.prompter.stop()
         self.runner.stop(wait=True)
         self.manager.shutdown()
         tasks.wait_for_tasks(self)
+
+    def _prompt_window(self):
+        """The window a step's question is modal to: the main window, when there is one."""
+        parent = self.parent()
+        return parent if isinstance(parent, QWidget) else QApplication.activeWindow()
 
     # -- logging --------------------------------------------------------
 
