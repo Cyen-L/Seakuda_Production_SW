@@ -28,6 +28,10 @@ class MainWindow(QMainWindow):
         self.trace_tab = TraceTab()
         self.trace_tab.log_signal.connect(self.log_tab.add_entry)
         self.tab_widget.insertTab(1, self.trace_tab, "Trace")
+        # The tree is a snapshot of the moment it was built. Reload it whenever its tab
+        # is opened, so a row inserted or deleted in another tab shows up without the
+        # operator having to remember the Refresh button.
+        self.tab_widget.currentChanged.connect(self._on_tab_changed)
 
         # Load data table tabs (place before the Log tab, here we load first and then insert at position 0)
         self.load_tables()
@@ -61,3 +65,8 @@ class MainWindow(QMainWindow):
         """Log event when closing the window."""
         self.log_tab.add_entry("Application", "Closing", "")
         event.accept()
+
+    def _on_tab_changed(self, index):
+        """Rebuild the Trace tree when its tab becomes the visible one."""
+        if self.tab_widget.widget(index) is self.trace_tab:
+            self.trace_tab.refresh()

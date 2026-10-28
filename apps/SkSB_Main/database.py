@@ -31,6 +31,10 @@ def get_user_tables():
         -- the pre-item/composition tables, kept only so that migration can be undone;
         -- drop them and this line can go too.
         AND tablename NOT LIKE 'legacy%'
+        -- the ops tables are Grafana's own metrics: they grow by themselves, they are not
+        -- production records, and a tab each only buries the tables that are.
+        AND tablename NOT IN ('ops_metrics', 'ops_os_metrics',
+                              'ops_query_calls', 'ops_backup_health')
         ORDER BY tablename
     """)
     tables = [row[0] for row in cur.fetchall()]
@@ -115,12 +119,21 @@ def get_column_info(table_name):
     conn.close()
     return columns
 
-def fetch_table_data(table_name, limit=500):
-    """Fetch table data (default maximum 500 rows)."""
+def fetch_table_data(table_name, limit=500, offset=0, order_by=()):
+    """Fetch one page of a table.
+
+    order_by is the primary key, so a page is a stable slice of the rows: without
+    an ORDER BY the database is free to hand back a different set after any
+    rewrite, and "show the next 1000" would then skip or repeat rows.
+    """
     conn = get_connection()
     cur = conn.cursor()
     # To avoid SQL injection, we use parameterized queries for the table name. However, since table names cannot be parameterized directly, we need to ensure that the table name is safe. Here, we assume that the table name is validated elsewhere in the application.
-    sql = f'SELECT * FROM "{table_name}" LIMIT {limit}'
+    order = ''
+    if order_by:
+        order = ' ORDER BY ' + ', '.join(f'"{name}"' for name in order_by)
+    sql = (f'SELECT * FROM "{table_name}"{order}'
+           f' LIMIT {int(limit)} OFFSET {int(offset)}')
     cur.execute(sql)
     rows = cur.fetchall()
     # Get column names
@@ -128,6 +141,17 @@ def fetch_table_data(table_name, limit=500):
     cur.close()
     conn.close()
     return col_names, rows
+
+
+def count_table_rows(table_name):
+    """How many rows the table holds, so a page can say what it is not showing."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute(f'SELECT count(*) FROM "{table_name}"')
+    total = cur.fetchone()[0]
+    cur.close()
+    conn.close()
+    return total
 
 def insert_row(table_name, col_names, values):
     """Insert a row into the table, returns the number of rows written.

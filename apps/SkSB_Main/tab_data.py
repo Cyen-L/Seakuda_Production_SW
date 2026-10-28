@@ -2,11 +2,25 @@
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget,
                              QTableWidgetItem, QPushButton, QHeaderView,
                              QMessageBox, QDialog, QFormLayout, QLineEdit,
-                             QComboBox, QDialogButtonBox)
+                             QComboBox, QDialogButtonBox, QLabel)
 from PyQt5.QtCore import Qt, pyqtSignal
-from database import (fetch_table_data, get_column_info, get_primary_keys,
-                      get_foreign_keys, fetch_fk_options, insert_row, update_row,
-                      delete_row)
+from database import (fetch_table_data, count_table_rows, get_column_info,
+                      get_primary_keys, get_foreign_keys, fetch_fk_options,
+                      insert_row, update_row, delete_row)
+
+# One page of rows per table tab. Loading a whole table into a QTableWidget stalls
+# the window once it is a few thousand rows wide, and nobody reads that far down
+# anyway - paging is enough.
+PAGE_SIZE = 1000
+
+
+def page_label(offset, shown, total):
+    """`Showing 1-1000 of 9130`, so a truncated view says so instead of lying."""
+    if total == 0:
+        return 'No rows'
+    if shown == 0:
+        return f'No rows at {offset + 1}-{total}'
+    return f'Showing {offset + 1}-{offset + shown} of {total}'
 
 
 def format_cell(value, kind):
@@ -219,6 +233,8 @@ class DataTab(QWidget):
         self.identity_cols = []
         self.fk_map = {}
         self.rows = []
+        self.row_offset = 0          # first row of the page on screen
+        self.total_rows = 0          # rows in the table, not just on this page
         self.init_ui()
         self.refresh()
         self.log_signal.emit("Table", "Loaded", f"Table '{table_name}' loaded")
@@ -235,11 +251,19 @@ class DataTab(QWidget):
         self.edit_btn.clicked.connect(self.edit_row)
         self.delete_btn = QPushButton("Delete Row")
         self.delete_btn.clicked.connect(self.delete_row)
+        self.prev_btn = QPushButton("Previous")
+        self.prev_btn.clicked.connect(self.previous_page)
+        self.next_btn = QPushButton("Next")
+        self.next_btn.clicked.connect(self.next_page)
+        self.page_label = QLabel('')
         btn_layout.addWidget(self.refresh_btn)
         btn_layout.addWidget(self.insert_btn)
         btn_layout.addWidget(self.edit_btn)
         btn_layout.addWidget(self.delete_btn)
+        btn_layout.addWidget(self.prev_btn)
+        btn_layout.addWidget(self.next_btn)
         btn_layout.addStretch()
+        btn_layout.addWidget(self.page_label)
         layout.addLayout(btn_layout)
 
         self.table = QTableWidget()
@@ -252,7 +276,22 @@ class DataTab(QWidget):
         self.setLayout(layout)
 
     def refresh(self):
-        """Load data from the database and refresh the table, while preserving user-adjusted column widths"""
+        """Reload the table, starting again from the first page."""
+        self.row_offset = 0
+        self._load_page()
+
+    def next_page(self):
+        if self.row_offset + PAGE_SIZE < self.total_rows:
+            self.row_offset += PAGE_SIZE
+            self._load_page()
+
+    def previous_page(self):
+        if self.row_offset >= PAGE_SIZE:
+            self.row_offset -= PAGE_SIZE
+            self._load_page()
+
+    def _load_page(self):
+        """Load the page at row_offset, preserving user-adjusted column widths."""
         old_col_widths = []
         if self.table.columnCount() > 0:
             old_col_widths = [self.table.columnWidth(i) for i in range(self.table.columnCount())]
@@ -263,7 +302,14 @@ class DataTab(QWidget):
             self.identity_cols = [col['name'] for col in self.columns if col['identity']]
             self.pk_cols = get_primary_keys(self.table_name)
             self.fk_map = get_foreign_keys(self.table_name)
-            self.col_names, self.rows = fetch_table_data(self.table_name, limit=1000)
+            self.total_rows = count_table_rows(self.table_name)
+            # Rows may have been deleted since the last page: land on the last page
+            # rather than on an empty grid.
+            if self.total_rows and self.row_offset >= self.total_rows:
+                self.row_offset = ((self.total_rows - 1) // PAGE_SIZE) * PAGE_SIZE
+            self.col_names, self.rows = fetch_table_data(
+                self.table_name, limit=PAGE_SIZE, offset=self.row_offset,
+                order_by=self.pk_cols)
         except Exception as e:
             error_msg = f"Failed to load data from table '{self.table_name}': {e}"
             self.log_signal.emit("Error", "Refresh failed", error_msg)
@@ -284,7 +330,17 @@ class DataTab(QWidget):
         else:
             self.table.resizeColumnsToContents()
 
-        self.log_signal.emit("Info", "Refreshed", f"Table '{self.table_name}' refreshed, {len(self.rows)} rows")
+        self._update_page_controls(len(self.rows))
+        self.log_signal.emit(
+            "Info", "Refreshed",
+            f"Table '{self.table_name}' refreshed, "
+            f"{page_label(self.row_offset, len(self.rows), self.total_rows)}")
+
+    def _update_page_controls(self, shown):
+        """Say which rows are on screen and which way there is more to see."""
+        self.page_label.setText(page_label(self.row_offset, shown, self.total_rows))
+        self.prev_btn.setEnabled(self.row_offset > 0)
+        self.next_btn.setEnabled(shown > 0 and self.row_offset + shown < self.total_rows)
 
     def row_key(self, row_index):
         """The (column, value) pairs that identify one loaded row.

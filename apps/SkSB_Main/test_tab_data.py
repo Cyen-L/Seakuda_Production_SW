@@ -12,7 +12,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from tab_data import DataTab, format_cell, parse_array, statement_values
+from tab_data import (DataTab, format_cell, page_label, parse_array,
+                      statement_values)
 
 
 def column(name, kind='scalar', nullable=False, has_default=False, identity=False):
@@ -92,6 +93,15 @@ def test_describe_key_names_every_primary_key_column():
     assert DataTab.describe_key(key) == 'wd_result_id=49, wd_num=01L1'
 
 
+def test_page_label_says_which_rows_are_shown():
+    # A page of 1000 out of 9130 has to say so: the grid used to show the first 1000
+    # silently, which reads as "this is the whole table".
+    assert page_label(0, 1000, 9130) == 'Showing 1-1000 of 9130'
+    assert page_label(9000, 130, 9130) == 'Showing 9001-9130 of 9130'
+    assert page_label(0, 171, 171) == 'Showing 1-171 of 171'
+    assert page_label(0, 0, 0) == 'No rows'
+
+
 if __name__ == '__main__':
     test_format_cell()
     test_parse_array()
@@ -101,4 +111,5 @@ if __name__ == '__main__':
     test_a_nullable_column_that_has_a_default_still_reads_a_blank_field_as_null()
     test_arrays_are_sent_as_numbers_and_binary_is_never_sent()
     test_describe_key_names_every_primary_key_column()
+    test_page_label_says_which_rows_are_shown()
     print('ALL TESTS PASSED')
