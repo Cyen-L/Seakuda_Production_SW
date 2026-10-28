@@ -115,6 +115,10 @@ drop_master_config_tables_migration.sql  删掉 battery_spec 与 serial_rule：�
 result_foreign_keys_migration.sql    ft_result / hp_result 指向 item 的外键去掉
                                      ON DELETE CASCADE —— 删一台成品不该连带删掉它的
                                      测试历史。五张结果表现在行为一致         ⬜ 待执行
+work_order_created_time_migration.sql  work_order 加 created_time timestamptz NOT NULL
+                                     DEFAULT now()（存量行回填为执行时刻；同一行的
+                                     created_date 已废弃且从未随构建发布）；
+                                     BS 的工单下拉按它倒序、默认不选         ✅ 已执行
 ```
 
 导完 CSV 之后（`ft_result` 必须是空的，脚本自己会检查）：

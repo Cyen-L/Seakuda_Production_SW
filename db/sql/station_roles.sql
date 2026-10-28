@@ -63,7 +63,8 @@ GRANT SELECT ON
     public.work_order,        -- offline_store.py:70 / :440
     public.item,              -- offline_store.py:533
     public.bs_result,         -- offline_store.py:564 (already tested?) / tab_history.py:96
-    public.model_battery      -- offline_store.py:59 / :69 / :417 (view)
+    public.model_battery,     -- offline_store.py:59 / :69 / :417 (view)
+    public.revision           -- shared/release.py:225 (release ledger, read at start-up)
   TO seakuda_bs;
 GRANT INSERT ON public.item, public.bs_result TO seakuda_bs;   -- offline_store.py:143 / :571
 GRANT USAGE ON SEQUENCE public.item_id_seq, public.bs_result_id_seq1 TO seakuda_bs;
@@ -80,7 +81,8 @@ GRANT SELECT ON
     public.work_order,        -- database.py:80
     public.model_battery,     -- database.py:78 (view)
     public.bs_result,         -- database.py:97 (must have passed BS)
-    public.pc_result          -- database.py:109 (already checked?)
+    public.pc_result,         -- database.py:109 (already checked?)
+    public.revision           -- shared/release.py:225 (release ledger)
   TO seakuda_pc;
 GRANT INSERT ON public.pc_result, public.pc_image TO seakuda_pc;   -- database.py:131 / :137
 GRANT USAGE ON SEQUENCE public.pc_result_id_seq1 TO seakuda_pc;
@@ -99,7 +101,11 @@ GRANT SELECT ON
     public.model_battery,     -- database.py:195 (view)
     public.wd_result,         -- database.py:164 / :232 (its own pass check)
     public.pc_result,         -- products.py:120 (per-product station check)
-    public.bs_result          -- products.py:121 (per-product station check)
+    public.bs_result,         -- products.py:121 (per-product station check)
+    -- database.py:252 is DELETE ... WHERE wd_result_id: PostgreSQL needs SELECT on the
+    -- columns a WHERE clause reads, not just DELETE, or the whole statement is refused.
+    public.wd_detail,
+    public.revision           -- shared/release.py:225 (release ledger)
   TO seakuda_wd;
 GRANT INSERT ON public.wd_result, public.wd_detail TO seakuda_wd;   -- database.py:238 / :268
 GRANT UPDATE ON public.wd_result TO seakuda_wd;                     -- database.py:240
@@ -118,7 +124,8 @@ GRANT SELECT ON
     public.model,             -- offline_store.py:241 / :247
     public.item,              -- offline_store.py:247 / :304
     public.hp_result,         -- offline_store.py:343 / :438 (flush looks the header up again)
-    public.hp_detail          -- offline_store.py:352 / :451 (ON CONFLICT DO NOTHING)
+    public.hp_detail,         -- offline_store.py:352 / :451 (ON CONFLICT DO NOTHING)
+    public.revision           -- shared/release.py:225 (release ledger, read at start-up)
   TO seakuda_hp;
 GRANT INSERT ON public.hp_result, public.hp_detail TO seakuda_hp;   -- offline_store.py:335 / :349
 GRANT USAGE ON SEQUENCE public.hp_result_id_seq TO seakuda_hp;
@@ -136,7 +143,8 @@ GRANT SELECT ON
     public.work_order,        -- database.py:105
     public.bom_line,          -- database.py:125
     public.item,              -- database.py:148 / :200
-    public.composition        -- database.py:205
+    public.composition,       -- database.py:205
+    public.revision           -- shared/release.py:225 (release ledger)
   TO seakuda_bc;
 GRANT INSERT ON public.item, public.composition TO seakuda_bc;   -- database.py:241 / :255 / :276
 GRANT USAGE ON SEQUENCE public.item_id_seq, public.composition_id_seq TO seakuda_bc;
@@ -151,7 +159,8 @@ GRANT SELECT ON
     public.employee,          -- database.py:65
     public.item,              -- database.py:86
     public.model,             -- database.py:86
-    public.ft_result          -- database.py:109 (INSERT ... RETURNING id)
+    public.ft_result,         -- database.py:109 (INSERT ... RETURNING id)
+    public.revision           -- shared/release.py:225 (release ledger)
   TO seakuda_ft;
 GRANT INSERT ON public.ft_result, public.ft_detail TO seakuda_ft;   -- database.py:109 / :123
 GRANT USAGE ON SEQUENCE public.ft_result_id_seq TO seakuda_ft;

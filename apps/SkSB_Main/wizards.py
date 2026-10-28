@@ -30,6 +30,36 @@ def _fk_combo(ref_table, ref_column, blank=True):
     return combo
 
 
+# A work order opened here always starts PROCESSING: it is opened because the line is about
+# to run it, and a COMPLETED or CANCELLED order accepts no units. Moving it on afterwards is
+# done from the work_order table tab, which still edits the column.
+WORK_ORDER_FIXED = {'status': 'PROCESSING'}
+
+# created_time is neither asked for nor sent: the column defaults to now(), so the database
+# stamps the moment the order was opened. A field for it would only invite a wrong timestamp,
+# and the workstation clock is not the authority on when the row was created.
+WORK_ORDER_HIDDEN = ('created_time',)
+
+
+def editable_columns(columns, fixed, hidden=()):
+    """The columns the insert form shows: everything the operator gets to set.
+
+    `fixed` columns are written with a value the form never sees; `hidden` columns are left
+    to the database entirely (they need a default of their own).
+    """
+    hidden = set(fixed) | set(hidden)
+    return [col for col in columns if col['name'] not in hidden]
+
+
+def statement_with_fixed(columns, texts, fixed):
+    """(column names, values) for the insert: what the form returned, plus the fixed ones."""
+    col_names, values = statement_values(columns, texts)
+    for name, value in fixed.items():
+        col_names.append(name)
+        values.append(value)
+    return col_names, values
+
+
 class BomEditor(QWidget):
     """A small table of (component model, quantity) rows, the model from a dropdown.
 
@@ -134,10 +164,12 @@ class WizardsTab(QWidget):
         layout = QVBoxLayout()
         layout.addWidget(QLabel("Create a record with a guided form. Foreign keys are "
                                 "chosen from a list, so no id has to be typed by hand."))
-        for label, table in (("New employee", "employee"),
-                             ("New work order", "work_order")):
+        for label, table, fixed, hidden in (
+                ("New employee", "employee", None, ()),
+                ("New work order", "work_order", WORK_ORDER_FIXED, WORK_ORDER_HIDDEN)):
             button = QPushButton(label)
-            button.clicked.connect(lambda _, t=table: self._insert(t))
+            button.clicked.connect(
+                lambda _, t=table, f=fixed, h=hidden: self._insert(t, fixed=f, hidden=h))
             layout.addWidget(button)
         # A part model is a plain row in the catalogue; the kind is what makes it a part.
         part_btn = QPushButton("New part model")
@@ -149,9 +181,17 @@ class WizardsTab(QWidget):
         layout.addStretch()
         self.setLayout(layout)
 
-    def _insert(self, table, defaults=None):
+    def _insert(self, table, defaults=None, fixed=None, hidden=()):
+        """Open the insert form for one table and write back what it returned.
+
+        `defaults` fills a field in for the operator to change. `fixed` columns are not
+        shown at all: the form cannot offer them, and the value given here is what is
+        written. `hidden` columns are not shown either, and nothing is sent for them - the
+        database fills them from their default.
+        """
+        fixed = fixed or {}
         try:
-            columns = get_column_info(table)
+            columns = editable_columns(get_column_info(table), fixed, hidden)
             fk_map = get_foreign_keys(table)
         except Exception as e:
             QMessageBox.critical(self, "Error", str(e))
@@ -162,7 +202,7 @@ class WizardsTab(QWidget):
         if not dialog.exec_():
             return
         try:
-            col_names, values = statement_values(columns, dialog.get_values())
+            col_names, values = statement_with_fixed(columns, dialog.get_values(), fixed)
             insert_row(table, col_names, values)
         except Exception as e:
             self.log_signal.emit("Error", f"{table} insert failed", str(e))

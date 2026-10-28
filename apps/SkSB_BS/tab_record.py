@@ -81,14 +81,10 @@ class RecordTab(QWidget):
         self.employee_combo = RefreshableComboBox(refresh_func=self.load_employees)
         self.employee_combo.setEditable(False)
 
-        # Work Order ID
+        # Work Order ID. The product it builds is part of the label: the operator picks the
+        # order by the part it makes, so there is no separate Part ID field to read.
         self.work_order_combo = RefreshableComboBox(refresh_func=self.load_work_orders)
         self.work_order_combo.currentIndexChanged.connect(self.on_work_order_changed)
-
-        # Part ID (depends on Work Order)
-        self.part_combo = RefreshableComboBox(refresh_func=self.load_work_order_product)
-        self.part_combo.setEditable(False)
-        self.part_combo.setEnabled(False)
 
         self.time_display = QLineEdit()
         self.time_display.setReadOnly(True)
@@ -96,7 +92,6 @@ class RecordTab(QWidget):
         top_form.addRow("Serial Number:", self.serial_edit)
         top_form.addRow("Employee ID:", self.employee_combo)
         top_form.addRow("Work Order ID:", self.work_order_combo)
-        top_form.addRow("Part ID:", self.part_combo)
         top_form.addRow("Current Time:", self.time_display)
         top_group.setLayout(top_form)
         layout.addWidget(top_group)
@@ -169,43 +164,49 @@ class RecordTab(QWidget):
             self.employee_combo.addItem("No employees available", None)
 
     def load_work_orders(self):
-        """Load the work orders that still accept new units."""
+        """Load the work orders that still accept new units, newest created first.
+
+        Each entry reads `WO (part name)`, so the operator can tell two orders apart without
+        a separate Part ID field. Nothing is selected until a work order is picked: the list
+        is rebuilt every time it is opened, and starting on the top row would let a test run
+        against whichever order happened to be newest. The current choice is carried across
+        the rebuild instead, and dropped only when that order is no longer open.
+        """
+        selected = self.work_order_combo.currentData()
         rows = self.store.load_work_orders()
 
+        # Which product each order builds, for the ones this station can still run. on_start
+        # reads it back; the label is only what the operator sees.
+        self.work_order_parts = {wo_id: part_id for wo_id, part_id, _ in rows}
+
+        self.work_order_combo.blockSignals(True)
         self.work_order_combo.clear()
-        if rows:
-            for wo_id in rows:
-                self.work_order_combo.addItem(wo_id, wo_id)
-        else:
-            self.work_order_combo.addItem("No ongoing work orders", None)
+        # Index 0 is the blank entry: a work order has to be chosen on purpose.
+        self.work_order_combo.addItem("", None)
+        for wo_id, part_id, name in rows:
+            self.work_order_combo.addItem(self.work_order_label(wo_id, part_id, name), wo_id)
+        if not rows:
+            self.work_order_combo.setItemText(0, "No ongoing work orders")
+        index = self.work_order_combo.findData(selected) if selected else -1
+        self.work_order_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.work_order_combo.blockSignals(False)
 
-        self.on_work_order_changed()   # update part combo
+        self.on_work_order_changed()   # picks up the product of the selected order
 
-    def load_work_order_product(self):
-        """Load the product for the selected WO into the read-only Part combo."""
-        wo_id = self.work_order_combo.currentData()
-        prod_id = self.store.get_work_order_product_id(wo_id) if wo_id else None
-
-        self.part_combo.clear()
-        if prod_id:
-            self.part_combo.addItem(prod_id, prod_id)   # display=Product_ID, data=Product_ID
-        elif wo_id:
-            self.part_combo.addItem("No product", None)
-        else:
-            self.part_combo.addItem("No work order selected", None)
-        self.part_combo.setEnabled(False)  # read-only display
+    @staticmethod
+    def work_order_label(wo_id, part_id, name):
+        """`260005 (901050 - UPS)`; the part is dropped when the order names none."""
+        if not part_id:
+            return wo_id
+        if not name:
+            return f"{wo_id} ({part_id})"
+        return f"{wo_id} ({part_id} - {name})"
 
     def on_work_order_changed(self):
-        """When the work order changes, refresh the derived Part list."""
+        """Keep the product this tab tests against in step with the selected order."""
         if self.test_running:
             return
-        wo_id = self.work_order_combo.currentData()
-        if wo_id:
-            self.load_work_order_product()
-        else:
-            self.part_combo.clear()
-            self.part_combo.addItem("No work order selected", None)
-            self.part_combo.setEnabled(False)
+        self.part_id = self.work_order_parts.get(self.work_order_combo.currentData())
 
     # -------------------- Product Parameters from DB --------------------
     def load_product_params(self, part_id):
@@ -317,8 +318,8 @@ class RecordTab(QWidget):
         self.employee_id = self.employee_combo.currentData()        # stored employee ID (str)
         self.work_order_id = self.work_order_combo.currentData()  # WO ID (str)
 
-        # Part is derived from the selected work order (read-only display).
-        self.part_id = self.part_combo.currentData()
+        # The product comes with the work order; the dropdown label is what shows it.
+        self.part_id = self.work_order_parts.get(self.work_order_id)
 
         # --- Validations ---
         if not self.work_order_id:
@@ -392,7 +393,6 @@ class RecordTab(QWidget):
 
         # Disable controls
         self.work_order_combo.setEnabled(False)
-        self.part_combo.setEnabled(False)
         self.start_btn.setEnabled(False)
         self.stop_btn.setEnabled(True)
         self.serial_edit.setEnabled(False)
@@ -458,15 +458,13 @@ class RecordTab(QWidget):
         self.start_btn.setEnabled(True)
         self.stop_btn.setEnabled(False)
         self.work_order_combo.setEnabled(True)
-        self.part_combo.setEnabled(False)
         self.serial_edit.setEnabled(True)
         self.serial_edit.clear()
         self.employee_combo.setEnabled(True)
         self.delete_progress_bars()
 
-        # Temporarily store the part_id and work_order_id before clearing them
+        # Temporarily store the work_order_id before refreshing the list
         temp_woid = self.work_order_combo.currentData()
-        temp_poinfo = self.part_combo.currentData()
 
         # Nothing to store when no cell was captured.
         if not self.session.voltage or not self.session.resistance:
@@ -515,11 +513,6 @@ class RecordTab(QWidget):
             else:
                 self.work_order_combo.setCurrentIndex(0)  # default to first item if previous WO not found
 
-        if temp_poinfo:
-            temp_poinfo_list = [self.part_combo.itemData(i) for i in range(self.part_combo.count())]
-            if temp_poinfo in temp_poinfo_list:
-                self.part_combo.setCurrentIndex(temp_poinfo_list.index(temp_poinfo))
-
         summary = (f"Result: {final_result}; Part: {self.part_id}; Serial: {self.serial_number}; "
                    f"WO: {self.work_order_id}")
 
@@ -553,7 +546,6 @@ class RecordTab(QWidget):
             self.start_btn.setEnabled(True)
             self.stop_btn.setEnabled(False)
             self.work_order_combo.setEnabled(True)
-            self.part_combo.setEnabled(False)
             self.serial_edit.setEnabled(True)
             self.employee_combo.setEnabled(True)
             self.delete_progress_bars()

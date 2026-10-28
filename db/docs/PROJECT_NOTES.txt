@@ -139,7 +139,10 @@ pg_hba 允许 192.168.100.0/24 用 md5（实测已生效）。
   employee       id(PK), name, bs_access, pc_access, wd_access, bc_access,
                  fc_access, active(boolean NOT NULL default true)
   work_order     id(PK), product_model_id(FK→model), status(CHECK PENDING/PROCESSING/
-                 COMPLETED/CANCELLED)  【无生命周期时间戳、无计划数量——按用户决定不加】
+                 COMPLETED/CANCELLED), created_time(timestamptz NOT NULL, default now())
+                 【只有创建时刻；完成/取消时刻与计划数量按用户决定不加。
+                   2026-10-28 加 created_time（当天先试过 created_date，未随构建发布，
+                   已由 work_order_created_time_migration.sql 替换）】
 
 实物 —— 一切有条码的东西都是 item
   item           id(PK, BIGINT 自增), serial(UNIQUE), model_id(FK→model),

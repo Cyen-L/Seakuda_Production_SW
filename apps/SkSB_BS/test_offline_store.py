@@ -52,7 +52,9 @@ class _FakeConn:
         self.fail_on = None
         self.fail_exc = _TransientError
         self.items = set()          # serials already registered as items
-        self.work_orders = []       # rows of (id, product_model_id, status, has_battery)
+        self.work_orders = []       # rows of (id, product_model_id, status, has_battery,
+                                    #           created_time)
+        self.model_names = {}       # model id -> name, for the joined work order query
         self.results = set()        # battery_ids that already have a bs_result row
 
     def cursor(self):
@@ -74,8 +76,8 @@ class _FakeConn:
             return [(1,)] if params[0] in self.items else []
         if sql.startswith('SELECT 1 FROM bs_result'):
             return [(1,)] if params[0] in self.results else []
-        if sql.startswith('SELECT w.id FROM work_order'):
-            return [(wo[0],) for wo in self.work_orders
+        if sql.startswith('SELECT w.id, w.product_model_id, m.name'):
+            return [(wo[0], wo[1], self.model_names.get(wo[1])) for wo in self.work_orders
                     if wo[2] in params[0] and wo[3]]
         if sql.startswith('SELECT w.id, w.product_model_id, w.status'):
             return list(self.work_orders)
@@ -215,6 +217,9 @@ def test_offline_cache_and_queue():
         store_mod._write_csv_atomic('product.csv', store_mod.PRODUCT_HEADER, [
             {'id': 'BUB1', 'battery_model_id': '170000'},
         ])
+        store_mod._write_csv_atomic('model.csv', store_mod.MODEL_HEADER, [
+            {'id': 'BUB1', 'name': 'BUB', 'kind': 'product'},
+        ])
         store_mod._write_csv_atomic('work_order.csv', store_mod.WORK_ORDER_HEADER, [
             {'id': 'WO1', 'product_model_id': 'BUB1', 'status': 'PROCESSING'},
             {'id': 'WO2', 'product_model_id': 'BUB1', 'status': 'COMPLETED'},
@@ -222,8 +227,8 @@ def test_offline_cache_and_queue():
 
         assert store.has_cache() is True
         assert store.load_employees() == [('E1', 'Alice')]   # E2 lacks bs_access, E3 is inactive
-        assert store.load_work_orders() == ['WO1']      # COMPLETED is not offered
-        assert store.get_work_order_product_id('WO1') == 'BUB1'
+        # COMPLETED is not offered; the product and its name travel with the order.
+        assert store.load_work_orders() == [('WO1', 'BUB1', 'BUB')]
         params = store.load_product('BUB1')
         # The limits come from shared/data/battery_spec.json (the 4-cell 170000 entry), not
         # from the cached row - the cache only says which battery the product is built from.
@@ -254,13 +259,13 @@ def test_employees_without_an_active_column_still_list():
 
 
 def test_sync_cache_mirrors_work_orders():
-    """A cache refresh copies the work order rows (id / product / status) verbatim."""
+    """A cache refresh copies the work order rows (id / product / status / time) verbatim."""
     with _TempCsvDir():
         store = store_mod.OfflineStore({'host': 'x'}, offline_backoff=0)
 
         conn = _FakeConn()
-        conn.work_orders = [('WO1', 'BUB1', 'PROCESSING', True),
-                            ('WO2', 'UBB1', 'COMPLETED', False)]
+        conn.work_orders = [('WO1', 'BUB1', 'PROCESSING', True, '2026-10-01 08:15:00+08'),
+                            ('WO2', 'UBB1', 'COMPLETED', False, '2026-10-05 17:40:00+08')]
         _psycopg2_stub.connect = lambda **kwargs: conn
         try:
             assert store.sync_cache() is True
@@ -271,10 +276,51 @@ def test_sync_cache_mirrors_work_orders():
                                                         store_mod.WORK_ORDER_HEADER)}
         assert rows == {
             'WO1': {'id': 'WO1', 'product_model_id': 'BUB1', 'status': 'PROCESSING',
-                    'has_battery': 'True'},
+                    'has_battery': 'True', 'created_time': '2026-10-01 08:15:00+08'},
             'WO2': {'id': 'WO2', 'product_model_id': 'UBB1', 'status': 'COMPLETED',
-                    'has_battery': 'False'},
+                    'has_battery': 'False', 'created_time': '2026-10-05 17:40:00+08'},
         }
+
+
+def test_work_orders_are_offered_newest_created_first():
+    """The newest order sits at the top, online and from the cache alike.
+
+    The two October orders were opened the same day: the time - not just the date - is what
+    decides which one the line sees first.
+    """
+    with _TempCsvDir():
+        store = store_mod.OfflineStore(None)
+        store_mod._write_csv_atomic(store_mod.MODEL_CSV, store_mod.MODEL_HEADER, [
+            {'id': '905051', 'name': '48V Battery', 'kind': 'product'},
+        ])
+        store_mod._write_csv_atomic(store_mod.WORK_ORDER_CSV, store_mod.WORK_ORDER_HEADER, [
+            {'id': 'WO_OLD', 'product_model_id': '905051', 'status': 'PROCESSING',
+             'has_battery': True, 'created_time': '2026-09-01 09:00:00+08'},
+            {'id': 'WO_NEW', 'product_model_id': '905051', 'status': 'PROCESSING',
+             'has_battery': True, 'created_time': '2026-10-20 16:30:00+08'},
+            {'id': 'WO_MID', 'product_model_id': '905051', 'status': 'PROCESSING',
+             'has_battery': True, 'created_time': '2026-10-20 08:05:00+08'},
+        ])
+        assert store.load_work_orders() == [
+            ('WO_NEW', '905051', '48V Battery'),
+            ('WO_MID', '905051', '48V Battery'),
+            ('WO_OLD', '905051', '48V Battery'),
+        ]
+
+        # The live query carries the same ordering, and joins the product's name: the cache
+        # only mirrors the result.
+        live = store_mod.OfflineStore({'host': 'x'}, offline_backoff=0)
+        conn = _FakeConn()
+        conn.work_orders = [('WO_NEW', '905051', 'PROCESSING', True, '2026-10-20 16:30:00+08')]
+        conn.model_names = {'905051': '48V Battery'}
+        _psycopg2_stub.connect = lambda **kwargs: conn
+        try:
+            assert live.load_work_orders() == [('WO_NEW', '905051', '48V Battery')]
+        finally:
+            _psycopg2_stub.connect = _offline
+        sql = next(s for s, _ in conn.executed
+                   if s.startswith('SELECT w.id, w.product_model_id, m.name'))
+        assert 'ORDER BY w.created_time DESC' in sql
 
 
 def test_work_orders_whose_product_has_no_battery_are_not_offered():
@@ -285,15 +331,21 @@ def test_work_orders_whose_product_has_no_battery_are_not_offered():
     """
     with _TempCsvDir():
         store = store_mod.OfflineStore(None)
+        store_mod._write_csv_atomic(store_mod.MODEL_CSV, store_mod.MODEL_HEADER, [
+            {'id': '905051', 'name': 'BUB', 'kind': 'product'},
+            {'id': '901050', 'name': 'UPS', 'kind': 'product'},
+            {'id': '902051', 'name': 'LCD', 'kind': 'product'},
+        ])
         store_mod._write_csv_atomic(store_mod.WORK_ORDER_CSV, store_mod.WORK_ORDER_HEADER, [
             {'id': 'WO_BUB', 'product_model_id': '905051', 'status': 'PROCESSING',
-             'has_battery': True},
+             'has_battery': True, 'created_time': '2026-10-02 09:00:00+08'},
             {'id': 'WO_UPS', 'product_model_id': '901050', 'status': 'PROCESSING',
-             'has_battery': True},
+             'has_battery': True, 'created_time': '2026-10-01 09:00:00+08'},
             {'id': 'WO_LCD', 'product_model_id': '902051', 'status': 'PROCESSING',
-             'has_battery': False},
+             'has_battery': False, 'created_time': '2026-10-03 09:00:00+08'},
         ])
-        assert store.load_work_orders() == ['WO_BUB', 'WO_UPS']
+        assert store.load_work_orders() == [('WO_BUB', '905051', 'BUB'),
+                                            ('WO_UPS', '901050', 'UPS')]
 
 
 def test_online_save_and_flush():
@@ -538,6 +590,7 @@ if __name__ == '__main__':
     test_offline_cache_and_queue()
     test_employees_without_an_active_column_still_list()
     test_sync_cache_mirrors_work_orders()
+    test_work_orders_are_offered_newest_created_first()
     test_work_orders_whose_product_has_no_battery_are_not_offered()
     test_online_save_and_flush()
     test_a_permanent_save_failure_reaches_the_caller()

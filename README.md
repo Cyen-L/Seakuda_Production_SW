@@ -226,7 +226,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 
 组织
   employee     id, name, bs_access, pc_access, wd_access, bc_access, ft_access, hp_access, active
-  work_order   id, product_model_id(→model), status
+  work_order   id, product_model_id(→model), status, created_time(默认当前时刻)
   revision     station + ver(PK), released_at, git_ref, settings_sha256, changes
                —— **一次发布 = 软件的某个版本 + 它跑的那套测试设置**（换软件、换步骤表、
                   改一行限值都要发新号）。**号码每站独立、从 1 起**：`(hp, 2)` 与

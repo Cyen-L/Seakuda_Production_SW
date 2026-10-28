@@ -130,10 +130,6 @@ class HistoryTab(QWidget):
                     row.get('serial_number'),
                     row.get('employee_id'),
                     row.get('work_order_id'),
-                    row.get('voltage_upper'),
-                    row.get('voltage_lower'),
-                    row.get('resistance_upper'),
-                    row.get('resistance_lower'),
                     row.get('voltage_range'),
                     row.get('resistance_range'),
                 ]

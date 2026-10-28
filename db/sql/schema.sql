@@ -52,6 +52,28 @@ SET default_tablespace = '';
 SET default_table_access_method = heap;
 
 --
+-- Name: battery_spec; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.battery_spec (
+    model_id character varying(255) NOT NULL,
+    kind character varying(16) DEFAULT 'battery'::character varying NOT NULL,
+    cell_count integer NOT NULL,
+    voltage_upper_limit numeric NOT NULL,
+    voltage_lower_limit numeric NOT NULL,
+    resistance_upper_limit numeric NOT NULL,
+    resistance_lower_limit numeric NOT NULL,
+    holding_duration numeric NOT NULL,
+    voltage_range_threshold numeric NOT NULL,
+    resistance_range_threshold numeric NOT NULL,
+    CONSTRAINT battery_spec_cell_count_check CHECK ((cell_count > 0)),
+    CONSTRAINT battery_spec_kind_check CHECK (((kind)::text = 'battery'::text)),
+    CONSTRAINT ck_battery_spec_resistance CHECK ((resistance_upper_limit > resistance_lower_limit)),
+    CONSTRAINT ck_battery_spec_voltage CHECK ((voltage_upper_limit > voltage_lower_limit))
+);
+
+
+--
 -- Name: bom_line; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -99,7 +121,7 @@ COMMENT ON COLUMN public.bs_result.battery_id IS 'item.serial of the battery tha
 -- Name: COLUMN bs_result.voltage; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.bs_result.voltage IS 'Per-cell voltages, one per cell (the cell count of the battery model is in the software: shared/data/battery_spec.json). NULL means this row
+COMMENT ON COLUMN public.bs_result.voltage IS 'Per-cell voltages, one per cell (see battery_spec.cell_count). NULL means this row
      carries no per-cell data - 20 historical rows as of 2026-10-07. The row still means the
      battery went through BS: BS has no verdict, the row itself is the evidence, and PC
      checks for its existence. Do not delete such a row.';
@@ -124,7 +146,7 @@ COMMENT ON COLUMN public.bs_result.produced_on IS 'Local production date. Group 
 -- Name: COLUMN bs_result.revision_ver; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.bs_result.revision_ver IS 'The released revision this run was made under (see public.revision). NULL means the row was written before revision tracking existed (2026-10-20) - not an unknown revision: the stations refuse to start a test until their config.ini names one. Deliberately not a foreign key: BS and HP queue results while the database is unreachable, and an unregistered version must not make a measured result impossible to store.';
+COMMENT ON COLUMN public.bs_result.revision_ver IS 'The number of the revision this run was made under (public.revision.ver, for this table''s station - the ledger is keyed by (station, ver), so join with the station spelled out). NULL means the row was written before revision tracking existed (2026-10-20) - not an unknown revision: the stations refuse to start a test until their config.ini names one. Deliberately not a foreign key: BS and HP queue results while the database is unreachable, and an unregistered version must not make a measured result impossible to store.';
 
 
 --
@@ -345,7 +367,7 @@ COMMENT ON COLUMN public.ft_result.produced_on IS 'Local production date; group 
 -- Name: COLUMN ft_result.revision_ver; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.ft_result.revision_ver IS 'The released revision this run was made under; see bs_result.revision_ver.';
+COMMENT ON COLUMN public.ft_result.revision_ver IS 'The number of the revision this run was made under (public.revision.ver, for this table''s station - the ledger is keyed by (station, ver), so join with the station spelled out). NULL means the row was written before revision tracking existed (2026-10-20) - not an unknown revision: the stations refuse to start a test until their config.ini names one. Deliberately not a foreign key: BS and HP queue results while the database is unreachable, and an unregistered version must not make a measured result impossible to store.';
 
 
 --
@@ -468,7 +490,7 @@ COMMENT ON COLUMN public.hp_result.produced_on IS 'Local production date; group 
 -- Name: COLUMN hp_result.revision_ver; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.hp_result.revision_ver IS 'The released revision this run was made under; see bs_result.revision_ver.';
+COMMENT ON COLUMN public.hp_result.revision_ver IS 'The number of the revision this run was made under (public.revision.ver, for this table''s station - the ledger is keyed by (station, ver), so join with the station spelled out). NULL means the row was written before revision tracking existed (2026-10-20) - not an unknown revision: the stations refuse to start a test until their config.ini names one. Deliberately not a foreign key: BS and HP queue results while the database is unreachable, and an unregistered version must not make a measured result impossible to store.';
 
 
 --
@@ -584,6 +606,67 @@ COMMENT ON VIEW public.model_battery IS 'Which battery model each model ends up 
 
 
 --
+-- Name: ops_backup_health; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ops_backup_health (
+    ts timestamp with time zone DEFAULT now() NOT NULL,
+    dump_age_h numeric(8,2),
+    base_age_d numeric(8,2),
+    pending_wal integer,
+    disk_free_pct numeric(5,2),
+    restore_result text,
+    detail text,
+    CONSTRAINT ops_backup_health_restore_result_check CHECK ((restore_result = ANY (ARRAY['PASS'::text, 'FAIL'::text])))
+);
+
+
+--
+-- Name: ops_metrics; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ops_metrics (
+    ts timestamp with time zone DEFAULT now() NOT NULL,
+    connections integer,
+    cache_hit_pct numeric(6,2),
+    archived_count bigint,
+    failed_count bigint,
+    db_size_bytes bigint,
+    bs_rows bigint,
+    pc_rows bigint,
+    wd_rows bigint,
+    wd_detail_rows bigint,
+    ft_rows bigint
+);
+
+
+--
+-- Name: ops_os_metrics; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ops_os_metrics (
+    ts timestamp with time zone DEFAULT now() NOT NULL,
+    disk_free_pct numeric(5,2),
+    mem_available_mb bigint,
+    load1 numeric(6,2),
+    load5 numeric(6,2),
+    load15 numeric(6,2)
+);
+
+
+--
+-- Name: ops_query_calls; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ops_query_calls (
+    ts timestamp with time zone DEFAULT now() NOT NULL,
+    station_id text NOT NULL,
+    calls_read bigint NOT NULL,
+    calls_write bigint NOT NULL
+);
+
+
+--
 -- Name: pc_image; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -626,7 +709,7 @@ COMMENT ON COLUMN public.pc_result.produced_on IS 'Local production date; see bs
 -- Name: COLUMN pc_result.revision_ver; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.pc_result.revision_ver IS 'The released revision this run was made under; see bs_result.revision_ver.';
+COMMENT ON COLUMN public.pc_result.revision_ver IS 'The number of the revision this run was made under (public.revision.ver, for this table''s station - the ledger is keyed by (station, ver), so join with the station spelled out). NULL means the row was written before revision tracking existed (2026-10-20) - not an unknown revision: the stations refuse to start a test until their config.ini names one. Deliberately not a foreign key: BS and HP queue results while the database is unreachable, and an unregistered version must not make a measured result impossible to store.';
 
 
 --
@@ -654,7 +737,7 @@ CREATE TABLE public.revision (
     git_ref character varying(64),
     settings_sha256 character(64),
     changes text,
-    CONSTRAINT ck_revision_station CHECK (((station)::text = ANY ((ARRAY['bs'::character varying, 'pc'::character varying, 'wd'::character varying, 'bc'::character varying, 'ft'::character varying, 'hp'::character varying])::text[]))),
+    CONSTRAINT ck_revision_station CHECK (((station)::text = ANY (ARRAY[('bs'::character varying)::text, ('pc'::character varying)::text, ('wd'::character varying)::text, ('bc'::character varying)::text, ('ft'::character varying)::text, ('hp'::character varying)::text]))),
     CONSTRAINT ck_revision_ver CHECK ((ver >= 1))
 );
 
@@ -663,21 +746,27 @@ CREATE TABLE public.revision (
 -- Name: TABLE revision; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public.revision IS 'One row per released revision of a station. A revision bundles the station''s software (git_ref) with the test settings it runs; `changes` says what moved since the previous one. The record of what was released - not the source of run-time parameters, which stay in the station''s config.ini.';
+COMMENT ON TABLE public.revision IS 'One row per released revision of a station. A revision bundles the station''s software
+     (git_ref) with the test settings it runs; `changes` says what moved since the previous
+     one. The record of what was released - not the source of run-time parameters, which
+     stay in the station''s config.ini.';
 
 
 --
 -- Name: COLUMN revision.station; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.revision.station IS 'Which station this revision belongs to: bs / pc / wd / bc / ft / hp. Revisions are numbered per station, so this is part of the key - ver alone means nothing.';
+COMMENT ON COLUMN public.revision.station IS 'Which station this revision belongs to: bs / pc / wd / bc / ft / hp. Revisions are
+     numbered per station, so this is part of the key - ver alone means nothing.';
 
 
 --
 -- Name: COLUMN revision.ver; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.revision.ver IS 'The number every result row of that station carries in revision_ver: 1, 2, 3 ... counted per station, never reused. A result row has no station column, so joining it to this table needs the station spelled out: r.station = ''bs'' AND r.ver = b.revision_ver.';
+COMMENT ON COLUMN public.revision.ver IS 'The number every result row of that station carries in revision_ver: 1, 2, 3 ... counted
+     per station, never reused. A result row has no station column, so joining it to this
+     table needs the station spelled out: r.station = ''bs'' AND r.ver = b.revision_ver.';
 
 
 --
@@ -691,21 +780,61 @@ COMMENT ON COLUMN public.revision.released_at IS 'When the revision was released
 -- Name: COLUMN revision.git_ref; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.revision.git_ref IS 'The commit or tag the station was built from (e.g. a1b2c3d or hp-3). The only link from a revision back to the code that produced it - keep it filled.';
+COMMENT ON COLUMN public.revision.git_ref IS 'The commit or tag the station was built from (e.g. a1b2c3d or hp-3). The only link from
+     a revision back to the code that produced it - keep it filled.';
 
 
 --
 -- Name: COLUMN revision.settings_sha256; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.revision.settings_sha256 IS 'Fingerprint of the settings this release carries: shared/release.py hashes the station''s machine-independent config sections and the data files it ships (battery_spec.json, WD''s layouts). Each station recomputes it at start-up and reports a mismatch, which is how an edit that never became a release gets noticed.';
+COMMENT ON COLUMN public.revision.settings_sha256 IS 'Fingerprint of the settings this release carries: shared/release.py hashes the station''s
+     machine-independent config sections and the data files it ships (battery_spec.json, WD''s
+     layouts). Each station recomputes it at start-up and reports a mismatch, which is how an
+     edit that never became a release gets noticed.';
 
 
 --
 -- Name: COLUMN revision.changes; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.revision.changes IS 'What changed since the previous revision of this station, in one line or two. The parameters themselves are in the build; this says what moved and why.';
+COMMENT ON COLUMN public.revision.changes IS 'What changed since the previous revision of this station, in one line or two. The
+     parameters themselves are in the build; this says what moved and why.';
+
+
+--
+-- Name: serial_rule; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.serial_rule (
+    kind character varying(16) NOT NULL,
+    prefix_length integer NOT NULL,
+    length integer NOT NULL,
+    CONSTRAINT ck_serial_rule_kind CHECK (((kind)::text = ANY ((ARRAY['part'::character varying, 'battery'::character varying, 'product'::character varying])::text[]))),
+    CONSTRAINT serial_rule_length_check CHECK (((length = 0) OR ((length >= prefix_length) AND (length <= 64)))),
+    CONSTRAINT serial_rule_prefix_length_check CHECK (((prefix_length >= 1) AND (prefix_length <= 16)))
+);
+
+
+--
+-- Name: TABLE serial_rule; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.serial_rule IS 'How a serial is shaped: the leading prefix_length digits are the model id, and the whole thing is `length` digits. The stations read this instead of each keeping its own copy of the rule.';
+
+
+--
+-- Name: COLUMN serial_rule.prefix_length; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.serial_rule.prefix_length IS 'Leading digits that name a model - the model id, so all three kinds use 6.';
+
+
+--
+-- Name: COLUMN serial_rule.length; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.serial_rule.length IS 'How many digits a serial of this kind has. 0 means "use the default" - part 16, battery 14, product 20, as shared/serials.py resolves it; any other value is used as it stands.';
 
 
 --
@@ -778,7 +907,7 @@ COMMENT ON COLUMN public.wd_result.produced_on IS 'Local production date; see bs
 -- Name: COLUMN wd_result.revision_ver; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.wd_result.revision_ver IS 'The released revision this run was made under; see bs_result.revision_ver. A re-upload of the same battery overwrites it, like pass.';
+COMMENT ON COLUMN public.wd_result.revision_ver IS 'The number of the revision this run was made under (public.revision.ver, for this table''s station - the ledger is keyed by (station, ver), so join with the station spelled out). NULL means the row was written before revision tracking existed (2026-10-20) - not an unknown revision: the stations refuse to start a test until their config.ini names one. Deliberately not a foreign key: BS and HP queue results while the database is unreachable, and an unregistered version must not make a measured result impossible to store.';
 
 
 --
@@ -803,8 +932,17 @@ CREATE TABLE public.work_order (
     id character varying(255) CONSTRAINT work_order_id_not_null1 NOT NULL,
     product_model_id character varying(255),
     status character varying(255),
+    created_time timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT work_order_status_check1 CHECK (((status)::text = ANY ((ARRAY['PENDING'::character varying, 'PROCESSING'::character varying, 'COMPLETED'::character varying, 'CANCELLED'::character varying])::text[])))
 );
+
+
+--
+-- Name: battery_spec battery_spec_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.battery_spec
+    ADD CONSTRAINT battery_spec_pkey PRIMARY KEY (model_id);
 
 
 --
@@ -904,6 +1042,38 @@ ALTER TABLE ONLY public.model
 
 
 --
+-- Name: ops_backup_health ops_backup_health_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ops_backup_health
+    ADD CONSTRAINT ops_backup_health_pkey PRIMARY KEY (ts);
+
+
+--
+-- Name: ops_metrics ops_metrics_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ops_metrics
+    ADD CONSTRAINT ops_metrics_pkey PRIMARY KEY (ts);
+
+
+--
+-- Name: ops_os_metrics ops_os_metrics_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ops_os_metrics
+    ADD CONSTRAINT ops_os_metrics_pkey PRIMARY KEY (ts);
+
+
+--
+-- Name: ops_query_calls ops_query_calls_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ops_query_calls
+    ADD CONSTRAINT ops_query_calls_pkey PRIMARY KEY (ts, station_id);
+
+
+--
 -- Name: pc_image pc_image_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -933,6 +1103,14 @@ ALTER TABLE ONLY public.pc_result
 
 ALTER TABLE ONLY public.revision
     ADD CONSTRAINT revision_pkey PRIMARY KEY (station, ver);
+
+
+--
+-- Name: serial_rule serial_rule_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.serial_rule
+    ADD CONSTRAINT serial_rule_pkey PRIMARY KEY (kind);
 
 
 --
@@ -1097,6 +1275,13 @@ CREATE INDEX idx_item_wo ON public.item USING btree (work_order_id);
 
 
 --
+-- Name: idx_ops_query_calls_station_ts; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ops_query_calls_station_ts ON public.ops_query_calls USING btree (station_id, ts DESC);
+
+
+--
 -- Name: idx_pc_result_employee; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1212,6 +1397,14 @@ ALTER TABLE ONLY public.composition
 
 ALTER TABLE ONLY public.composition
     ADD CONSTRAINT composition_removed_by_fkey FOREIGN KEY (removed_by) REFERENCES public.employee(id) ON DELETE SET NULL;
+
+
+--
+-- Name: battery_spec fk_battery_spec_model; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.battery_spec
+    ADD CONSTRAINT fk_battery_spec_model FOREIGN KEY (model_id, kind) REFERENCES public.model(id, kind) ON DELETE CASCADE;
 
 
 --
@@ -1359,3 +1552,7 @@ ALTER TABLE ONLY public.item
 
 
 --
+-- PostgreSQL database dump complete
+--
+
+

@@ -56,10 +56,13 @@ PRODUCT_SELECT = (
 # work order for a product that holds none cannot be run at this station - its parameters
 # (cell count, limits) come from that battery model. Carrying the flag keeps the cached list
 # behaving exactly like the live one.
-WORK_ORDER_HEADER = ['id', 'product_model_id', 'status', 'has_battery']
+# created_time travels with it so the offline list is ordered like the live one: newest
+# order first.
+WORK_ORDER_HEADER = ['id', 'product_model_id', 'status', 'has_battery', 'created_time']
 WORK_ORDER_SELECT = (
     'SELECT w.id, w.product_model_id, w.status,'
-    ' EXISTS (SELECT 1 FROM model_battery mb WHERE mb.model_id = w.product_model_id)'
+    ' EXISTS (SELECT 1 FROM model_battery mb WHERE mb.model_id = w.product_model_id),'
+    ' w.created_time'
     ' FROM work_order w'
 )
 # Only these statuses still accept new units, so only they are offered to the operator.
@@ -420,47 +423,48 @@ class OfflineStore:
                 if _to_bool(row.get('bs_access')) and _to_bool(row.get('active'), default=True)]
 
     def load_work_orders(self):
-        """Ids of the open work orders this station can run: the ones a battery goes into."""
+        """(id, product id, product name) of the open work orders, newest created first.
+
+        The product travels with the order because the Record tab shows it in the dropdown:
+        the operator picks an order by the part it builds, not by a code they have to look
+        up. The id breaks a tie on the same second, to keep the order stable between
+        refreshes instead of shuffling under the operator.
+        """
         conn = self.connect()
         if conn is not None:
             try:
                 cur = conn.cursor()
                 cur.execute(
-                    'SELECT w.id FROM work_order w'
+                    'SELECT w.id, w.product_model_id, m.name'
+                    ' FROM work_order w'
+                    ' LEFT JOIN model m ON m.id = w.product_model_id'
                     ' WHERE w.status = ANY(%s)'
                     '   AND EXISTS (SELECT 1 FROM model_battery mb'
                     '                WHERE mb.model_id = w.product_model_id)'
-                    ' ORDER BY w.id',
+                    ' ORDER BY w.created_time DESC, w.id DESC',
                     (list(ACTIVE_WORK_ORDER_STATUSES),))
-                rows = [row[0] for row in cur.fetchall()]
+                rows = cur.fetchall()
                 cur.close()
-                return rows
+                return [(row[0], row[1], row[2]) for row in rows]
             finally:
                 conn.close()
         # A cache written before has_battery existed has no value for it. Listing those work
         # orders is the safer reading: the missing parameters stop the test with a message
         # rather than hiding every work order until the next successful sync.
-        return [row.get('id')
-                for row in _read_csv(WORK_ORDER_CSV, WORK_ORDER_HEADER)
+        rows = [row for row in _read_csv(WORK_ORDER_CSV, WORK_ORDER_HEADER)
                 if row.get('status') in ACTIVE_WORK_ORDER_STATUSES
                 and _to_bool(row.get('has_battery'), default=True)]
-
-    def get_work_order_product_id(self, wo_id):
-        """Return the product model a work order builds, or None."""
-        conn = self.connect()
-        if conn is not None:
-            try:
-                cur = conn.cursor()
-                cur.execute('SELECT product_model_id FROM work_order WHERE id = %s', (wo_id,))
-                row = cur.fetchone()
-                cur.close()
-                return row[0] if row else None
-            finally:
-                conn.close()
-        for row in _read_csv(WORK_ORDER_CSV, WORK_ORDER_HEADER):
-            if row.get('id') == wo_id:
-                return row.get('product_model_id') or None
-        return None
+        # Same order as the live query. The timestamps are written in one ISO shape, so
+        # comparing them as text orders them by time. A cache written before created_time
+        # existed has nothing to sort by; those rows sink to the bottom.
+        rows.sort(key=lambda row: ((row.get('created_time') or ''), (row.get('id') or '')),
+                  reverse=True)
+        # The product's name is in its own cached row (model.csv), not in the order's.
+        names = {(row.get('id') or ''): (row.get('name') or '').strip()
+                 for row in _read_csv(MODEL_CSV, MODEL_HEADER)}
+        return [(row.get('id'), row.get('product_model_id') or None,
+                 names.get(row.get('product_model_id') or '') or None)
+                for row in rows]
 
     def load_product(self, product_id):
         """Return the product parameter dict, or None."""
