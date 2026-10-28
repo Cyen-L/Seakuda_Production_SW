@@ -35,3 +35,6 @@ metabase.db.*.db
 .ipynb_checkpoints/
 temp.ipynb
 apps/BTS
+
+# Agent scratch space (Qwen Code working files: .qwen/tmp, screenshots, dumps)
+.qwen/
