@@ -28,9 +28,6 @@ apps/SkSB_PC/runs/
 # Database dumps
 backups/
 
-# Local secrets
-config.ini
-
 # Metabase H2 scratch DB (when run without MB_DB_*)
 metabase.db.*.db
 
