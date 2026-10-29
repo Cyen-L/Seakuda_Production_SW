@@ -26,6 +26,7 @@ class Stub(object):
 
     def __init__(self, **rows):
         self.units = []
+        self.transfers = []
         self.unbuilt = []
         self.components = []
         self.bs = None
@@ -42,6 +43,9 @@ class Stub(object):
 
     def fetch_work_order_units(self, work_order_id, limit=None):
         return self.units
+
+    def fetch_work_order_transfers(self, work_order_id, limit=None):
+        return self.transfers
 
     def fetch_unbuilt_items(self, limit=None):
         return self.unbuilt
@@ -85,7 +89,7 @@ def types(children):
 
 def test_a_work_order_lists_its_units():
     stub = Stub(units=[(1, '905021021112610000101', '905021', '48V Battery',
-                        WHEN, 'Local')])
+                        KIND_PRODUCT, WHEN, 'Local')])
     children = load_children(work_order_node('260004', '905021', '48V Battery',
                                              'PROCESSING'), stub)
     assert types(children) == ['Product']
@@ -93,6 +97,44 @@ def test_a_work_order_lists_its_units():
     assert children[0]['model'] == '905021'
     assert children[0]['info'] == 'registered 2026-10-07 11:21 by Local'
     assert children[0]['expandable'] is True
+
+
+def test_a_work_order_lists_the_batteries_registered_against_it():
+    # BS registers a battery against the work order its unit will be built for,
+    # so that work order is not empty before assembly; the row keeps its own kind
+    # and therefore expands into BS/PC/WD rather than into components.
+    stub = Stub(units=[(2, '17000426090001', '170004', 'BAT360-8',
+                        KIND_BATTERY, WHEN, None)],
+                bs=(41, 'Local', WHEN, 3.3, 3.2, 3.25, 0.01, True))
+    children = load_children(work_order_node('260001', '905021', '48V Battery',
+                                             'PROCESSING'), stub)
+    assert types(children) == ['Battery']
+    assert children[0]['item_kind'] == KIND_BATTERY
+    assert types(load_children(children[0], stub)) == ['BS']
+
+
+def test_a_work_order_shows_where_its_fitted_items_went():
+    # 260002's ten products were built into 260005's units; the work order keeps
+    # one row per destination so it does not read as empty.
+    stub = Stub(transfers=[
+        (11, '905051011612609000101', '905051', 'BUB', KIND_PRODUCT, WHEN,
+         'Local', '901050021102610000101', '260005'),
+        (12, '905051011612609000201', '905051', 'BUB', KIND_PRODUCT, WHEN,
+         'Local', '901050021102610000201', '260005'),
+        (13, '905051011612609000301', '905051', 'BUB', KIND_PRODUCT, WHEN,
+         'Local', '901050021102610000301', None)])
+    children = load_children(work_order_node('260002', '905051', 'BUB',
+                                             'PROCESSING'), stub)
+    assert types(children) == ['Assembled in 260005',
+                               'Assembled in (no work order)']
+    assert children[0]['info'] == '2 items fitted into units of that work order'
+    assert children[1]['expandable'] is True
+
+    moved = load_children(children[0], stub)
+    assert types(moved) == ['Product', 'Product']
+    assert moved[0]['serial'] == '905051011612609000101'
+    assert moved[0]['info'] == ('registered 2026-10-07 11:21 by Local, '
+                                'inside 901050021102610000101')
 
 
 def test_the_not_built_group_keeps_each_item_kind():
@@ -109,7 +151,7 @@ def test_the_not_built_group_keeps_each_item_kind():
 
 
 def test_a_long_list_is_cut_off_with_a_note():
-    rows = [(i, str(i), '905021', '48V Battery', WHEN, 'Local')
+    rows = [(i, str(i), '905021', '48V Battery', KIND_PRODUCT, WHEN, 'Local')
             for i in range(MAX_CHILDREN + 1)]
     children = load_children(work_order_node('260004', '905021', None, None),
                              Stub(units=rows))

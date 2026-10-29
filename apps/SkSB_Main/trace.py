@@ -8,7 +8,8 @@ that the tab shows can be tested without a database.
 
 A node is a plain dict:
 
-    kind        NODE_WORK_ORDER / NODE_ITEM / NODE_GROUP / NODE_RESULT / NODE_DETAIL
+    kind        NODE_WORK_ORDER / NODE_ITEM / NODE_GROUP / NODE_TRANSFER /
+                NODE_RESULT / NODE_DETAIL
     type        the first column (Work order, Product, Battery, BS, Weld, ...)
     model       the model id
     name        the model name
@@ -28,6 +29,7 @@ KIND_PART = 'part'
 NODE_WORK_ORDER = 'work_order'
 NODE_ITEM = 'item'
 NODE_GROUP = 'group'
+NODE_TRANSFER = 'transfer'
 NODE_RESULT = 'result'
 NODE_DETAIL = 'detail'
 
@@ -103,8 +105,26 @@ def group_node():
     """The one root that catches everything not under a work order."""
     return {'kind': NODE_GROUP, 'type': '(not built into a unit)',
             'model': '', 'name': '', 'serial': '',
-            'info': 'items not fitted into any unit right now',
+            'info': 'items with no work order, not fitted into any unit',
             'expandable': True}
+
+
+def transfer_node(work_order_id, destination, rows):
+    """A row holding the work order's items that now sit inside a unit of another
+    work order (or of none), so they are not lost when they leave home.
+
+    The rows ride on the node: they were read to group them by destination, so
+    expanding this row must not read them a second time.
+    """
+    if destination:
+        label = f'Assembled in {destination}'
+        info = f'{len(rows)} items fitted into units of that work order'
+    else:
+        label = 'Assembled in (no work order)'
+        info = f'{len(rows)} items fitted into units with no work order'
+    return {'kind': NODE_TRANSFER, 'type': label, 'model': '', 'name': '',
+            'serial': '', 'info': info, 'work_order_id': work_order_id,
+            'destination': destination, 'rows': rows, 'expandable': True}
 
 
 def item_node(item_id, serial, model_id, name, kind, info, nested=False):
@@ -161,6 +181,8 @@ def load_children(node, queries):
         return _item_children(node, queries)
     if kind == NODE_GROUP:
         return _unbuilt_children(queries)
+    if kind == NODE_TRANSFER:
+        return _transfer_children(node)
     if kind == NODE_RESULT:
         return _result_children(node, queries)
     return []
@@ -168,11 +190,29 @@ def load_children(node, queries):
 
 def _work_order_children(node, queries):
     rows = queries.fetch_work_order_units(node['work_order_id'], MAX_CHILDREN + 1)
-    children = [item_node(item_id, serial, model_id, name, KIND_PRODUCT,
+    # The kind comes from the model, not from the row being under a work order: a
+    # battery BS registered against it must expand as a battery, not as a unit.
+    children = [item_node(item_id, serial, model_id, name, kind,
                           _registered(when, who))
-                for item_id, serial, model_id, name, when, who
+                for item_id, serial, model_id, name, kind, when, who
                 in rows[:MAX_CHILDREN]]
-    return _truncated(children, rows)
+    transfers = queries.fetch_work_order_transfers(node['work_order_id'],
+                                                   MAX_CHILDREN + 1)
+    children.extend(_transfer_nodes(node['work_order_id'], transfers))
+    return _truncated(children, rows + transfers)
+
+
+def _transfer_nodes(work_order_id, rows):
+    """One row per destination work order, in id order, the no-work-order bucket
+    last: the rows come back sorted by item serial, which says nothing about where
+    the item went."""
+    by_destination = {}
+    for row in rows:
+        by_destination.setdefault(row[8], []).append(row)
+    return [transfer_node(work_order_id, destination, by_destination[destination])
+            for destination in sorted(
+                by_destination,
+                key=lambda destination: (destination is None, destination or ''))]
 
 
 def _unbuilt_children(queries):
@@ -180,6 +220,16 @@ def _unbuilt_children(queries):
     children = [item_node(item_id, serial, model_id, name, kind,
                           _registered(when, who))
                 for item_id, serial, model_id, name, kind, when, who
+                in rows[:MAX_CHILDREN]]
+    return _truncated(children, rows)
+
+
+def _transfer_children(node):
+    """The items the transfer row holds, each reading where it now sits."""
+    rows = node['rows']
+    children = [item_node(item_id, serial, model_id, name, kind,
+                          f'{_registered(when, who)}, inside {top_serial}')
+                for item_id, serial, model_id, name, kind, when, who, top_serial, _
                 in rows[:MAX_CHILDREN]]
     return _truncated(children, rows)
 

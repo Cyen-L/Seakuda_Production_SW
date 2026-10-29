@@ -325,23 +325,28 @@ def fetch_work_orders():
 
 
 def fetch_work_order_units(work_order_id, limit=TRACE_LIST_LIMIT):
-    """The finished units of a work order: its product items that are not fitted
-    inside another unit right now.
+    """What a work order holds that is not fitted inside another unit right now:
+    its finished units, and the batteries and parts registered against it before
+    assembly.
 
-    A sub-assembly has a live composition row naming its parent, so it is reached
-    through that parent and is not listed here a second time.
-    Returns (item id, serial, model_id, name, registered_at, registered_by name).
+    Any kind is listed, not just products: BS registers a battery against the work
+    order its unit will be built for, and hiding those rows leaves the work order
+    looking empty until BC fits them. A sub-assembly has a live composition row
+    naming its parent, so it is reached through that parent and is not listed here
+    a second time.
+    Returns (item id, serial, model_id, name, kind, registered_at,
+    registered_by name).
     """
     conn = get_connection()
     try:
         cur = conn.cursor()
         cur.execute("""
-            SELECT i.id, i.serial, i.model_id, m.name, i.registered_at, e.name
+            SELECT i.id, i.serial, i.model_id, m.name, m.kind,
+                   i.registered_at, e.name
             FROM item i
             JOIN model m ON m.id = i.model_id
             LEFT JOIN employee e ON e.id = i.registered_by
             WHERE i.work_order_id = %s
-              AND m.kind = 'product'
               AND NOT EXISTS (SELECT 1 FROM composition c
                               WHERE c.component_item_id = i.id AND c.removed_at IS NULL)
             ORDER BY i.serial
@@ -352,15 +357,62 @@ def fetch_work_order_units(work_order_id, limit=TRACE_LIST_LIMIT):
         conn.close()
 
 
-def fetch_unbuilt_items(limit=TRACE_LIST_LIMIT):
-    """Items that are inside nothing right now and are not a work order's unit:
-    batteries BS registered before assembly, parts taken off for repair,
-    sub-assemblies pulled back out, and any unit with no work order.
+def fetch_work_order_transfers(work_order_id, limit=TRACE_LIST_LIMIT):
+    """The items of a work order that are fitted, right now, into a unit of
+    another work order (or of none): where they actually ended up.
 
-    A finished unit of a work order is left out because the tree shows it under
-    its work order; everything else with no live parent lands here, so no item is
-    unreachable. Returns (id, serial, model_id, name, kind, registered_at,
-    registered_by name).
+    The tree lists them under their own work order too, one 'Assembled in
+    <work order>' row per destination, so a work order whose units were built
+    elsewhere is not empty. An item fitted into a unit of its own work order is
+    left out: it is reached under that unit already.
+    Returns (item id, serial, model_id, name, kind, registered_at,
+    registered_by name, the outermost unit's serial, its work_order_id).
+    """
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            WITH RECURSIVE chain AS (
+                SELECT i.id AS item_id, i.id AS current_id
+                FROM item i
+                WHERE i.work_order_id = %s
+                  AND EXISTS (SELECT 1 FROM composition c
+                              WHERE c.component_item_id = i.id
+                                AND c.removed_at IS NULL)
+                UNION ALL
+                SELECT chain.item_id, c.parent_item_id
+                FROM chain
+                JOIN composition c ON c.component_item_id = chain.current_id
+                                  AND c.removed_at IS NULL
+            )
+            SELECT i.id, i.serial, i.model_id, m.name, m.kind,
+                   i.registered_at, e.name, top.serial, top.work_order_id
+            FROM chain
+            JOIN item top ON top.id = chain.current_id
+            JOIN item i ON i.id = chain.item_id
+            JOIN model m ON m.id = i.model_id
+            LEFT JOIN employee e ON e.id = i.registered_by
+            WHERE NOT EXISTS (SELECT 1 FROM composition c
+                              WHERE c.component_item_id = chain.current_id
+                                AND c.removed_at IS NULL)
+              AND top.work_order_id IS DISTINCT FROM i.work_order_id
+            ORDER BY i.serial
+            LIMIT %s
+        """, (work_order_id, limit))
+        return cur.fetchall()
+    finally:
+        conn.close()
+
+
+def fetch_unbuilt_items(limit=TRACE_LIST_LIMIT):
+    """Items that carry no work order and are inside nothing right now: batteries
+    BS registered without one, parts taken off for repair, sub-assemblies pulled
+    back out, and any unit with no work order.
+
+    Anything with a work order is left out, because the tree shows it under that
+    work order (the unfitted rows there, the fitted ones through their parent);
+    everything else with no live parent lands here, so no item is unreachable.
+    Returns (id, serial, model_id, name, kind, registered_at, registered_by name).
     """
     conn = get_connection()
     try:
@@ -373,7 +425,7 @@ def fetch_unbuilt_items(limit=TRACE_LIST_LIMIT):
             LEFT JOIN employee e ON e.id = i.registered_by
             WHERE NOT EXISTS (SELECT 1 FROM composition c
                               WHERE c.component_item_id = i.id AND c.removed_at IS NULL)
-              AND NOT (m.kind = 'product' AND i.work_order_id IS NOT NULL)
+              AND i.work_order_id IS NULL
             ORDER BY m.kind, i.serial
             LIMIT %s
         """, (limit,))

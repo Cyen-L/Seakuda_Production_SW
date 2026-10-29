@@ -1,8 +1,8 @@
 # tab_trace.py
 """The Trace tab: the whole database as one expandable table.
 
-The roots are the work orders, plus a group for items that are not inside any
-unit. A node reads its children the first time it is expanded, so opening the tab
+The roots are the work orders, plus a group for the items that carry no work
+order. A node reads its children the first time it is expanded, so opening the tab
 costs one query per work order rather than a walk over everything. The search box
 takes any serial - a unit, a part or a battery - expands the path down to it and
 selects it.
@@ -200,9 +200,11 @@ class TraceTab(QWidget):
         """Open the tree down to one serial and return its row.
 
         The item is placed under the outermost thing that holds it, so the path
-        is the same one the tree builds when browsed by hand. Each level is
-        expanded before its children are searched: loading a level replaces the
-        rows beneath it, so a row must not be held across that.
+        is the same one the tree builds when browsed by hand: the work order the
+        outermost item belongs to (any kind - a battery BS registered against a
+        work order lives there too), or the not-built group when it has none.
+        Each level is expanded before its children are searched: loading a level
+        replaces the rows beneath it, so a row must not be held across that.
         """
         row = database.fetch_item(serial)
         if row is None:
@@ -211,7 +213,7 @@ class TraceTab(QWidget):
         if not chain:
             return None
         top = chain[0]
-        if top[4] == 'product' and top[5] in self.work_order_items:
+        if top[5] in self.work_order_items:
             current = self.work_order_items[top[5]]
         else:
             current = self.unbuilt_item
