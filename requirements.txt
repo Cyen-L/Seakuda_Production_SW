@@ -22,6 +22,7 @@ pyserial==3.5               # SkSB_BS (AT526B), SkSB_HP (HiPot tester) and SkSB_
 PyVISA==1.16.2              # SkSB_FT instruments behind a VISA resource
 EasyMCP2221==1.8.4          # SkSB_FT MCP2221 I2C bridge (installs hidapi)
 pyhid_usb_relay==1.4.0      # SkSB_FT relay box (dcttech USBRelay8, TOGGLE steps)
+minimalmodbus==2.1.1        # SkSB_FT relay box (Modbus RTU over CH343 serial, TOGGLE steps)
 opencv-python==5.0.0.93     # SkSB_PC camera frames
 torch==2.8.0                # SkSB_PC - verified set, do not bump blindly
 torchvision==0.23.0         # SkSB_PC - verified set, do not bump blindly

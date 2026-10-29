@@ -16,6 +16,7 @@ APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
 import config  # noqa: E402
+import loader  # noqa: E402
 import paths  # noqa: E402
 from runner import TestRunner  # noqa: E402
 
@@ -162,6 +163,61 @@ class ProgramPathTests(_TempApp):
         with self.assertRaises(ValueError) as caught:
             config.load_test_config()
         self.assertIn("steps_csv", str(caught.exception))
+
+    def test_a_devices_binding_keeps_the_token_spelling(self):
+        """configparser lower-cases keys by default; a lower-cased name never matches."""
+        config.CONFIG_FILE.write_text(
+            "[test]\nmodel = 905021\ntest_type = functional\n\n"
+            "[devices]\nOTH1 = GSC,COM16\n", encoding="utf-8")
+
+        bindings = config.load_device_bindings()
+
+        self.assertEqual(bindings, [{'name': 'OTH1', 'type': 'GSC',
+                                     'port': 'COM16', 'params': {}}])
+
+
+class DeviceFileTests(_TempApp):
+    """The optional devices.csv: this program's own rules, over the station's."""
+
+    def write_devices(self, rows):
+        path = self.root / "test_step" / "PCBA" / "410028" / "devices.csv"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("Device,Type,Address,Baud\n" + "\n".join(rows) + "\n",
+                        encoding="utf-8")
+        return path
+
+    def test_a_model_folder_carries_its_own_devices_file(self):
+        self.write_step_table("test_step/PCBA/410028/test_step.csv")
+        self.write_config(model="410028", test_type="pcba")
+        self.assertEqual(config.load_test_config()["devices_csv"], "")
+
+        self.write_devices(["RLB1,RLB,COM14,"])
+        self.assertEqual(config.load_test_config()["devices_csv"],
+                         "test_step/pcba/410028/devices.csv")
+
+    def test_each_row_becomes_a_rule(self):
+        path = self.write_devices(["RLB1,RLB,COM14,", "GSC,GSC,COM8,9600"])
+
+        devices = loader.load_devices(path)
+
+        self.assertEqual(devices["RLB1"],
+                         {'type': 'RLB', 'address': 'COM14', 'baud': None})
+        self.assertEqual(devices["GSC"],
+                         {'type': 'GSC', 'address': 'COM8', 'baud': 9600})
+
+    def test_a_token_declared_twice_is_refused(self):
+        path = self.write_devices(["RLB1,RLB", "rlb1,RLB"])
+
+        with self.assertRaises(loader.ProgramError) as caught:
+            loader.load_devices(path)
+        self.assertIn("already declared", str(caught.exception))
+
+    def test_an_address_that_is_not_a_pair_is_refused(self):
+        path = self.write_devices(["DMM1,DMM,1027:24577:1"])
+
+        with self.assertRaises(loader.ProgramError) as caught:
+            loader.load_devices(path)
+        self.assertIn("Address", str(caught.exception))
 
 
 class VisualCheckPictureTests(_TempApp):

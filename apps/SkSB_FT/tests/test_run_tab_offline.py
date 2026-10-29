@@ -45,6 +45,7 @@ if QT_AVAILABLE:
         run_state_changed = pyqtSignal(bool)
         run_finished = pyqtSignal(object, str)
         run_saved = pyqtSignal(bool, str)
+        start_refused = pyqtSignal(str)
         wait_message = pyqtSignal(str)
 
         def __init__(self, offline, debug=False):

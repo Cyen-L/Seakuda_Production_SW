@@ -11,6 +11,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import devices as devices_module  # noqa: E402
 import manager  # noqa: E402
 from manager import DeviceManager  # noqa: E402
 
@@ -96,6 +97,22 @@ class _Patched:
 
 def _manager():
     return DeviceManager(log_fn=lambda *_args: None)
+
+
+def _patch_connect(devices, fail_ports=()):
+    """Record what a connect would do, and register the adapter like a real one."""
+    calls = []
+
+    def connect(name, device_type, port, params=None):
+        calls.append((name, device_type, port, params))
+        if port in fail_ports:
+            return False
+        devices.adapters[name] = _StubAdapter(name)
+        devices.types[name] = device_type
+        return True
+
+    devices.connect_device = connect
+    return calls
 
 
 def test_an_identified_port_is_not_asked_again():
@@ -269,11 +286,232 @@ def test_a_relay_board_is_offered_by_its_serial_and_wanted():
         assert devices._missing_instruments(["RLB1"]) == [("RLB1", "RLB")]
 
 
+class _StubRelayBoard:
+    """A Modbus board that records what was asked of it."""
+
+    def __init__(self, port, slaveaddress=1, channels=8, baudrate=9600,
+                 read_timeout=0.2):
+        self.port = port
+        self.slave = slaveaddress
+        self.channels = channels
+        self.states = {}
+        self.writes = []
+        self.reads = []
+        self.closed = False
+
+    def read_relay(self, channel):
+        self.reads.append(channel)
+        return self.states.get(channel, False)
+
+    def set_relay(self, channel, state):
+        self.writes.append((channel, state))
+        self.states[channel] = state
+
+    def open_all(self):
+        self.writes.append(('all', True))
+
+    def close_all(self):
+        self.writes.append(('all', False))
+
+    def close(self):
+        self.closed = True
+
+
+def test_a_relay_board_on_a_com_port_is_spoken_to_with_modbus():
+    """COM14 is the Modbus board; SkdR1 is a HID board's programmed serial."""
+    devices = _manager()
+
+    assert isinstance(devices._relay_adapter('RLB', 'COM14', {}),
+                      manager.ModbusRelayAdapter)
+    assert isinstance(devices._relay_adapter('RLB', 'SkdR1', {}),
+                      manager.USBRelay8Adapter)
+
+
+def test_a_modbus_relay_board_reads_and_writes_its_channels():
+    original = devices_module.RelayBoard
+    devices_module.RelayBoard = _StubRelayBoard
+    try:
+        adapter = devices_module.ModbusRelayAdapter('RLB', channels=8, slave=1)
+        adapter.open('COM14')
+        board = adapter._board
+
+        connected, detail = adapter.probe()
+        assert connected and 'COM14' in detail, detail
+        # open() proves the slave address; probe() then reads one channel.
+        assert board.reads == [1, 1], board.reads
+
+        adapter.set_channel(3, True)
+        assert board.writes == [(3, True)], board.writes
+        assert adapter.read_channel(3) is True
+        adapter.set_all(False)
+        assert board.writes[-1] == ('all', False), board.writes
+
+        adapter.close()
+        assert board.closed and not adapter.is_connected
+    finally:
+        devices_module.RelayBoard = original
+
+
+def test_a_binding_written_as_rlb_covers_rlb1():
+    """One relay box, two spellings in the step tables: the line is written once."""
+    devices = _manager()
+    devices.bindings = [{'name': 'RLB', 'type': 'RLB', 'port': 'COM14', 'params': {}}]
+
+    assert devices._binding_for('RLB')['port'] == 'COM14'
+    assert devices._binding_for('RLB1')['port'] == 'COM14'
+    assert devices._binding_for('PSU1') is None
+
+
+def test_a_program_devices_file_names_the_port():
+    """The program's own rule wins over the station's."""
+    devices = _manager()
+    devices.declared = {'RLB1': {'type': 'RLB', 'address': 'COM14', 'baud': None}}
+    calls = _patch_connect(devices)
+
+    devices._discover_missing(['RLB1'])
+
+    assert calls == [('RLB1', 'RLB', 'COM14', None)], calls
+
+
+def test_a_token_the_program_does_not_mention_keeps_the_station_rule():
+    devices = _manager()
+    devices.bindings = [{'name': 'RLB', 'type': 'RLB', 'port': 'COM9', 'params': {}}]
+    devices.declared = {'GSC': {'type': 'GSC', 'address': 'COM16', 'baud': None}}
+    calls = _patch_connect(devices)
+
+    devices._discover_missing(['RLB1'])
+
+    assert calls == [('RLB1', 'RLB', 'COM9', {})], calls
+
+
+def test_a_declared_vid_pid_is_resolved_to_its_port():
+    devices = _manager()
+    devices.declared = {'DMM1': {'type': 'DMM', 'address': '1342:5123', 'baud': None}}
+    calls = _patch_connect(devices)
+    original = manager.serial.tools.list_ports.comports
+    manager.serial.tools.list_ports.comports = lambda: [
+        _PortInfo('COM7', vid=1342, pid=5123)]
+    try:
+        devices._discover_missing(['DMM1'])
+    finally:
+        manager.serial.tools.list_ports.comports = original
+
+    assert calls == [('DMM1', 'DMM', 'COM7', None)], calls
+
+
+def test_a_pinned_address_that_fails_is_not_replaced_by_discovery():
+    """devices.csv said which board it is; another RLB must not stand in for it."""
+    devices = _manager()
+    devices.declared = {'RLB1': {'type': 'RLB', 'address': 'COM99', 'baud': None}}
+    calls = _patch_connect(devices, fail_ports={'COM99'})
+    devices.available_ports = {'COM14': {'port': 'COM14', 'vid': 0x1A86, 'pid': 0x55D3}}
+    devices.refresh_ports = lambda: devices.available_ports
+
+    devices._discover_missing(['RLB1'])
+
+    assert calls == [('RLB1', 'RLB', 'COM99', None)], calls
+
+
+def test_a_pinned_binding_that_fails_is_not_replaced_by_discovery():
+    devices = _manager()
+    devices.bindings = [{'name': 'RLB', 'type': 'RLB', 'port': 'COM9', 'params': {}}]
+    calls = _patch_connect(devices, fail_ports={'COM9'})
+    devices.available_ports = {'COM14': {'port': 'COM14', 'vid': 0x1A86, 'pid': 0x55D3}}
+    devices.refresh_ports = lambda: devices.available_ports
+
+    devices._discover_missing(['RLB1'])
+
+    assert calls == [('RLB1', 'RLB', 'COM9', {})], calls
+
+
+def test_describe_reports_where_each_part_came_from():
+    devices = _manager()
+    devices.declared = {'RLB1': {'type': 'RLB', 'address': '1A86:55D3', 'baud': None}}
+    devices.bindings = [{'name': 'GSC', 'type': 'GSC', 'port': 'COM16', 'params': {}}]
+
+    assert devices.describe('RLB1') == ('RLB', 'devices.csv',
+                                        '1A86:55D3', 'devices.csv')
+    assert devices.describe('GSC') == ('GSC', 'config.ini', 'COM16', 'config.ini')
+    assert devices.describe('PSU1') == ('PSU', 'name', '', 'auto')
+
+
 def test_the_lcd_token_names_the_lcd_device_type():
     assert manager.token_type("LCD") == "LCD"
     assert manager.token_type("LCD1") == "LCD"
     assert "LCD" in manager.DEVICE_TYPES
     assert "LCD" in manager.NO_IDENTIFICATION_TYPES
+
+
+def test_the_general_serial_controller_is_a_known_type():
+    assert manager.token_type("GSC") == "GSC"
+    assert manager.token_type("GSC1") == "GSC"
+    assert "GSC" in manager.DEVICE_TYPES
+    assert "GSC" in manager.NO_IDENTIFICATION_TYPES
+    assert "GSC" in manager.NO_TERMINATOR_TYPES
+
+
+def test_the_voltage_controller_is_recognised_by_its_usb_ids():
+    assert manager.AUTO_CONNECT_VID_PID[(0x303A, 0x1001)] == "GSC"
+
+
+def test_both_usb_boards_are_recognised_by_their_ids():
+    """The ESP32 controller and the CH343 relay board need no [devices] line."""
+    devices = _manager()
+
+    assert devices._type_for_port({'vid': 0x303A, 'pid': 0x1001}) == "GSC"
+    assert devices._type_for_port({'vid': 0x1A86, 'pid': 0x55D3}) == "RLB"
+
+
+def test_a_devices_line_declares_a_type_the_name_cannot():
+    """OTH1 is not a name the station knows; [devices] says what it is."""
+    devices = _manager()
+    devices.bindings = [{'name': 'OTH1', 'type': 'GSC', 'port': 'COM16', 'params': {}}]
+
+    assert devices.type_of('OTH1') == 'GSC'
+    assert devices._missing_instruments(['OTH1']) == [('OTH1', 'GSC')]
+
+
+def test_a_bound_token_is_connected_on_its_own_port():
+    devices = _manager()
+    devices.bindings = [{'name': 'OTH1', 'type': 'GSC', 'port': 'COM16',
+                         'params': {'baudrate': 9600}}]
+    calls = _patch_connect(devices)
+
+    devices._discover_missing(['OTH1'])
+
+    assert calls == [('OTH1', 'GSC', 'COM16', {'baudrate': 9600})], calls
+
+
+def test_a_serial_controller_is_never_asked_who_it_is():
+    """It answers nothing, so *IDN? would only cost a timeout every 5 s."""
+    from devices import DeviceAdapter
+
+    adapter = DeviceAdapter('OTH1', 'Espressif', 'ESP32-S3', '', identify=False)
+    backend = _StubBackend()
+    adapter._backend = backend
+    adapter.port = 'COM16'
+
+    connected, detail = adapter.probe()
+
+    assert connected, detail
+    assert backend.writes == []
+
+
+def test_a_serial_controller_write_has_no_line_ending():
+    """The voltage controller is driven with write('9'), not write('9\\n')."""
+    from devices import SerialBackend
+
+    sent = []
+
+    class _Conn:
+        def write(self, data):
+            sent.append(data)
+
+    backend = SerialBackend('COM16', terminator='')
+    backend._conn = _Conn()
+    backend.write('9')
+
+    assert sent == [b'9'], sent
 
 
 def test_the_lcd_health_check_touches_the_port_without_writing():
@@ -323,8 +561,24 @@ if __name__ == '__main__':
     test_a_probe_that_throws_is_a_device_that_is_missing()
     test_two_tokens_that_name_one_instrument_are_probed_once()
     test_a_query_holds_the_connection_for_its_whole_exchange()
+    test_a_relay_board_on_a_com_port_is_spoken_to_with_modbus()
+    test_a_modbus_relay_board_reads_and_writes_its_channels()
+    test_a_binding_written_as_rlb_covers_rlb1()
+    test_a_program_devices_file_names_the_port()
+    test_a_token_the_program_does_not_mention_keeps_the_station_rule()
+    test_a_declared_vid_pid_is_resolved_to_its_port()
+    test_a_pinned_address_that_fails_is_not_replaced_by_discovery()
+    test_a_pinned_binding_that_fails_is_not_replaced_by_discovery()
+    test_describe_reports_where_each_part_came_from()
     test_the_lcd_module_is_recognised_from_its_usb_ids()
     test_an_unknown_usb_id_is_still_interviewed()
     test_the_lcd_token_names_the_lcd_device_type()
+    test_the_general_serial_controller_is_a_known_type()
+    test_the_voltage_controller_is_recognised_by_its_usb_ids()
+    test_both_usb_boards_are_recognised_by_their_ids()
+    test_a_devices_line_declares_a_type_the_name_cannot()
+    test_a_bound_token_is_connected_on_its_own_port()
+    test_a_serial_controller_is_never_asked_who_it_is()
+    test_a_serial_controller_write_has_no_line_ending()
     test_the_lcd_health_check_touches_the_port_without_writing()
     print('ALL TESTS PASSED')

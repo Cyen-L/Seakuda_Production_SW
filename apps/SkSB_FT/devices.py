@@ -16,6 +16,8 @@ import time
 
 import serial
 
+from relay_board import RelayBoard
+
 try:
     import pyvisa
 except Exception:  # pragma: no cover - a rig without VISA still drives serial devices
@@ -87,11 +89,15 @@ def parse_ups_packet(data: bytes) -> dict:
 class SerialBackend:
     """Raw serial transport; one line in, one line out."""
 
-    def __init__(self, port, baud=9600, timeout=0.2, encoding='utf-8'):
+    def __init__(self, port, baud=9600, timeout=0.2, encoding='utf-8',
+                 terminator='\n'):
         self.port = port
         self.baud = baud
         self.timeout = timeout
         self.encoding = encoding
+        # A line-based instrument wants the newline; a board that takes a bare value
+        # (the voltage controller is driven with write('9')) must not get one.
+        self.terminator = terminator
         self._conn = None
 
     def open(self):
@@ -116,7 +122,7 @@ class SerialBackend:
         self._conn.in_waiting
 
     def write(self, data: str):
-        self._conn.write((data + '\n').encode(self.encoding, errors='replace'))
+        self._conn.write((data + self.terminator).encode(self.encoding, errors='replace'))
 
     def write_bytes(self, data: bytes):
         """Send bytes exactly as given: no terminator, no encoding.
@@ -211,7 +217,7 @@ class DeviceAdapter:
     """A connected instrument: write/read/query over whichever backend its port needs."""
 
     def __init__(self, device_slot, manufacturer, model, serial_number, baud=9600,
-                 timeout=1.0, log_fn=None, identify=True):
+                 timeout=1.0, log_fn=None, identify=True, terminator='\n'):
         self.device_slot = device_slot
         self.manufacturer = manufacturer
         self.model = model
@@ -225,6 +231,8 @@ class DeviceAdapter:
         # False for a device that is not an instrument and must not be sent *IDN? -
         # an unknown line down its port is a command it may try to obey.
         self.identify = identify
+        # What goes after every text write; empty for a board that takes a bare value.
+        self.terminator = terminator
         self.lock = threading.RLock()
 
     # -- lifecycle ------------------------------------------------------
@@ -235,7 +243,8 @@ class DeviceAdapter:
                 self.close()
 
             if port.upper().startswith("COM"):
-                backend = SerialBackend(port, baud=self.baud, timeout=self.timeout)
+                backend = SerialBackend(port, baud=self.baud, timeout=self.timeout,
+                                        terminator=self.terminator)
             elif any(port.upper().startswith(prefix)
                      for prefix in ("USB", "GPIB", "TCPIP", "ASRL", "PXI", "VXI")):
                 backend = VisaBackend(port, resource_manager=resource_manager)
@@ -505,6 +514,101 @@ class USBRelay8Adapter:
         # The board takes a single all-channels frame, so this switches every relay
         # in one transaction instead of one frame per channel.
         self._relay.set_state("all", bool(on))
+        self._log(f"[{self.device_slot}] All relays {'on' if on else 'off'}")
+
+
+def relay_port_is_modbus(port) -> bool:
+    """True when a relay board's 'port' is a serial port rather than a HID serial.
+
+    The USB HID boards are addressed by the serial programmed into them (SkdR1) and
+    have no port at all; the Modbus boards are ordinary serial ports (COM5, or an
+    ASRL resource when VISA is what opened them).
+    """
+    text = (port or "").strip().upper()
+    return text.startswith("COM") or text.startswith("ASRL")
+
+
+class ModbusRelayAdapter:
+    """A relay board on a serial port, spoken to with Modbus RTU (CH343 USB-serial).
+
+    Ported from BTS's RelayAdapter. The board is kept open between steps, and its
+    read-back is not trusted for pass/fail: TOGGLE records the state it asked for,
+    because the Modbus read-back semantics have not been proven on the bench.
+    """
+
+    verify_readback = False
+
+    def __init__(self, device_slot: str, log_fn=None, channels: int = 8,
+                 slave: int = 1, baudrate: int = 9600, read_timeout: float = 0.2):
+        self.device_slot = device_slot
+        self._log = log_fn or (lambda _message: None)
+        self._channels = int(channels)
+        self._slave = int(slave)
+        self._baudrate = int(baudrate)
+        self._read_timeout = float(read_timeout)
+        self._board = None
+        self.port = None
+
+    # -- lifecycle ------------------------------------------------------
+
+    def open(self, port=None):
+        if port:
+            self.port = port
+        board = RelayBoard(self.port, slaveaddress=self._slave,
+                           channels=self._channels, baudrate=self._baudrate,
+                           read_timeout=self._read_timeout)
+        try:
+            # A board that does not answer is not connected; this also proves the
+            # slave address is right before anything is switched.
+            board.read_relay(1)
+        except Exception:
+            board.close()
+            raise
+        self._board = board
+        self._log(f"[{self.device_slot}] Modbus relay connected on {self.port}")
+
+    def close(self):
+        if self._board is not None:
+            self._board.close()
+            self._board = None
+        # Keep self.port: it is what the next open() needs.
+
+    @property
+    def is_connected(self) -> bool:
+        return self._board is not None
+
+    def probe(self):
+        """Read one channel - a Modbus read, never a command the board could obey."""
+        if self._board is None:
+            return False, "not connected"
+        try:
+            self._board.read_relay(1)
+        except Exception as exc:
+            return False, str(exc)
+        return True, f"Modbus relay board {self.port} ({self._channels} channels)"
+
+    # -- relays ---------------------------------------------------------
+
+    def set_channel(self, channel: int, on: bool):
+        if self._board is None:
+            raise RuntimeError(f"[{self.device_slot}] relay board is not connected")
+        self._board.set_relay(channel, bool(on))
+        self._log(f"[{self.device_slot}] Relay {channel} {'on' if on else 'off'}")
+
+    def read_channel(self, channel: int) -> bool:
+        if self._board is None:
+            raise RuntimeError(f"[{self.device_slot}] relay board is not connected")
+        state = self._board.read_relay(channel)
+        self._log(f"[{self.device_slot}] Relay {channel} state={state}")
+        return state
+
+    def set_all(self, on: bool):
+        if self._board is None:
+            raise RuntimeError(f"[{self.device_slot}] relay board is not connected")
+        if on:
+            self._board.open_all()
+        else:
+            self._board.close_all()
         self._log(f"[{self.device_slot}] All relays {'on' if on else 'off'}")
 
 

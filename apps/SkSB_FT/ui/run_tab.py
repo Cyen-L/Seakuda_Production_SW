@@ -215,6 +215,7 @@ class RunTab(QWidget):
         station.run_state_changed.connect(self.on_run_state_changed)
         station.run_finished.connect(self.on_run_finished)
         station.run_saved.connect(self.on_run_saved)
+        station.start_refused.connect(self.on_start_refused)
         station.wait_message.connect(self.on_wait_message)
 
     def on_program_ready(self, program):
@@ -317,6 +318,10 @@ class RunTab(QWidget):
     def on_wait_message(self, message):
         if message:
             self.status_label.setText(message)
+
+    def on_start_refused(self, message):
+        """Start did not begin - usually the program changed under the operator."""
+        self.status_label.setText(message)
 
     # ------------------------------------------------------------------
     # operator actions

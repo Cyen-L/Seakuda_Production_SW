@@ -21,6 +21,7 @@ from datetime import datetime
 
 import expressions as expr
 import paths
+import usb_ids
 from models import StepResult, TestRun, TestStep
 
 # Images a VISUAL_CHECK step may name, in the order they are looked for.
@@ -1071,34 +1072,11 @@ class TestRunner:
 
     @staticmethod
     def _usb_ids(vid_text, pid_text, command):
-        """The pair, with None for an empty half.
-
-        The base is chosen for the pair, not for each half - '0403:6001' has to read
-        as 0x0403:0x6001, not 0x0403:6001, or a station would silently wait for a
-        device that does not exist.
-        """
-        if not vid_text and not pid_text:
-            return None, None
-        if not vid_text:
-            return None, TestRunner._usb_id(pid_text, command)
-        if not pid_text:
-            return TestRunner._usb_id(vid_text, command), None
-
-        for base in (0, 16):
-            try:
-                return int(vid_text, base), int(pid_text, base)
-            except ValueError:
-                continue
-        raise Exception(f"WAIT_DEVICE ids must be numbers, got '{command}'")
-
-    @staticmethod
-    def _usb_id(text, command):
-        for base in (0, 16):
-            try:
-                return int(text, base)
-            except ValueError:
-                continue
-        raise Exception(f"WAIT_DEVICE ids must be numbers, got '{command}'")
+        """The pair, with None for an empty half; see usb_ids.py for the base rule."""
+        try:
+            return usb_ids.parse_pair(vid_text, pid_text)
+        except ValueError:
+            raise Exception(f"WAIT_DEVICE ids must be numbers, got '{command}'")
 
     # -- the button check ------------------------------------------------
 

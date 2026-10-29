@@ -18,8 +18,9 @@ import serial
 import serial.tools.list_ports
 
 import expressions
-from devices import (DeviceAdapter, MCPService, USBRelay8Adapter, VisaBackend,
-                     list_usb_relay_devices)
+import usb_ids
+from devices import (DeviceAdapter, MCPService, ModbusRelayAdapter, USBRelay8Adapter,
+                     VisaBackend, list_usb_relay_devices, relay_port_is_modbus)
 
 try:
     import pyvisa
@@ -28,7 +29,9 @@ except Exception:  # pragma: no cover
 
 # Instrument types the station can connect, and the prefix their auto-numbered
 # name carries (DMM1, PSU1, ...). The step table's Device column names them.
-DEVICE_TYPES = ("DMM", "UPS", "PSU", "ELD", "LCD", "RLB")
+# GSC is a general serial controller: it takes commands and answers none, so it can
+# only be pinned in [devices] (like the LCD, it is never discovered by itself).
+DEVICE_TYPES = ("DMM", "UPS", "PSU", "ELD", "LCD", "RLB", "GSC")
 
 # (manufacturer, model, device type) recognised on a port that identifies itself.
 # The USB relay boards are a special case: they have no port and do not answer
@@ -51,12 +54,25 @@ AUTO_CONNECT_RULES = (
 # pin the real one in [devices] ("LCD = LCD,COM7").
 AUTO_CONNECT_VID_PID = {
     (0x0403, 0x6001): "LCD",
+    # The voltage controller behind OTH1 is an ESP32-S3 on its own USB CDC
+    # (303A:1001, "USB Serial Device"): a general serial controller, which only takes
+    # commands. Found by its ids, it still needs [devices] to say which token it is.
+    (0x303A, 0x1001): "GSC",
+    # The relay box is a CH343 USB-serial (1A86:55D3, "USB-Enhanced-SERIAL CH343")
+    # spoken to with Modbus RTU on its COM port - see relay_board.py.
+    (0x1A86, 0x55D3): "RLB",
 }
 
 # Devices that must never be sent *IDN?: it is not an instrument, and an unknown
 # line through its serial port is a command it may try to obey. They are recognised
 # from the port descriptor instead, and the health check only touches the port.
-NO_IDENTIFICATION_TYPES = frozenset({"LCD"})
+# GSC is the same shape of device pinned outright in [devices]: a voltage controller
+# or the like, which only ever needs the port to be there.
+NO_IDENTIFICATION_TYPES = frozenset({"LCD", "GSC"})
+
+# Types whose commands go out exactly as written. The voltage controller behind GSC is
+# driven with write('9'), not write('9\n'); every other device here is line-based.
+NO_TERMINATOR_TYPES = frozenset({"GSC"})
 
 # Baud rates tried while identifying a serial port. Only the two rates this station's
 # instruments speak: every rate costs a timeout on a port that stays silent, and a
@@ -69,6 +85,7 @@ DEFAULT_PARAMS = {
     "PSU": {"baudrate": 9600, "timeout": 1.0},
     "ELD": {"baudrate": 9600, "timeout": 1.0},
     "LCD": {"baudrate": 9600, "timeout": 1.0},
+    "GSC": {"baudrate": 9600, "timeout": 1.0},
     "MCP": {"i2c_speed": 100000},
     "RLB": {"channels": 8},
 }
@@ -88,7 +105,7 @@ def token_type(token: str):
         return "MCP"
     for key, device_type in (("dmm", "DMM"), ("ups", "UPS"), ("psu", "PSU"),
                              ("eld", "ELD"), ("pwa", "PWA"), ("lcd", "LCD"),
-                             ("rlb", "RLB")):
+                             ("rlb", "RLB"), ("gsc", "GSC")):
         if key in normalized:
             return device_type
     return None
@@ -104,6 +121,10 @@ class DeviceManager:
     def __init__(self, log_fn=None, bindings=None):
         self.log = log_fn or (lambda _message, _level="INFO": None)
         self.bindings = list(bindings or [])
+        # The program's own devices.csv: token -> {'type', 'address', 'baud'}. It
+        # wins over [devices] and over discovery, and it only has to mention the
+        # tokens this program wires differently.
+        self.declared = {}
         self.adapters = {}
         self.types = {}
         self.available_ports = {}
@@ -287,15 +308,9 @@ class DeviceManager:
 
         info = self.available_ports.pop(port, None) or {'port': port}
         if device_type == "RLB":
-            # No *IDN? on a relay board: it is opened by the serial programmed into it.
-            adapter = USBRelay8Adapter(
-                name,
-                log_fn=lambda message: self.log(f"[Devices] {message}"),
-                channels=params.get('channels', 8),
-                port=port,
-            )
+            adapter = self._relay_adapter(name, port, params)
             try:
-                adapter.open()
+                adapter.open(port)
             except Exception as exc:
                 self.log(f"[Devices] {name} failed to open relay board {port}: {exc}",
                          "WARNING")
@@ -303,7 +318,7 @@ class DeviceManager:
                 return False
             self.adapters[name] = adapter
             self.types[name] = device_type
-            self.log(f"[Devices] {name} connected (USB relay board, serial={port})", "INFO")
+            self.log(f"[Devices] {name} connected (relay board on {port})", "INFO")
             return True
 
         adapter = DeviceAdapter(
@@ -315,6 +330,7 @@ class DeviceManager:
             timeout=params.get('timeout', 1.0),
             log_fn=lambda message: self.log(f"[Devices] {message}"),
             identify=device_type not in NO_IDENTIFICATION_TYPES,
+            terminator='' if device_type in NO_TERMINATOR_TYPES else '\n',
         )
         try:
             adapter.open(port, resource_manager=self._resource_manager())
@@ -332,9 +348,24 @@ class DeviceManager:
                  f"({adapter.manufacturer} {adapter.model})", "INFO")
         return True
 
+    def _relay_adapter(self, name, port, params):
+        """A relay board on a serial port speaks Modbus; the USB HID one is by serial."""
+        def log_fn(message):
+            self.log(f"[Devices] {message}")
+
+        channels = int(params.get('channels', 8))
+        if relay_port_is_modbus(port):
+            return ModbusRelayAdapter(
+                name, log_fn=log_fn, channels=channels,
+                slave=int(params.get('slave', 1)),
+                baudrate=int(params.get('baudrate', 9600)),
+                read_timeout=float(params.get('read_timeout', 0.2)),
+            )
+        return USBRelay8Adapter(name, log_fn=log_fn, channels=channels, port=port)
+
     def connect_named_device(self, token: str, port: str) -> bool:
-        """Connect a step table's device name to a port, using the type its name carries."""
-        device_type = token_type(token)
+        """Connect a step table's device name to a port, using its declared type."""
+        device_type = self.type_of(token)
         if device_type not in DEVICE_TYPES:
             self.log(f"[Devices] {token}: the name carries no device type", "ERROR")
             return False
@@ -356,6 +387,16 @@ class DeviceManager:
 
     # -- lookup ---------------------------------------------------------
 
+    def type_of(self, token: str):
+        """What kind of device a token names: the program's word, [devices], else its name."""
+        declared = (self.declared.get(token) or {}).get('type')
+        if declared:
+            return declared
+        for binding in self.bindings:
+            if binding['name'] == token:
+                return binding['type']
+        return token_type(token)
+
     def resolve_step_device_name(self, token: str):
         """Resolve a step table device token to a live connection name."""
         if not token:
@@ -364,7 +405,7 @@ class DeviceManager:
             return "MCP" if self.mcp.is_enabled() else None
         if token in self.adapters:
             return token
-        wanted = token_type(token)
+        wanted = self.type_of(token)
         if wanted:
             for name, device_type in self.types.items():
                 if device_type == wanted:
@@ -462,14 +503,33 @@ class DeviceManager:
         if not missing:
             return
 
-        missing_names = {token for token, _ in missing}
+        # The program's own devices.csv comes first: it names the port for the tokens
+        # this program wires differently, and a token it does not mention keeps
+        # falling through to [devices] and to discovery.
+        for token, device_type in missing:
+            declaration = self.declared.get(token) or {}
+            address = (declaration.get('address') or '').strip()
+            if not address:
+                continue
+            port = self._declared_port(address)
+            if not port:
+                continue      # declared but not attached: stay red, ask again next pass
+            self.connect_device(token, device_type, port,
+                                self._declared_params(declaration))
+
+        missing = self._missing_instruments(tokens)
+        if not missing:
+            return
 
         # An explicit binding wins over discovery: it names the port outright, and
         # may pin the baud rate for a device the station cannot interview.
-        for binding in self.bindings:
-            if binding['name'] in self.adapters or binding['name'] not in missing_names:
+        for token, device_type in missing:
+            if token in self.adapters:
                 continue
-            self.connect_device(binding['name'], binding['type'], binding['port'],
+            binding = self._binding_for(token)
+            if binding is None:
+                continue
+            self.connect_device(token, device_type, binding['port'],
                                 binding.get('params'))
 
         missing = self._missing_instruments(tokens)
@@ -477,12 +537,76 @@ class DeviceManager:
             return
 
         self.refresh_ports()
+        pinned = self._pinned_tokens(tokens)
         for token, device_type in missing:
-            if token in self.adapters:
+            if token in self.adapters or token in pinned:
                 continue
             port = self._find_port_for_type(device_type)
             if port:
                 self.connect_device(token, device_type, port)
+
+    def _pinned_tokens(self, tokens):
+        """Tokens whose port is named outright, so discovery must not substitute one.
+
+        A devices.csv address or a [devices] line says which device this is. If that
+        device is not there, connecting "whatever else answers as an RLB" would run
+        the test against the wrong board without saying so - so those tokens stay red.
+        """
+        pinned = set()
+        for token in tokens:
+            if (self.declared.get(token) or {}).get('address'):
+                pinned.add(token)
+            elif self._binding_for(token) is not None:
+                pinned.add(token)
+        return pinned
+
+    def describe(self, token):
+        """(type, type source, port, port source) - what the load log prints."""
+        declaration = self.declared.get(token) or {}
+        binding = next((line for line in self.bindings if line['name'] == token), None)
+        if declaration.get('type'):
+            type_text, type_source = declaration['type'], 'devices.csv'
+        elif binding is not None:
+            type_text, type_source = binding['type'], 'config.ini'
+        else:
+            type_text, type_source = token_type(token), 'name'
+
+        address = (declaration.get('address') or '').strip()
+        if address:
+            return type_text, type_source, address, 'devices.csv'
+        pinned = self._binding_for(token)
+        if pinned is not None:
+            return type_text, type_source, pinned['port'], 'config.ini'
+        return type_text, type_source, '', 'auto'
+
+    def _declared_port(self, address):
+        """The port a devices.csv address names: a COM/VISA/serial, or a <vid>:<pid>."""
+        if usb_ids.is_pair(address):
+            vid, pid = usb_ids.parse(address)
+            return self.find_port_by_vid_pid(vid, pid)
+        return address
+
+    @staticmethod
+    def _declared_params(declaration):
+        """The connect parameters a declaration pins; empty means the type's defaults."""
+        baud = declaration.get('baud')
+        return {'baudrate': baud} if baud else None
+
+    def _binding_for(self, token):
+        """The [devices] line that covers a token: by its name, or by its type.
+
+        One rig has one relay box, and its programs call it RLB in one step table and
+        RLB1 in another; a line written as RLB has to cover both.
+        """
+        for binding in self.bindings:
+            if binding['name'] == token:
+                return binding
+        wanted = self.type_of(token)
+        if wanted:
+            for binding in self.bindings:
+                if binding['name'].upper() == wanted:
+                    return binding
+        return None
 
     def _missing_instruments(self, tokens):
         """[(token, type)] for the instrument tokens with no live connection."""
@@ -490,7 +614,7 @@ class DeviceManager:
         for token in tokens:
             if is_mcp_token(token):
                 continue
-            device_type = token_type(token)
+            device_type = self.type_of(token)
             if device_type not in DEVICE_TYPES:
                 continue
             if not self.is_connected(token):

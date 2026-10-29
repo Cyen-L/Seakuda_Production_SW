@@ -37,6 +37,12 @@ TEST_STEPS_FOLDER = 'test_step'
 PROGRAM_FILE_NAME = 'test_step.csv'
 LIMITS_FILE_NAME = 'limits.csv'
 
+# The optional per-program device rules. A model folder keeps it beside its own
+# table; a table that sits on its own gets one named after the model, so two models
+# in one folder cannot share it by accident.
+DEVICES_FILE_NAME = 'devices.csv'
+DEVICES_SUFFIX = '.devices.csv'
+
 # The kind of run written to ft_result.test_type. The column says what was
 # tested, and the two values the table uses are PCBA (a board) and Functional
 # (a finished unit). [test] test_type names the folder too, in any case.
@@ -60,9 +66,16 @@ UI_DEFAULTS = {
 }
 
 
-def _read_config():
-    """Read config.ini, creating it with the defaults when it does not exist."""
+def _read_config(preserve_case=False):
+    """Read config.ini, creating it with the defaults when it does not exist.
+
+    `preserve_case` keeps keys as they are written, which [devices] needs: its keys
+    are the step table's Device names (OTH1, PSU1), and configparser lower-cases them
+    by default - a lower-cased binding never matches the token it names.
+    """
     config = configparser.ConfigParser()
+    if preserve_case:
+        config.optionxform = str
     if not Path(CONFIG_FILE).exists():
         config['database'] = DATABASE_DEFAULTS
         config['test'] = TEST_DEFAULTS
@@ -125,10 +138,12 @@ def load_test_config():
 
     steps_path = _find_program(model, test_type)
     limits_path = _find_limits(steps_path)
+    devices_path = _find_devices(steps_path, model)
 
     return {
         'steps_csv': _app_relative(steps_path),
         'limits_csv': _app_relative(limits_path) if limits_path else '',
+        'devices_csv': _app_relative(devices_path) if devices_path else '',
         'model': model,
         'test_type': _canonical_test_type(test_type),
     }
@@ -197,6 +212,24 @@ def _find_limits(steps_path):
         if folder == app_dir or folder.parent == folder:
             return None
         folder = folder.parent
+
+
+def _find_devices(steps_path, model):
+    """
+    The program's optional devices.csv, or None.
+
+    A model folder keeps it beside its own table (devices.csv); a table that sits on
+    its own gets one named after the model (905021.devices.csv), because the folder it
+    shares with the other models is not the program's own. Either name is accepted in
+    either place, so a program can be moved without renaming the file.
+    """
+    beside = steps_path.parent / DEVICES_FILE_NAME
+    named = steps_path.parent / f"{model}{DEVICES_SUFFIX}"
+    candidates = (beside, named) if steps_path.name == PROGRAM_FILE_NAME else (named, beside)
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def _app_relative(path) -> str:
@@ -271,7 +304,7 @@ def load_device_bindings():
     LCD module speaks 9600 8-N-1 unless this says otherwise.
     MCP2221 boards are found, never bound.
     """
-    config = _read_config()
+    config = _read_config(preserve_case=True)
     if 'devices' not in config:
         return []
 

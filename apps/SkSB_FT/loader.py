@@ -11,12 +11,17 @@ import os
 from typing import Dict, List, Tuple
 
 import paths
+import usb_ids
 from models import Limit, TestStep, is_expression, resolve_limit_by_name
 
 # The step table's columns, in the tester's own order.
 STEP_COLUMNS = ("Step", "Enabled", "Device", "Action", "Command", "ResponseFormat",
                 "RequiredPassedStep", "OnFail", "PassCriteria", "DelaySec", "OnDisplay",
                 "TestItem", "TestDescription")
+
+# The optional per-program device rules: one row per Device token this program wires
+# differently from the station's own rules. Address and Baud may be left out.
+DEVICE_FILE_COLUMNS = ("Device", "Type")
 
 # Actions this station implements. A program that names one that is not here is
 # refused at load time rather than failing halfway through a run.
@@ -187,6 +192,62 @@ def load_limits(limits_path) -> Dict[str, Limit]:
             raise ProgramError(
                 f"Invalid limit row {row_number} in {limits_path.name}: {exc}") from exc
     return limits
+
+
+def load_devices(devices_path) -> Dict[str, dict]:
+    """
+    The program's own device rules: token -> {'type', 'address', 'baud'}.
+
+    One row per Device token this program wires differently from the station:
+
+        Device,Type,Address,Baud
+        RLB1,RLB,COM14,
+        GSC,GSC,COM16,
+        DMM1,DMM,,
+
+    Address is optional - a COM port, a VISA resource, a <vid>:<pid> pair or a relay
+    board's serial - and empty means "find it by type". A token this file does not
+    mention keeps whatever the station's own rules say, so a program only lists what
+    is different about it. The type is checked against the station's drivers by the
+    caller, which is where they live.
+    """
+    devices = {}
+    seen = {}
+    for row_number, row in enumerate(read_csv_rows(devices_path, DEVICE_FILE_COLUMNS),
+                                     start=2):
+        token = (row.get('Device') or '').strip()
+        if not token:
+            raise ProgramError(f"Row {row_number}: Device is empty - it is the name "
+                               "the step table uses")
+        if token.lower() in seen:
+            raise ProgramError(f"Row {row_number}: {token} is already declared on "
+                               f"row {seen[token.lower()]}")
+        seen[token.lower()] = row_number
+
+        device_type = (row.get('Type') or '').strip().upper()
+        if not device_type:
+            raise ProgramError(f"Row {row_number}: {token} needs a Type")
+
+        address = (row.get('Address') or '').strip()
+        if address and ':' in address and '::' not in address \
+                and not usb_ids.is_pair(address):
+            raise ProgramError(
+                f"Row {row_number}: {token} Address '{address}' has more than one ':' - "
+                "a USB id pair is '<vid>:<pid>', and a VISA resource uses '::'")
+        if address and usb_ids.is_pair(address):
+            try:
+                usb_ids.parse(address)
+            except ValueError as exc:
+                raise ProgramError(f"Row {row_number}: {token} Address: {exc}")
+
+        baud_text = (row.get('Baud') or '').strip()
+        if baud_text and not baud_text.isdigit():
+            raise ProgramError(f"Row {row_number}: {token} Baud must be a whole "
+                               f"number, got '{baud_text}'")
+
+        devices[token] = {'type': device_type, 'address': address,
+                          'baud': int(baud_text) if baud_text else None}
+    return devices
 
 
 def named_limits_used(steps: List[TestStep]) -> List[str]:

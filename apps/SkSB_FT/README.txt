@@ -39,9 +39,40 @@ those two settings:
 A station set to model 905021 therefore cannot be pointed at another model's
 program, and a scanned unit of another model is refused.
 
+What the program needs - devices.csv
+------------------------------------
+A program may carry its own device rules beside the step table:
+
+    test_step\<test_type>\<model>\devices.csv       a model folder
+    test_step\<test_type>\<model>.devices.csv       a table that sits on its own
+
+One row per Device token this program wires differently from the station:
+
+    Device,Type,Address,Baud
+    RLB1,RLB,1A86:55D3,
+    GSC,GSC,303A:1001,
+    DMM1,DMM,,
+
+  Type     DMM, PSU, ELD, UPS, LCD, RLB - or GSC (a plain board that only takes
+           commands: never sent *IDN?, and its writes carry no line ending).
+  Address  Where the device is, or empty to find it by type. Write the USB id pair
+           (1A86:55D3, 303A:1001) rather than a COM number: the port changes when a
+           cable is moved, the ids do not. Also accepted: a COM port (COM4), a VISA
+           resource (USB0::0x1AB1::...::INSTR) or a relay board's serial (SkdR1).
+           Either half of an id pair may be left out.
+  Baud     Optional; the type's default is used when it is empty.
+
+The program's file wins over [devices] in config.ini, which wins over auto-connect
+and the USB-id rules. A token the file does not mention keeps whatever the station
+says, so a program only lists what is different about it - and two programs on one
+station can wire the same instrument to different ports.
+
   [devices]       optional: pin a device to a port when it cannot be found
-                  automatically. A relay box is pinned by the serial programmed
-                  into the board (RLB = RLB,SkdR1)
+                  automatically; a program's own devices.csv wins over this. A
+                  relay box is pinned by the serial programmed into the board
+                  (RLB = RLB,SkdR1). A plain board that only takes
+                  commands - nothing to ask it, no line ending on what it is sent -
+                  is GSC (general serial controller), pinned here: OTH1 = GSC,COM16
   [ui]
       start_on_scan  true (default) starts the run from the scan; false waits for
                   Start so the unit can be looked at first
@@ -132,9 +163,12 @@ that is not there fails the step and says which folders were searched - it is ne
 skipped.
 
 TOGGLE switches a relay on the RLB board named by the Device column: '3,ON',
-'3,OFF', or 'all,OFF'. The board reports its real relay state, so a channel that
-did not switch fails the step instead of being recorded as if it had. The USB HID
-board is opened per step and closed straight after.
+'3,OFF', or 'all,OFF'. An RLB on a COM port is a Modbus RTU board (CH343 USB-serial,
+8 or 32 channels, slave address 1 and 9600 unless [devices] says otherwise); one
+addressed by a serial number such as SkdR1 is the dcttech USB HID board. The HID
+board reports its real relay state, so a channel that did not switch fails the step;
+the Modbus board is recorded as asked, because its read-back has not been proven on
+the bench. The HID board is opened per step and closed straight after.
 
 
 Sending a binary frame

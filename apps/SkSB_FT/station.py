@@ -18,6 +18,7 @@ import config
 import database
 import loader
 import offline
+import paths
 import tasks
 from manager import DeviceManager
 from models import TestRun
@@ -77,6 +78,7 @@ class Station(QObject):
     run_state_changed = pyqtSignal(bool)      # True while a run is active
     run_finished = pyqtSignal(object, str)    # (TestRun, status)
     run_saved = pyqtSignal(bool, str)         # (ok, message)
+    start_refused = pyqtSignal(str)           # why a Start did not begin
     wait_message = pyqtSignal(str)
     employees_ready = pyqtSignal(object)      # [(id, name)]
     unit_resolved = pyqtSignal(object, str)   # (item row or None, message)
@@ -87,6 +89,7 @@ class Station(QObject):
         self.limits = {}
         self.device_tokens = []
         self.program_name = ""
+        self.program_changed = False
         self.test_type = ""
         self.expected_model = ""
 
@@ -209,8 +212,19 @@ class Station(QObject):
             self._last_flush_error = message
             self.log_entry.emit("Database", "Queued results still waiting", message)
 
-    def load_program(self) -> bool:
-        """Load the step table and its limits named by config.ini."""
+    def load_program(self, reload=False) -> bool:
+        """Load the program's files; on a reload, say whether its wiring changed.
+
+        Called at startup and again before every run: an operator who edits the step
+        table or devices.csv on the rig expects the next Start to use it, not a
+        restart. `program_changed` is set when a reload moved a token, a device rule or
+        the program itself - the caller then has to let the panel settle first.
+        """
+        previous_tokens = list(self.device_tokens)
+        previous_program = self.program_name
+        previous_declared = dict(self.manager.declared)
+        previous_bindings = list(self.manager.bindings)
+
         try:
             test_config = config.load_test_config()
             bindings = config.load_device_bindings()
@@ -218,7 +232,17 @@ class Station(QObject):
             self.program_error.emit(f"config.ini: {exc}")
             return False
 
+        declared = {}
+        devices_name = test_config.get('devices_csv') or ''
+        if devices_name:
+            try:
+                declared = loader.load_devices(paths.resolve_app_path(devices_name))
+            except (loader.ProgramError, OSError) as exc:
+                self.program_error.emit(f"{devices_name}: {exc}")
+                return False
+
         self.manager.bindings = bindings
+        self.manager.declared = declared
 
         try:
             steps, limits, missing_limits = loader.load_program(
@@ -234,12 +258,39 @@ class Station(QObject):
         self.test_type = test_config['test_type']
         self.expected_model = test_config['model']
 
-        self.log_entry.emit("Program", "Loaded", f"{self.program_name} "
-                                                f"({len([s for s in steps if s.enabled])} steps)")
+        self.program_changed = bool(
+            reload and (sorted(previous_tokens) != sorted(self.device_tokens)
+                        or previous_program != self.program_name
+                        or declared != previous_declared
+                        or bindings != previous_bindings))
+
+        self.log_entry.emit("Program", "Reloaded" if reload else "Loaded",
+                            f"{self.program_name} "
+                            f"({len([s for s in steps if s.enabled])} steps)")
         if missing_limits:
             self.log_entry.emit(
                 "Program", "Limits missing",
                 "no value in the limits file for: " + ", ".join(missing_limits))
+
+        if reload and not self.program_changed:
+            # The same program, read again: the steps and limits are fresh, and the
+            # panel has nothing to rebuild.
+            return True
+
+        unknown = [token for token in self.device_tokens
+                   if not self.manager.type_of(token)]
+        if unknown:
+            self.log_entry.emit(
+                "Program", "Device type unknown",
+                f"{', '.join(unknown)} - the name does not say what kind of device it "
+                "is; declare it in devices.csv or [devices]")
+        for token in self.device_tokens:
+            device_type, type_source, port, port_source = self.manager.describe(token)
+            self.log_entry.emit(
+                "Program", token,
+                f"type={device_type or '?'} ({type_source}), "
+                f"port={port or 'auto'} ({port_source})")
+
         self.program_ready.emit({
             'name': self.program_name,
             'steps': steps,
@@ -293,6 +344,22 @@ class Station(QObject):
         """Build the run from the loaded program and hand it to the runner."""
         if self.is_run_active():
             return False
+
+        # Read the program's files again: an operator who edits a step table or a
+        # devices.csv on the rig expects the next Start to use it, not a restart.
+        # A file the station cannot read is reported by program_error.
+        if not self.load_program(reload=True):
+            return False
+        if self.program_changed:
+            # The tokens, the program or a device rule moved: let the health check
+            # settle the panel again rather than starting against a stale one.
+            for name in list(self.manager.adapters):
+                self.manager.disconnect_device(name)
+            self.start_refused.emit(
+                "the program's devices changed - the panel is checking them; "
+                "press Start again")
+            return False
+
         if not self.steps:
             self.log_entry.emit("Run", "Start refused", "no test program loaded")
             return False
