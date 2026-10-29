@@ -165,6 +165,66 @@ def test_a_probe_that_throws_is_a_device_that_is_missing():
     assert devices.check(["PSU1"]) == {"PSU1": (False, "boom")}
 
 
+def test_two_tokens_that_name_one_instrument_are_probed_once():
+    """'PSU1' in one row and 'PSU' in another are one instrument, not two.
+
+    Asking it twice put two *IDN? down one session; one reply came back between them,
+    the other read waited out the VISA timeout (VI_ERROR_TMO) and the health check
+    dropped the connection the first token was still using.
+    """
+    devices = _manager()
+    adapter = _StubAdapter("PSU1")
+    devices.adapters["PSU1"] = adapter
+    devices.types["PSU1"] = "PSU"
+
+    results = devices.check(["PSU1", "PSU"])
+
+    assert adapter.calls == 1, adapter.calls
+    assert results == {"PSU1": (True, "stub"), "PSU": (True, "stub")}, results
+
+
+def test_a_query_holds_the_connection_for_its_whole_exchange():
+    """One query is one write+read: a second query must not slip in between."""
+    import threading
+
+    from devices import DeviceAdapter
+
+    class _Session:
+        """A session whose read fails if another write landed after its own."""
+
+        def __init__(self):
+            self.pending = 0
+            self._lock = threading.Lock()
+
+        def write(self, _data):
+            with self._lock:
+                self.pending += 1
+            time.sleep(0.05)
+
+        def read(self, _n=None):
+            with self._lock:
+                if self.pending != 1:
+                    raise RuntimeError("VI_ERROR_TMO")
+                self.pending -= 1
+            return "IDN"
+
+    adapter = DeviceAdapter("DMM1", "Rigol Technologies", "DM3058E", "A1")
+    adapter._backend = _Session()
+
+    answers = []
+
+    def ask():
+        answers.append(adapter.query("*IDN?", delay=0))
+
+    threads = [threading.Thread(target=ask) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert answers == ["IDN", "IDN"], answers
+
+
 def test_the_lcd_module_is_recognised_from_its_usb_ids():
     """1027:24577 is the FTDI adapter; nothing is sent to the port to find that out."""
     port = _PortInfo("COM9", description="USB Serial Port (COM9)",
@@ -184,6 +244,29 @@ def test_an_unknown_usb_id_is_still_interviewed():
         devices.refresh_ports()
 
         assert patched.probes == len(manager.PROBE_BAUDS), patched.probes
+
+
+def test_the_relay_token_names_the_relay_device_type():
+    """A relay token that resolves to no type is never connected at all."""
+    assert manager.token_type("RLB") == "RLB"
+    assert manager.token_type("RLB1") == "RLB"
+    assert "RLB" in manager.DEVICE_TYPES
+
+
+def test_a_relay_board_is_offered_by_its_serial_and_wanted():
+    """The board has no port and no *IDN?: its programmed serial is what is offered."""
+    with _Patched([]):
+        devices = _manager()
+        original = manager.list_usb_relay_devices
+        manager.list_usb_relay_devices = lambda: ["SkdR1"]
+        try:
+            ports = devices.refresh_ports()
+        finally:
+            manager.list_usb_relay_devices = original
+
+        assert "SkdR1" in ports
+        assert devices._type_for_port(ports["SkdR1"]) == "RLB"
+        assert devices._missing_instruments(["RLB1"]) == [("RLB1", "RLB")]
 
 
 def test_the_lcd_token_names_the_lcd_device_type():
@@ -238,6 +321,8 @@ if __name__ == '__main__':
     test_only_the_short_baud_list_is_swept()
     test_the_devices_are_asked_in_parallel()
     test_a_probe_that_throws_is_a_device_that_is_missing()
+    test_two_tokens_that_name_one_instrument_are_probed_once()
+    test_a_query_holds_the_connection_for_its_whole_exchange()
     test_the_lcd_module_is_recognised_from_its_usb_ids()
     test_an_unknown_usb_id_is_still_interviewed()
     test_the_lcd_token_names_the_lcd_device_type()

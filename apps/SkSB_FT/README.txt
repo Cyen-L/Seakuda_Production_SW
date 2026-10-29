@@ -205,6 +205,37 @@ separator. A comma inside the marker itself is fine either way. A marker split
 over two reads is still found, and Stop works while the hint is up.
 
 
+Scripting steps
+---------------
+SCRIPTING runs a Python file from scripts\ beside the exe, in the station's own
+process, so the script can use the instruments the program has already connected:
+
+    1,1,,SCRIPTING,"flash_bootloader,DTG_custome_bootloader_V4.bin",,,RUN,,0,1,Flash,Flash
+
+The Command column is `<script name>[,<arg>,...]`, and the name maps to
+`scripts\<name>.py` - no extension in the table. Quote the value: its commas are
+CSV separators. The Device column stays empty - the step brings no device of its own
+to the start gate.
+
+These names are already set when the script starts:
+
+    args            the arguments from the Command column, as a list of strings
+    metadata        the run's own dict (ProductSerial, WorkOrder, ...)
+    device_manager  the connected adapters, e.g. device_manager.get_adapter("PSU1")
+    log("...")      one line on the Log page
+
+Whatever the script prints becomes the step's response in ft_detail. sys.exit(0)
+means PASS; any other exit code means FAIL, and an exception fails the step with
+its message. A script that is not there fails the step and names the file it looked
+for, and the name may not point outside scripts\.
+
+The script runs on the runner thread and cannot be interrupted: one that never
+returns holds the run, and Stop is only acted on once it does. There is no timeout.
+
+build.bat copies scripts\ into the release beside the exe, so giving a station a
+new script is a folder copy, not a rebuild. scripts\example.py is a starting point.
+
+
 Waiting for a device to be plugged in
 -------------------------------------
 WAIT_DEVICE holds the run until a serial device with a given USB id is there. The
@@ -289,6 +320,35 @@ debug is switched off again.
 `[debug] connection_check = false` drops the gate only: the five-second check still
 runs and the Connection panel still paints what is really there, but Start is not
 held back by it. A released station always waits for every device.
+
+
+PCBA mode - testing boards at the supplier's site
+-------------------------------------------------
+PCBA boards are tested at the supplier's site, and the station network is not
+reachable from there. `[test] test_type = PCBA` therefore switches the station off
+the database by itself - there is no second switch to set, and a copy handed to the
+supplier cannot upload anything:
+
+  * the operator, product id and work order are not recorded: the page shows those
+    three fields disabled, and the scanned serial is taken on trust (there is no
+    item table to look it up in). The program's [test] model is the board's model,
+  * no employee list, no unit lookup, no upload queue and no flush timer - the
+    station never opens a connection, so it starts in seconds and the Log page is
+    not filled with "Database Error",
+  * each run is written as one CSV beside the boards:
+    data\pcba\<model>\<serial>_r<revision>.csv. The columns are the tester's own step
+    log (Step, Timestamp, Device, ..., TestDescription), and the revision the run was
+    made under rides in the file name - the columns have nowhere to keep it. A board
+    tested again keeps its first file: the later run is
+    data\pcba\<model>\<timestamp>_<serial>_r<revision>.csv.
+
+Everything else is unchanged: the same devices must be green, the same steps run,
+and the same limits decide PASS/FAIL. The title bar reads "[PCBA - OFFLINE]" and the
+Run page carries a banner, so a station that never uploads cannot be mistaken for
+one that does. [debug] and PCBA together are a misconfiguration: PCBA decides where
+the result goes, and the device gate and step pause stay on regardless - a copy left
+with [debug] enabled still tests against real instruments and never holds after a
+step. The log says so at start.
 
 
 Logs

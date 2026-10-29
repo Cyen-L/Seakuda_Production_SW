@@ -12,10 +12,12 @@ import sys
 import tempfile
 import time
 import unittest
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import loader  # noqa: E402
+import paths  # noqa: E402
 from models import Limit, TestRun  # noqa: E402
 from runner import TestRunner  # noqa: E402
 
@@ -845,6 +847,85 @@ class WaitDeviceTests(unittest.TestCase):
 
         self.assertEqual(run.results[0].result, "FAIL")
         self.assertIn("vid", run.results[0].info.lower())
+
+
+class ScriptingTests(unittest.TestCase):
+    """SCRIPTING: a Python file in scripts/ runs on the runner thread."""
+
+    def setUp(self):
+        self._temp = tempfile.TemporaryDirectory(prefix="sksb_ft_scripts_")
+        self.root = Path(self._temp.name)
+        self._app_dir = paths.app_dir
+        paths.app_dir = lambda: self.root
+        (self.root / "scripts").mkdir()
+
+    def tearDown(self):
+        paths.app_dir = self._app_dir
+        self._temp.cleanup()
+
+    def write_script(self, name, body):
+        (self.root / "scripts" / f"{name}.py").write_text(body, encoding="utf-8")
+
+    def run_script(self, command, metadata=None):
+        return run_program([f'1,1,,SCRIPTING,"{command}",,,STOP,,0,1,Flash,Run it'],
+                           FakeManager(), metadata=metadata)
+
+    def test_a_script_that_exits_zero_passes_and_keeps_its_output(self):
+        self.write_script("hello", "import sys\nprint('got', sys.argv[1:])\n")
+
+        run = self.run_script("hello,3.3,5")
+
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(run.results[0].response, "got ['3.3', '5']")
+
+    def test_the_script_sees_the_run_and_the_devices(self):
+        self.write_script(
+            "probe",
+            "print(metadata.get('ProductSerial'))\n"
+            "print(device_manager.get_adapter('PSU1') is not None)\n"
+            "print(','.join(args))\n")
+
+        run = run_program([f'1,1,,SCRIPTING,"probe,a,b",,,STOP,,0,1,Flash,Run it'],
+                          FakeManager(instruments={"PSU1": FakeInstrument()}),
+                          metadata={"ProductSerial": "BOARD1"})
+
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(run.results[0].response, "BOARD1\nTrue\na,b")
+
+    def test_a_non_zero_exit_fails_the_step(self):
+        self.write_script("nope", "import sys\nsys.exit(3)\n")
+
+        run = self.run_script("nope")
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("failed (exit 3)", run.results[0].info)
+
+    def test_a_missing_script_names_the_file_it_looked_for(self):
+        run = self.run_script("absent")
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("absent.py", run.results[0].info)
+        self.assertIn("scripts", run.results[0].info)
+
+    def test_a_script_that_raises_fails_with_its_message(self):
+        self.write_script("boom", "raise RuntimeError('relay stuck')\n")
+
+        run = self.run_script("boom")
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("boom.py raised: relay stuck", run.results[0].info)
+
+    def test_a_step_without_a_script_name_is_refused(self):
+        run = run_program(["1,1,,SCRIPTING,,,,STOP,,0,1,Flash,Run it"], FakeManager())
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("requires a script name", run.results[0].info)
+
+    def test_a_script_name_may_not_point_outside_the_folder(self):
+        run = self.run_script("../evil")
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("must be a file in scripts", run.results[0].info)
 
 
 class LimitModelTests(unittest.TestCase):

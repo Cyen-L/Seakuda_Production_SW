@@ -122,6 +122,14 @@ class ProgramPathTests(_TempApp):
         self.write_config(model="905021", test_type="pcba")
         self.assertEqual(config.load_test_config()["test_type"], "PCBA")
 
+    def test_the_kind_of_test_is_read_before_the_program_is_found(self):
+        """The Run page asks this while it is built, so it cannot need the step table."""
+        self.write_config(model="410028", test_type="pcba")
+        self.assertEqual(config.test_type(), "PCBA")
+
+        self.write_config(model="410028", test_type="burn-in")
+        self.assertEqual(config.test_type(), "")
+
     def test_an_unknown_test_type_is_refused(self):
         self.write_step_table("test_step/burn-in/905021.csv")
         self.write_config(model="905021", test_type="burn-in")

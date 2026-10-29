@@ -311,9 +311,14 @@ class DeviceAdapter:
             return read_available()
 
     def query(self, data: str, delay=0.1) -> str:
-        self.write(data)
-        time.sleep(delay)
-        return self.read()
+        # One query is one exchange, so the lock is held across the write and the read.
+        # Two callers that only lock each half can put two *IDN? down one session and
+        # split the single reply between them - the one that finds the input empty then
+        # waits out the whole VISA timeout and reports VI_ERROR_TMO.
+        with self.lock:
+            self.write(data)
+            time.sleep(delay)
+            return self.read()
 
     def read_ups_value(self, field_name: str, should_abort=None):
         with self.lock:

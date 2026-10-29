@@ -20,9 +20,14 @@ class MainWindow(QMainWindow):
                             min(PREFERRED_SIZE[1], screen.height()))
 
         self.station = Station(self)
-        # A debug station keeps its results on this PC; the title has to say so, because
-        # from the Run page alone the two look the same.
-        self.setWindowTitle(f"{APP_TITLE} [DEBUG]" if self.station.debug else APP_TITLE)
+        # A station that never uploads keeps its results on this PC; the title has to say
+        # so, because from the Run page alone the two look the same.
+        if self.station.offline:
+            self.setWindowTitle(f"{APP_TITLE} [PCBA - OFFLINE]")
+        elif self.station.debug:
+            self.setWindowTitle(f"{APP_TITLE} [DEBUG]")
+        else:
+            self.setWindowTitle(APP_TITLE)
 
         self.tab_widget = QTabWidget()
         self.setCentralWidget(self.tab_widget)

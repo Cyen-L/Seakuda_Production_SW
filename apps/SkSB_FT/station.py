@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import threading
 from datetime import datetime
+from pathlib import Path
 
 from PyQt5.QtCore import QObject, QThread, QTimer, pyqtSignal
 from PyQt5.QtWidgets import QApplication, QWidget
@@ -93,17 +94,27 @@ class Station(QObject):
         # station behaves differently, and the pages ask as they are built.
         try:
             self.debug = config.debug_enabled()
+            # PCBA boards are tested at the supplier's site, where the station network is
+            # not reachable: [test] test_type alone turns the database off for them, so a
+            # copy cannot be handed out that uploads half a batch. Read here, with the
+            # other switches, because the pages are built from it (see offline.py).
+            self.offline = config.test_type() == 'PCBA'
             # Debug may drop the green-devices gate. A released station never does: the
             # devices are the test, and a run against a missing instrument is worthless.
-            self.check_connections = not self.debug or config.connection_check()
+            # PCBA is a released station too, so nothing debug leaves on can relax it -
+            # a copy left with [debug] enabled must still test against real instruments.
+            self.check_connections = (True if self.offline
+                                      else not self.debug or config.connection_check())
             self.start_on_scan = config.start_on_scan()
             # Step-through is a debug tool too: it is what makes a run stop so the
             # sequence can be watched, and a released station must never hold.
-            self.pause_each_step = self.debug and config.pause_each_step()
+            self.pause_each_step = (self.debug and config.pause_each_step()
+                                    and not self.offline)
         except Exception:
             # A broken config.ini is reported by load_program, where the operator can
             # see it; until then, behave like a released station.
             self.debug = False
+            self.offline = False
             self.check_connections = True
             self.start_on_scan = True
             self.pause_each_step = False
@@ -154,10 +165,6 @@ class Station(QObject):
             lambda error: self.log_entry.emit("Devices Error", error, ""))
         self._monitor.start()
         if self.debug:
-            # No database to ask and nothing to upload to: the operator is fixed, and the
-            # flush timer stays off so a run cannot be offered for upload behind the
-            # operator's back. Any queue left by an earlier session waits for debug to
-            # be switched off.
             self.log_entry.emit("Debug", "Debug mode enabled",
                                 "results are written to data/debug and never uploaded")
             if not self.check_connections:
@@ -165,6 +172,18 @@ class Station(QObject):
                                     "Start does not wait for the devices; the panel still "
                                     "shows what is really connected")
             self.employees_ready.emit([(DEBUG_OPERATOR, DEBUG_OPERATOR)])
+        if self.offline:
+            self.log_entry.emit("PCBA", "PCBA mode - no database",
+                                f"each board's result is written to data/{offline.PCBA_DIR} "
+                                "as one CSV and is never uploaded")
+            if self.debug:
+                self.log_entry.emit("PCBA", "Debug is also on",
+                                    "PCBA decides where the result goes; the debug files "
+                                    "are not written")
+        if self.debug or self.offline:
+            # No database to ask and nothing to upload to: the flush timer stays off, so
+            # a run cannot be offered for upload behind the operator's back. Any queue
+            # left by an earlier session waits for a station that has a database again.
             return
         self.refresh_employees()
         # Anything left on disk by an earlier session goes first, then the timer keeps up.
@@ -336,6 +355,11 @@ class Station(QObject):
         # made under even if config.ini is edited before it reaches the database.
         revision_ver = config.revision()
 
+        if self.offline:
+            self._save_pcba_run(test_run.metadata.get('ProductSerial') or "",
+                                produced_time, details, revision_ver)
+            return
+
         if self.debug:
             self._save_debug_run(employee_id, test_run.metadata.get('ProductSerial') or "",
                                  produced_time, passed, details, revision_ver)
@@ -354,6 +378,17 @@ class Station(QObject):
                                       details, revision_ver)
 
         tasks.run_in_background(work, self._saved, failed, parent=self)
+
+    def _save_pcba_run(self, serial, produced_time, details, revision_ver):
+        """PCBA is tested off-site: the run is a CSV that goes back with the boards."""
+        try:
+            path = offline.pcba_run(self.expected_model, serial, produced_time, details,
+                                    revision_ver)
+        except Exception as exc:
+            self.run_saved.emit(False, f"the PCBA result could not be written: {exc}")
+            return
+        self.log_entry.emit("PCBA", "Result written", path)
+        self.run_saved.emit(True, f"PCBA result written to {Path(path).name}")
 
     def _save_debug_run(self, employee_id, serial, produced_time, passed, details,
                         revision_ver):
@@ -425,7 +460,7 @@ class Station(QObject):
 
     def resolve_unit(self, serial):
         """Look the scanned serial up and report the unit, or why it cannot run."""
-        if self.debug:
+        if self.debug or self.offline:
             self._unit_from_serial(serial)
             return
 
@@ -436,13 +471,15 @@ class Station(QObject):
         tasks.run_in_background(work, self._unit_ok, self._query_failed, parent=self)
 
     def _unit_from_serial(self, serial):
-        """Debug mode: there is no item table, so the serial the operator typed is the unit.
+        """There is no item table to look the serial up in: the scanned serial is the unit.
 
-        The program's model is carried in as the unit's, and nothing is compared: a
-        mismatch test against a unit that was never looked up would only be theatre.
+        Debug has no database at all; a PCBA run happens at the supplier's site, where
+        the same is true. The program's model is carried in as the unit's, and nothing
+        is compared: a mismatch test against a unit that was never looked up would only
+        be theatre.
         """
         model = self.expected_model
-        self.log_entry.emit("Debug", "Unit taken on trust",
+        self.log_entry.emit("PCBA" if self.offline else "Debug", "Unit taken on trust",
                             f"{serial} - not looked up" +
                             (f" (program expects {model})" if model else ""))
         self.unit_resolved.emit(

@@ -31,6 +31,12 @@ model = 905021
 
 # The kind of test, which is also the folder under test_step\ and what
 # ft_result.test_type records: PCBA (a board) or Functional (a finished unit).
+#
+# PCBA also switches the station off the database by itself, with no other setting:
+# boards are tested at the supplier's site, so the operator, product id and work
+# order are not recorded (the page shows them disabled), the scanned serial is taken
+# on trust, and each run is written to data\pcba\<model>\<serial>_r<revision>.csv
+# instead of ft_result. Nothing is ever uploaded from there.
 test_type = Functional
 
 # The named limits the PassCriteria column refers to come from limits.csv in the

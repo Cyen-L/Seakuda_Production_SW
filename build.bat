@@ -329,4 +329,9 @@ if exist "test_step" (
 ) else (
     echo WARNING: no test_step folder - the released station will have no test program.
 )
+if exist "scripts" (
+    echo Copying scripts - the files a SCRIPTING step runs...
+    robocopy "scripts" "%RELEASE_DIR%\scripts" /E /NFL /NDL /NJH /NJS /NP >nul
+    if errorlevel 8 exit /b 1
+)
 exit /b 0

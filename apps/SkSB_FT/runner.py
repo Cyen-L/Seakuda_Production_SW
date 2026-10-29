@@ -9,11 +9,14 @@ widget, so station.py can marshal those callbacks onto the GUI thread.
 """
 from __future__ import annotations
 
+import io
 import os
 import re
 import struct
+import sys
 import threading
 import time
+from contextlib import redirect_stdout
 from datetime import datetime
 
 import expressions as expr
@@ -22,6 +25,10 @@ from models import StepResult, TestRun, TestStep
 
 # Images a VISUAL_CHECK step may name, in the order they are looked for.
 VISUAL_CHECK_SUFFIXES = (".png", ".jpg", ".jpeg", ".bmp")
+
+# A SCRIPTING step runs scripts/<name>.py from beside the executable, so a station
+# can be given a new script by copying the folder - nothing to rebuild.
+SCRIPTS_FOLDER = "scripts"
 
 # The BUTTON_CHECK hint: two pictures of the button to press, held for these long and
 # swapped over and over until the board reports the press. The names are fixed because
@@ -126,6 +133,7 @@ class TestRunner:
         "INPUT": "_run_input_step",
         "CONFIRM": "_run_confirm_step",
         "VISUAL_CHECK": "_run_visual_check_step",
+        "SCRIPTING": "_run_scripting_step",
     }
 
     def __init__(self, device_manager, log_fn, on_step, on_progress, on_finished,
@@ -1288,6 +1296,73 @@ class TestRunner:
         else:
             result.result = "FAIL"
             result.info = f"Operator failed {image_path.name}"
+
+    def _run_scripting_step(self, step, result, limits=None):
+        """Run scripts/<name>.py in-process, so it can use this station's devices.
+
+        Ported from BTS. The script sees the connected adapters as `device_manager`,
+        the run's own `metadata` (ProductSerial, ...), its arguments as `args` (and
+        sys.argv), and writes to the Log page with `log(msg)`. Whatever it prints is
+        the step's response; sys.exit(0) is PASS and any other exit code is FAIL.
+
+        It runs on the runner thread and cannot be interrupted: a script that never
+        returns holds the run, and Stop is only acted on once it does.
+        """
+        name, args = self._parse_scripting_command(step.command)
+        script_path = paths.app_dir() / SCRIPTS_FOLDER / f"{name}.py"
+        if not script_path.is_file():
+            raise Exception(f"script not found: {script_path}")
+
+        try:
+            compiled = compile(script_path.read_text(encoding="utf-8"),
+                               str(script_path), "exec")
+        except OSError as exc:
+            raise Exception(f"script {script_path.name} could not be read: {exc}")
+
+        active_run = self._active_run
+        namespace = {
+            "__name__": "__main__",
+            "__file__": str(script_path),
+            "args": args,
+            "metadata": active_run.metadata if active_run else {},
+            "device_manager": self.device_manager,
+            "log": lambda message: self._log(f"[Script:{name}] {message}", "INFO"),
+        }
+
+        self._log(f"[Runner] Running script {script_path.name} args={args}", "INFO")
+        output = io.StringIO()
+        saved_argv = sys.argv
+        sys.argv = [str(script_path), *args]
+        try:
+            with redirect_stdout(output):
+                exec(compiled, namespace)
+            exit_code = 0
+        except SystemExit as exc:
+            code = exc.code
+            exit_code = code if isinstance(code, int) else (0 if code is None else 1)
+        except Exception as exc:
+            raise Exception(f"script {script_path.name} raised: {exc}")
+        finally:
+            sys.argv = saved_argv
+
+        result.response = output.getvalue().strip()
+        if exit_code == 0:
+            result.result = "PASS"
+            result.info = f"Script {name} completed (exit 0)"
+        else:
+            result.result = "FAIL"
+            result.info = f"Script {name} failed (exit {exit_code})"
+
+    @staticmethod
+    def _parse_scripting_command(command):
+        """Parse 'scriptname,arg1,arg2' - the script name maps to scripts/<name>.py."""
+        parts = [part.strip() for part in (command or "").split(",")]
+        if not parts or not parts[0]:
+            raise Exception("SCRIPTING requires a script name in the Command column")
+        if any(char in parts[0] for char in '/\\'):
+            raise Exception(f"SCRIPTING script name must be a file in {SCRIPTS_FOLDER}\\: "
+                            f"'{parts[0]}'")
+        return parts[0], parts[1:]
 
     def _find_program_image(self, image_name):
         """A picture that belongs to the program, looked up beside its step table.

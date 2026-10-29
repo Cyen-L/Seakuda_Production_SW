@@ -5,6 +5,7 @@ Run with:  python tests/test_offline.py
 No database and no hardware: the queue is CSV files in a temporary folder, and
 get_connection() is replaced by a stub that records the SQL it is handed.
 """
+import csv
 import os
 import sys
 import tempfile
@@ -229,6 +230,75 @@ def test_a_debug_file_keeps_the_queue_columns_so_it_can_be_imported():
         assert list(detail[0].keys()) == offline.DETAIL_HEADER
 
 
+def _pcba_details():
+    return [
+        {'step': 1, 'tested_at': datetime(2026, 10, 20, 9, 30, 0), 'device': 'PSU1',
+         'action': 'SET', 'command': 'VOLT 3.3', 'result': 'PASS',
+         'measurement_items': 'Voltage', 'measurement_values': '3.3',
+         'measurement_units': 'V', 'lower_limits': '3.1', 'upper_limits': '3.5',
+         'response': 'OK', 'info': '', 'test_item': 'Power on',
+         'test_description': 'unit powers up'},
+        {'step': 2, 'tested_at': datetime(2026, 10, 20, 9, 30, 5), 'device': 'DMM1',
+         'action': 'READ', 'command': 'MEAS:VOLT?', 'result': 'FAIL',
+         'measurement_items': 'Voltage', 'measurement_values': '2.0',
+         'measurement_units': 'V', 'lower_limits': '3.1', 'upper_limits': '3.5',
+         'response': '2.0', 'info': 'out of range', 'test_item': 'Output voltage',
+         'test_description': 'output holds 3.3 V'},
+    ]
+
+
+def test_a_pcba_run_is_one_csv_per_board_in_the_tester_layout():
+    with _TempData() as tmp:
+        path = Path(offline.pcba_run('410028', '4100229999990010',
+                                     datetime(2026, 10, 20, 9, 30, 0), _pcba_details(), 3))
+
+        assert path == tmp / offline.PCBA_DIR / '410028' / '4100229999990010_r3.csv'
+        with path.open(newline='', encoding='utf-8') as f:
+            rows = list(csv.DictReader(f))
+
+        # The header db/sql/import_ft_csvs.py checks its files against, in its order.
+        assert tuple(rows[0].keys()) == (
+            'Step', 'Timestamp', 'Device', 'Action', 'Command', 'Result',
+            'MeasurementItems', 'MeasurementValues', 'MeasurementUnits',
+            'LowerLimits', 'UpperLimits', 'Response', 'Info', 'TestItem',
+            'TestDescription')
+        assert [row['Step'] for row in rows] == ['1', '2']
+        assert rows[0]['Timestamp'] == '2026-10-20 09:30:00'
+        assert rows[0]['MeasurementValues'] == '3.3' and rows[1]['Result'] == 'FAIL'
+
+
+def test_a_second_run_on_the_same_board_keeps_the_first_file():
+    with _TempData() as tmp:
+        first = Path(offline.pcba_run('410028', '4100229999990010',
+                                      datetime(2026, 10, 20, 9, 30, 0), _pcba_details(), 3))
+        second = Path(offline.pcba_run('410028', '4100229999990010',
+                                       datetime(2026, 10, 21, 10, 15, 33), _pcba_details(), 3))
+
+        assert first != second and first.exists() and second.exists()
+        # The later run is stamped; the serial and its revision stay in the name.
+        assert first.name == '4100229999990010_r3.csv'
+        assert second.name == '2026-10-21_101533_4100229999990010_r3.csv'
+        assert second.parent.name == '410028'
+
+
+def test_a_pcba_file_is_never_queued_or_uploaded():
+    with _TempData() as tmp:
+        offline.pcba_run('410028', '4100229999990010', datetime(2026, 10, 20, 9, 30, 0),
+                         _pcba_details(), 3)
+
+        assert offline.pending_runs() == 0
+        assert not (tmp / offline.RESULT_CSV).exists()
+        assert not (tmp / offline.DETAIL_CSV).exists()
+
+        conn = _FakeConn()
+        offline.database.get_connection = lambda: conn
+        try:
+            assert offline.flush() == (0, None)
+        finally:
+            del offline.database.get_connection
+        assert conn.executed == []
+
+
 if __name__ == '__main__':
     test_a_run_is_written_to_both_files()
     test_flush_uploads_a_run_and_empties_the_queue()
@@ -237,4 +307,7 @@ if __name__ == '__main__':
     test_two_runs_queue_and_upload_in_order()
     test_a_debug_run_goes_to_its_own_folder_and_is_never_uploaded()
     test_a_debug_file_keeps_the_queue_columns_so_it_can_be_imported()
+    test_a_pcba_run_is_one_csv_per_board_in_the_tester_layout()
+    test_a_second_run_on_the_same_board_keeps_the_first_file()
+    test_a_pcba_file_is_never_queued_or_uploaded()
     print('ALL TESTS PASSED')

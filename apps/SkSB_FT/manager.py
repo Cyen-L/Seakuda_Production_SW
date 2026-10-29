@@ -41,6 +41,7 @@ AUTO_CONNECT_RULES = (
     ("GWInstek", "GPM8213", "ELD"),
     ("ITECH Electronics", "IT6952A", "PSU"),
     ("USB", "USBRelay8", "RLB"),
+    ("ITECH Ltd.", "IT8512G+", "ELD"),
 )
 
 # (usb VID, usb PID) -> device type, for a device whose adapter chip is the only
@@ -86,7 +87,8 @@ def token_type(token: str):
     if normalized.startswith('mcp'):
         return "MCP"
     for key, device_type in (("dmm", "DMM"), ("ups", "UPS"), ("psu", "PSU"),
-                             ("eld", "ELD"), ("pwa", "PWA"), ("lcd", "LCD")):
+                             ("eld", "ELD"), ("pwa", "PWA"), ("lcd", "LCD"),
+                             ("rlb", "RLB")):
         if key in normalized:
             return device_type
     return None
@@ -408,10 +410,34 @@ class DeviceManager:
         tokens = list(tokens)
         if not tokens:
             return {}
-        if len(tokens) == 1:
-            return {tokens[0]: self._check_token(tokens[0])}
-        with ThreadPoolExecutor(max_workers=min(CHECK_WORKERS, len(tokens))) as pool:
-            return dict(zip(tokens, pool.map(self._check_token, tokens)))
+
+        # Several tokens can name one connection: the 902051 table writes PSU1 in one
+        # row and PSU in another, and both resolve to the same adapter. Probing that
+        # adapter once per token put two *IDN? down one session, split the single reply
+        # between them, and the loser reported VI_ERROR_TMO and dropped the connection
+        # the other token was still using. Ask each connection once, then hand the
+        # verdict to every token that named it.
+        groups = {}
+        for token in tokens:
+            groups.setdefault(self._check_key(token), []).append(token)
+        keys = list(groups)
+
+        if len(keys) == 1:
+            verdicts = {keys[0]: self._check_token(groups[keys[0]][0])}
+        else:
+            with ThreadPoolExecutor(max_workers=min(CHECK_WORKERS, len(keys))) as pool:
+                verdicts = dict(zip(keys, pool.map(
+                    lambda key: self._check_token(groups[key][0]), keys)))
+
+        return {token: verdicts[key]
+                for key, group in groups.items() for token in group}
+
+    def _check_key(self, token):
+        """What one probe answers for: the MCP bridge, one connection, or one token."""
+        if is_mcp_token(token):
+            return ("mcp",)
+        name = self.resolve_step_device_name(token)
+        return ("adapter", name) if name else ("token", token)
 
     def _check_token(self, token):
         """One token's verdict; a probe that throws is a device that is not there."""

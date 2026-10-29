@@ -39,6 +39,33 @@ DEBUG_DIR = 'debug'
 DEBUG_RESULT_CSV = 'ft_result_debug.csv'
 DEBUG_DETAIL_CSV = 'ft_detail_debug.csv'
 
+# PCBA mode. A board is tested at the supplier's site, so there is no ft_result to
+# write to and nothing to upload - the CSV is the run's only record, and it comes back
+# with the boards. One file per board, in the tester's own step-log columns: the folder
+# names the model, the file names the serial and the revision it ran under.
+PCBA_DIR = 'pcba'
+
+# The tester's own step log, column for column. The names (and their order) are the
+# ones the importer expects, so a supplier's batch can be imported as it was collected.
+STEP_LOG_COLUMNS = (
+    ('step', 'Step'),
+    ('tested_at', 'Timestamp'),
+    ('device', 'Device'),
+    ('action', 'Action'),
+    ('command', 'Command'),
+    ('result', 'Result'),
+    ('measurement_items', 'MeasurementItems'),
+    ('measurement_values', 'MeasurementValues'),
+    ('measurement_units', 'MeasurementUnits'),
+    ('lower_limits', 'LowerLimits'),
+    ('upper_limits', 'UpperLimits'),
+    ('response', 'Response'),
+    ('info', 'Info'),
+    ('test_item', 'TestItem'),
+    ('test_description', 'TestDescription'),
+)
+STEP_LOG_HEADER = [column for _key, column in STEP_LOG_COLUMNS]
+
 RESULT_HEADER = ['employee_id', 'item_id', 'test_type', 'produced_time', 'pass',
                  'revision_ver']
 DETAIL_HEADER = ['item_id', 'produced_time', 'step', 'tested_at'] + list(database.DETAIL_COLUMNS)
@@ -122,6 +149,52 @@ def debug_run(employee_id, serial, test_type, produced_time, passed, details,
     _record_run(paths.data_dir() / DEBUG_DIR, DEBUG_RESULT_CSV, DEBUG_DETAIL_CSV,
                 {'item_id': str(serial)}, employee_id, test_type, produced_time, passed,
                 details, revision_ver)
+
+
+def pcba_run(model, serial, produced_time, details, revision_ver=None):
+    """
+    Write one PCBA run as the tester's own step log: data/pcba/<model>/<serial>_r<rev>.csv.
+
+    A board is tested at the supplier's site, so there is no ft_result to write to and
+    nothing to upload - this CSV is the run's only record, and it comes back with the
+    boards. The folder names the model and the file names the serial, in the tester's
+    step-log layout, so a board and its file can be checked off against each other. The
+    revision the run was made under rides in the name because the columns have nowhere
+    to keep it.
+
+    A board tested again keeps its first file: the later run is written beside it with
+    the run's own timestamp in front of the serial. Nothing is queued, so flush() never
+    sees these files. Returns the path written.
+    """
+    folder = paths.data_dir() / PCBA_DIR / _file_part(model)
+    stem = _file_part(serial) + _revision_part(revision_ver)
+    path = folder / f"{stem}.csv"
+    if path.exists():
+        stamp = _moment(produced_time).replace(' ', '_').replace(':', '')
+        path = folder / f"{stamp}_{stem}.csv"
+
+    rows = []
+    for row in details:
+        record = {}
+        for key, column in STEP_LOG_COLUMNS:
+            value = row.get(key)
+            record[column] = _moment(value) if key == 'tested_at' and value else value
+        rows.append(record)
+    _write_csv_atomic(path.name, STEP_LOG_HEADER, rows, folder)
+    return str(path)
+
+
+def _revision_part(revision_ver):
+    """The revision as it appears in a PCBA file name: '_r1', or '' when unset."""
+    return f"_r{revision_ver}" if revision_ver is not None else ''
+
+
+def _file_part(value):
+    """A model id or serial as a file name: without the characters Windows refuses."""
+    text = str(value).strip()
+    for char in '<>:"/\\|?*':
+        text = text.replace(char, '_')
+    return text or 'run'
 
 
 def _record_run(folder, result_name, detail_name, key, employee_id, test_type,

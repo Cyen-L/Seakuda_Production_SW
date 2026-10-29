@@ -134,6 +134,24 @@ def load_test_config():
     }
 
 
+def test_type():
+    """
+    The kind of test `[test] test_type` names, in the spelling ft_result uses.
+
+    Read on its own, before the step table is looked up, because the Run page has to
+    know while it is being built whether this copy tests PCBA boards at a supplier's
+    site - there is no database to reach from there (see offline.py). An absent or
+    unrecognised value is '', and load_test_config() says what is wrong with it.
+    """
+    text = (_read_config().get('test', 'test_type', fallback='') or '').strip()
+    if not text:
+        return ''
+    try:
+        return _canonical_test_type(text)
+    except ValueError:
+        return ''
+
+
 def _canonical_test_type(value: str) -> str:
     """The spelling ft_result.test_type uses, from the folder name in any case."""
     for known in TEST_TYPES:
