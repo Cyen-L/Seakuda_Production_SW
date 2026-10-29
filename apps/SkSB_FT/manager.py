@@ -29,8 +29,8 @@ except Exception:  # pragma: no cover
 
 # Instrument types the station can connect, and the prefix their auto-numbered
 # name carries (DMM1, PSU1, ...). The step table's Device column names them.
-# GSC is a general serial controller: it takes commands and answers none, so it can
-# only be pinned in [devices] (like the LCD, it is never discovered by itself).
+# GSC is a general serial controller: it takes commands and answers none, so it is
+# known from its port (USB ids) or its name, never by asking it who it is.
 DEVICE_TYPES = ("DMM", "UPS", "PSU", "ELD", "LCD", "RLB", "GSC")
 
 # (manufacturer, model, device type) recognised on a port that identifies itself.
@@ -69,10 +69,6 @@ AUTO_CONNECT_VID_PID = {
 # GSC is the same shape of device pinned outright in [devices]: a voltage controller
 # or the like, which only ever needs the port to be there.
 NO_IDENTIFICATION_TYPES = frozenset({"LCD", "GSC"})
-
-# Types whose commands go out exactly as written. The voltage controller behind GSC is
-# driven with write('9'), not write('9\n'); every other device here is line-based.
-NO_TERMINATOR_TYPES = frozenset({"GSC"})
 
 # Baud rates tried while identifying a serial port. Only the two rates this station's
 # instruments speak: every rate costs a timeout on a port that stays silent, and a
@@ -330,7 +326,6 @@ class DeviceManager:
             timeout=params.get('timeout', 1.0),
             log_fn=lambda message: self.log(f"[Devices] {message}"),
             identify=device_type not in NO_IDENTIFICATION_TYPES,
-            terminator='' if device_type in NO_TERMINATOR_TYPES else '\n',
         )
         try:
             adapter.open(port, resource_manager=self._resource_manager())

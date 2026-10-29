@@ -447,7 +447,6 @@ def test_the_general_serial_controller_is_a_known_type():
     assert manager.token_type("GSC1") == "GSC"
     assert "GSC" in manager.DEVICE_TYPES
     assert "GSC" in manager.NO_IDENTIFICATION_TYPES
-    assert "GSC" in manager.NO_TERMINATOR_TYPES
 
 
 def test_the_voltage_controller_is_recognised_by_its_usb_ids():
@@ -497,21 +496,29 @@ def test_a_serial_controller_is_never_asked_who_it_is():
     assert backend.writes == []
 
 
-def test_a_serial_controller_write_has_no_line_ending():
-    """The voltage controller is driven with write('9'), not write('9\\n')."""
-    from devices import SerialBackend
-
+def test_a_serial_controller_is_written_a_line_at_a_time():
+    """The voltage controller reads a line, so write('9') must reach it as '9\\n'."""
+    devices = _manager()
     sent = []
 
     class _Conn:
+        is_open = True
+
         def write(self, data):
             sent.append(data)
 
-    backend = SerialBackend('COM16', terminator='')
-    backend._conn = _Conn()
-    backend.write('9')
+        def close(self):
+            self.is_open = False
 
-    assert sent == [b'9'], sent
+    original = devices_module.serial.Serial
+    devices_module.serial.Serial = lambda **_kwargs: _Conn()
+    try:
+        assert devices.connect_device('GSC', 'GSC', 'COM16'), devices.types
+        devices.adapters['GSC'].write('9')
+    finally:
+        devices_module.serial.Serial = original
+
+    assert sent == [b'9\n'], sent
 
 
 def test_the_lcd_health_check_touches_the_port_without_writing():
@@ -579,6 +586,6 @@ if __name__ == '__main__':
     test_a_devices_line_declares_a_type_the_name_cannot()
     test_a_bound_token_is_connected_on_its_own_port()
     test_a_serial_controller_is_never_asked_who_it_is()
-    test_a_serial_controller_write_has_no_line_ending()
+    test_a_serial_controller_is_written_a_line_at_a_time()
     test_the_lcd_health_check_touches_the_port_without_writing()
     print('ALL TESTS PASSED')

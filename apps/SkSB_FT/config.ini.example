@@ -47,8 +47,8 @@ test_type = Functional
 # per device:
 #   <name from the step table> = <type>,<port>[,<baud>]
 # Type is one of DMM/PSU/ELD/UPS/LCD/RLB - or GSC (general serial controller) for a
-# plain board that only takes commands: it is never sent *IDN?, and what it is sent
-# carries no line ending (the OTH1 voltage controller is one: OTH1 = GSC,COM16).
+# plain board that only takes commands and is never sent *IDN? (the voltage
+# controller is one: GSC = GSC,303A:1001).
 # An RLB on a COM port is the Modbus RTU board (CH343 USB-serial, slave 1, 9600);
 # one given as a serial number (SkdR1) is the USB HID board. A line written as RLB
 # covers RLB and RLB1 in the step tables. The

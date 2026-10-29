@@ -95,8 +95,8 @@ class SerialBackend:
         self.baud = baud
         self.timeout = timeout
         self.encoding = encoding
-        # A line-based instrument wants the newline; a board that takes a bare value
-        # (the voltage controller is driven with write('9')) must not get one.
+        # What goes after every text write. Every board on this rig reads a line, so
+        # the newline is what ends the command.
         self.terminator = terminator
         self._conn = None
 

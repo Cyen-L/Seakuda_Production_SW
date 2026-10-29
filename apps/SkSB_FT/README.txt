@@ -54,7 +54,7 @@ One row per Device token this program wires differently from the station:
     DMM1,DMM,,
 
   Type     DMM, PSU, ELD, UPS, LCD, RLB - or GSC (a plain board that only takes
-           commands: never sent *IDN?, and its writes carry no line ending).
+           commands: it is never sent *IDN?).
   Address  Where the device is, or empty to find it by type. Write the USB id pair
            (1A86:55D3, 303A:1001) rather than a COM number: the port changes when a
            cable is moved, the ids do not. Also accepted: a COM port (COM4), a VISA
@@ -71,8 +71,8 @@ station can wire the same instrument to different ports.
                   automatically; a program's own devices.csv wins over this. A
                   relay box is pinned by the serial programmed into the board
                   (RLB = RLB,SkdR1). A plain board that only takes
-                  commands - nothing to ask it, no line ending on what it is sent -
-                  is GSC (general serial controller), pinned here: OTH1 = GSC,COM16
+                  commands - nothing to ask it - is GSC (general serial
+                  controller), pinned here: GSC = GSC,303A:1001
   [ui]
       start_on_scan  true (default) starts the run from the scan; false waits for
                   Start so the unit can be looked at first
