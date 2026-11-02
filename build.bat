@@ -4,11 +4,11 @@ setlocal
 rem ===========================================================================
 rem  Seakuda production line - build the workstation apps.
 rem
-rem    build.bat                      build all seven apps
-rem    build.bat main|bs|pc|wd|bc|hp|ft   build a single app
+rem    build.bat                      build all eight apps
+rem    build.bat main|bs|pc|wd|bc|hp|ft|bts   build a single app
 
 rem  Each app is packaged from its own folder with the repository's env\ interpreter,
-rem  so all seven bundles carry the same library versions (see requirements.txt).
+rem  so all eight bundles carry the same library versions (see requirements.txt).
 rem  The monorepo root is passed to PyInstaller via --paths so the shared\
 rem  package is bundled. A release lands in release\<Name>\ at the repo root, with a
 rem  version.txt beside the exe recording its version and build date.
@@ -51,10 +51,18 @@ if /i "%WHICH%"=="all" (
     call :build SkSB_HP   "Seakuda HiPot Station"         1.0
 ) else if /i "%WHICH%"=="ft" (
     call :build SkSB_FT   "Seakuda Functional Test"       1.0
+) else if /i "%WHICH%"=="bts" (
+    call :build BTS       "Battery Testing Software"      1.0
 ) else (
-    echo Unknown app "%WHICH%". Use: build.bat [main^|bs^|pc^|wd^|bc^|hp^|ft]
+    echo Unknown app "%WHICH%". Use: build.bat [main^|bs^|pc^|wd^|bc^|hp^|ft^|bts]
     exit /b 1
 )
+
+rem The battery test station is built last, and only where its folder exists, so a
+rem checkout that does not carry apps\BTS still builds the other seven instead of
+rem stopping on a folder that is not there.
+if /i "%WHICH%"=="all" if exist "apps\BTS" call :build BTS "Battery Testing Software" 1.0
+if /i "%WHICH%"=="all" if not exist "apps\BTS" echo Skipping BTS - no apps\BTS folder.
 
 rem A subroutine can fail without stopping the run - the FT debug guard does, and so
 rem does anything that goes wrong before packaging. Report it and leave with a non-zero
@@ -119,6 +127,13 @@ rem which PyInstaller's static analysis cannot follow).
 set "EXTRA="
 if /i "%APP_DIR%"=="SkSB_WD" set "EXTRA=--hidden-import xlrd"
 
+rem The battery test station resolves its USB/VISA/CAN backends at runtime, and libusb
+rem looks its own version up through pkg_about - imported with a dynamic __import__()
+rem that PyInstaller cannot see - while pkg_about/utlx read .dist-info files that are
+rem not copied by default. Without these the released exe cannot "import libusb" and
+rem the USB relay boards silently enumerate as an empty list.
+if /i "%APP_DIR%"=="BTS" set "EXTRA=--hidden-import pyvisa --hidden-import EasyMCP2221 --hidden-import minimalmodbus --hidden-import can.interfaces.pcan --collect-all libusb --hidden-import pkg_about --hidden-import utlx --copy-metadata pkg_about --copy-metadata libusb --copy-metadata py-utlx"
+
 rem FT can be told to run without the database and with simulated instruments
 rem ([debug] in its config.ini). config.ini is copied into the release as-is, so a
 rem station built from a debug copy would quietly stop recording results - refuse
@@ -128,6 +143,20 @@ if /i "%APP_DIR%"=="SkSB_FT" (
     if not errorlevel 1 (
         echo ERROR: config.ini has [debug] enabled - a debug copy must not be released.
         echo        Set [debug] enabled = false ^(and simulate_devices = false^), then build again.
+        popd
+        exit /b 1
+    )
+)
+
+rem The battery test station imports every runtime dependency at start-up; a build made
+rem by an interpreter without them still "succeeds" and only fails later, silently, on
+rem the station PC - refuse here instead.
+if /i "%APP_DIR%"=="BTS" (
+    "%PYTHON%" -c "import pyvisa, serial, minimalmodbus, can, EasyMCP2221, pyhid_usb_relay, libusb" >nul 2>&1
+    if errorlevel 1 (
+        echo ERROR: "%PYTHON%" cannot import the BTS runtime dependencies.
+        echo        Install them first:
+        echo            env\Scripts\python -m pip install -r requirements.txt
         popd
         exit /b 1
     )
@@ -183,12 +212,16 @@ echo Writing version.txt...
 
 rem config.ini holds the station's database connection and is edited in the field,
 rem so it has to stay beside the exe - which is where each app looks once frozen.
-echo Copying config.ini...
-copy /y "config.ini" "%RELEASE_DIR%\config.ini" >nul
-if errorlevel 1 (
-    echo Could not copy config.ini. Exiting.
-    popd
-    exit /b 1
+rem The battery test station keeps its configuration in a config\ folder instead,
+rem which :extra_bts ships.
+if /i not "%APP_DIR%"=="BTS" (
+    echo Copying config.ini...
+    copy /y "config.ini" "%RELEASE_DIR%\config.ini" >nul
+    if errorlevel 1 (
+        echo Could not copy config.ini. Exiting.
+        popd
+        exit /b 1
+    )
 )
 
 rem ---------------------------------------------------------------- per app ---
@@ -220,6 +253,10 @@ if /i "%APP_DIR%"=="SkSB_HP" (
 )
 if /i "%APP_DIR%"=="SkSB_FT" (
     call :extra_ft
+    if errorlevel 1 ( popd & exit /b 1 )
+)
+if /i "%APP_DIR%"=="BTS" (
+    call :extra_bts
     if errorlevel 1 ( popd & exit /b 1 )
 )
 
@@ -334,4 +371,22 @@ if exist "scripts" (
     robocopy "scripts" "%RELEASE_DIR%\scripts" /E /NFL /NDL /NJH /NJS /NP >nul
     if errorlevel 8 exit /b 1
 )
+exit /b 0
+
+rem Battery test station: ship the config\ folder (device list, step tables, DSP
+rem images) and the scripts\ folder a SCRIPTING step runs, and start with an empty
+rem results\ folder - the build machine's own test history stays out of the release,
+rem and the application appends history.csv there from its first run on.
+:extra_bts
+echo Copying config\ ...
+xcopy "config" "%RELEASE_DIR%\config\" /e /i /y /q
+if errorlevel 1 exit /b 1
+if exist "scripts" (
+    echo Copying scripts\ ...
+    xcopy "scripts" "%RELEASE_DIR%\scripts\" /e /i /y /q
+    if errorlevel 1 exit /b 1
+)
+echo Creating an empty results folder...
+mkdir "%RELEASE_DIR%\results" 2>nul
+if not exist "%RELEASE_DIR%\results" exit /b 1
 exit /b 0
