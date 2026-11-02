@@ -1,31 +1,29 @@
 # camera.py
 """Background camera + detection worker for the Run tab."""
-from pathlib import Path
-
 import cv2
 from PyQt5.QtCore import QThread, pyqtSignal
 
-from detection import PolarityDetector, crop_pack, crop_roi, encode_jpeg
+from detection import crop_pack, crop_roi, encode_jpeg
+from detector import create_detector
 
 
 class CameraWorker(QThread):
     """
-    Reads frames from the camera, runs the model on every frame and emits the
-    annotated frame plus its status. The model is loaded once, when the worker
-    starts, so the camera and the model are ready as soon as the app opens.
+    Reads frames from the camera, runs the configured detection backend on every
+    frame and emits the annotated frame plus its status. The backend is built
+    when the worker starts, so the camera and the detector are ready as soon as
+    the app opens.
     """
 
     frame_ready = pyqtSignal(object)                    # annotated BGR frame (numpy)
     status_ready = pyqtSignal(str, bool, int, int, int)  # (text, is_ok, packs, cells, bad)
     error = pyqtSignal(str)
 
-    def __init__(self, camera_index, model_path, frame_size=None, imgsz=None, roi=None,
-                 parent=None):
+    def __init__(self, camera_index, method, frame_size=None, roi=None, parent=None):
         super().__init__(parent)
         self._camera_index = camera_index
-        self._model_path = model_path
+        self._method = method              # backend name from [detection] method
         self._frame_size = frame_size      # (width, height) to ask for, or None
-        self._imgsz = imgsz                # model input size, or None for the default
         self._roi = roi                    # (x0, y0, x1, y1) fractions, or None
         # (raw frame, per-pack details) of the last analysed frame, updated
         # together so a crop always matches the status it was derived from.
@@ -74,7 +72,7 @@ class CameraWorker(QThread):
             capture.set(cv2.CAP_PROP_FRAME_WIDTH, self._frame_size[0])
             capture.set(cv2.CAP_PROP_FRAME_HEIGHT, self._frame_size[1])
 
-        detector = self._load_detector(self._model_path)
+        detector = self._load_detector()
         try:
             while self._running:
                 ok, frame = capture.read()
@@ -86,21 +84,21 @@ class CameraWorker(QThread):
                 if detector is None:
                     self._latest_detection = (frame, [])
                     self.frame_ready.emit(frame)
-                    self.status_ready.emit("Model unavailable", False, 0, 0, 0)
+                    self.status_ready.emit("Detection unavailable", False, 0, 0, 0)
                     continue
 
-                annotated, status, is_ok, packs, cells, bad, _debug = detector.analyze(frame)
-                self._latest_detection = (frame, packs)
-                self.frame_ready.emit(annotated)
-                self.status_ready.emit(status, is_ok, len(packs), cells, bad)
+                result = detector.analyze(frame)
+                self._latest_detection = (frame, result.packs)
+                self.frame_ready.emit(result.annotated)
+                self.status_ready.emit(result.status, result.is_ok, len(result.packs),
+                                       result.cell_count, result.bad_count)
         finally:
             capture.release()
 
-    def _load_detector(self, model_path):
+    def _load_detector(self):
         try:
-            self.status_ready.emit(f"Loading model {Path(model_path).name} ...",
-                                   False, 0, 0, 0)
-            return PolarityDetector(model_path, imgsz=self._imgsz)
+            self.status_ready.emit(f"Loading detection ({self._method}) ...", False, 0, 0, 0)
+            return create_detector(self._method)
         except Exception as e:
-            self.error.emit(f"Model load failed: {e}")
+            self.error.emit(f"Detection unavailable: {e}")
             return None

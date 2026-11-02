@@ -26,12 +26,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 def parse_args(argv=None):
+    from detector_yolo import CONF_THRESHOLD
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--weights', required=True)
     parser.add_argument('--data', default=None, help='default: training/data.yaml')
     parser.add_argument('--imgsz', type=int, default=960)
-    parser.add_argument('--conf', type=float, default=0.75,
-                        help='the station keeps boxes from this confidence up')
+    parser.add_argument('--conf', type=float, default=CONF_THRESHOLD,
+                        help='the station keeps boxes from this confidence up '
+                             '(default: the backend threshold)')
     parser.add_argument('--iou', type=float, default=0.5, help='box match threshold')
     parser.add_argument('--worst', type=int, default=10, help='how many failures to list')
     return parser.parse_args(argv)

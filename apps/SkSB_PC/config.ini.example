@@ -11,8 +11,12 @@ password = <seakuda-password>
 revision = 1
 
 [detection]
+; Which detection backend runs. "yolo" is the one this build ships; an unknown name
+; stops the station instead of falling back. See detector.py for what a backend is.
+method = yolo
 hold_seconds = 3
 camera_index = 1
+; The keys below are read by the YOLO backend only; another backend ignores them.
 model_dir = weights
 weight = 20260924.pt
 ; Capture size asked of the camera; 0 leaves the driver's default (usually 640x480).

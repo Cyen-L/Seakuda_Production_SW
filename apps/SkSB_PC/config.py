@@ -16,6 +16,10 @@ DATABASE_DEFAULTS = {
 }
 
 DETECTION_DEFAULTS = {
+    # Which detection backend runs. See detector.py for what a backend is; the
+    # keys below that only the YOLO backend reads (model_dir, weight, imgsz) are
+    # ignored by a backend that does not use them.
+    'method': 'yolo',
     'hold_seconds': '3',
     'camera_index': '1',
     'model_dir': 'models',
@@ -79,6 +83,19 @@ def load_detection_config():
     return config['detection']
 
 
+def detector_method():
+    """
+    Name of the detection backend, lower-cased: `[detection] method`.
+
+    A missing key means the YOLO backend, so a config.ini written before this
+    setting existed keeps working. An unknown name is returned as it is - the
+    caller refuses to start - because falling back would run a different method
+    than the one the station revision claims.
+    """
+    return ((load_detection_config().get('method', 'yolo') or '').strip().lower()
+            or 'yolo')
+
+
 def revision():
     """
     The revision number this copy of the station runs: `[app] revision` in config.ini.
@@ -92,9 +109,11 @@ def revision():
     return int(text) if text.isdigit() else None
 
 
-def model_directory():
+def model_directory(section=None):
     """Absolute path of the folder holding the .pt models."""
-    configured = Path(load_detection_config().get('model_dir', 'models'))
+    if section is None:
+        section = load_detection_config()
+    configured = Path(section.get('model_dir', 'models'))
     if configured.is_absolute():
         return configured
     return paths.app_dir() / configured
@@ -119,14 +138,16 @@ def capture_size():
     return (width, height) if width and height else None
 
 
-def inference_size():
+def inference_size(section=None):
     """The square size the model resizes each frame to (imgsz).
 
     This is the other half of the resolution question: a 1280x720 capture fed to a 640
     model has no more pixels per cell than a 640 capture does, just less aliasing.
     """
+    if section is None:
+        section = load_detection_config()
     try:
-        value = int(str(load_detection_config().get('imgsz', '640')).strip())
+        value = int(str(section.get('imgsz', '640')).strip())
     except (TypeError, ValueError):
         return 640
     return value if value > 0 else 640
@@ -153,7 +174,7 @@ def frame_roi():
     return (x0, y0, x1, y1)
 
 
-def model_path():
+def model_path(section=None):
     """
     Absolute path of the model selected in config.ini, or None when the
     [detection] weight setting is empty.
@@ -161,7 +182,9 @@ def model_path():
     "best.pt" is looked up inside model_dir, while "models/best.pt" is taken
     as relative to the program directory.
     """
-    model = (load_detection_config().get('weight') or '').strip()
+    if section is None:
+        section = load_detection_config()
+    model = (section.get('weight') or '').strip()
     if not model:
         return None
     path = Path(model)
@@ -169,4 +192,4 @@ def model_path():
         return path
     if path.parent != Path('.'):
         return paths.app_dir() / path
-    return model_directory() / path
+    return model_directory(section) / path

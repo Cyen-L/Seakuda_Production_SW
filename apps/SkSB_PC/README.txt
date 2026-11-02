@@ -23,7 +23,9 @@ PROJECT STRUCTURE (DETAILED)
 ├── config.ini              # Runtime settings (auto-generated with defaults; edit as needed)
 ├── config.py               # Loads config.ini, resolves the model path
 ├── database.py             # PostgreSQL access (ping, employees, unit/work order checks, pc_result + pc_image insert)
-├── detection.py            # Pack/row splitting, polarity check, image annotation, per-pack crop, JPEG encoding
+├── detection.py            # Pack/row splitting, polarity check, annotation, per-pack crop, JPEG (model-agnostic)
+├── detector.py             # Detection backend interface + factory; [detection] method selects one
+├── detector_yolo.py        # The YOLO backend: .pt model, confidence thresholds, imgsz
 ├── hold_timer.py           # Counts how long the detection has stayed continuously OK
 ├── logger.py               # ActivityLogger: writes entries to data/activity_log.csv
 ├── main.py                 # Entry point: starts the GUI
@@ -65,6 +67,10 @@ defaults below when it does not exist.
    revision = 1            The released revision this copy runs (1, 2, 3 ... per station)
 
    [detection]
+   method = yolo           Which detection backend runs. An unknown name stops the
+                           station instead of falling back; see detector.py for what
+                           a backend is and detector_yolo.py for the one this build
+                           ships.
    hold_seconds = 3        How long the detection must stay OK before a pass is recorded
    camera_index = 1        OpenCV camera index
    model_dir = weights     Folder holding the .pt model, relative to the program folder
@@ -87,7 +93,39 @@ Notes:
    - "weight" may also be given as a path relative to the program folder
      (e.g. "weights\20260924.pt") or as an absolute path.
    - A missing or unreadable model is reported in the Run tab and nothing can be
-     started until it is fixed.
+     started until it is fixed. This is the YOLO backend's check; another backend
+     reports its own missing files through the same error line.
+
+DETECTION BACKENDS
+------------------
+The station does not know how cells are found. It asks a backend for one
+DetectionResult per frame and shows, judges and stores that - the pack rules
+(28 cells, 10 + 11 + 7 rows, the polarity pattern) come from detection.py, so a
+new method is judged exactly like the YOLO one.
+
+   - detector.py       the interface, DetectionResult, and create_detector()
+   - detector_yolo.py  the method this build ships
+
+To try another method (a classical CV pipeline, a different framework):
+   1. Add a module with a class that has analyze(frame) -> DetectionResult and
+      model_info().
+   2. Add its name to detector.METHODS and the static import in
+      detector.create_detector(). The import must stay static so PyInstaller
+      packs the backend.
+   3. Set [detection] method in config.ini. An unknown name stops the station
+      rather than falling back, because the revision has to name the method that
+      produced a result.
+
+A backend has to return one entry per pack with a "bbox" (x1, y1, x2, y2). The
+station stores one cropped image per scanned serial number and pairs the crops to
+the serial numbers in top-to-bottom order; a backend that only answers OK / NG
+forces every pass to store the whole frame instead. The annotated frame it returns
+is what the operator sees, so it should draw the same polarity symbols and red
+boxes the YOLO backend does (detection.annotate_frame()).
+
+Each method reads its own settings from [detection]; the YOLO one owns model_dir,
+weight and imgsz. The other keys (hold_seconds, camera_index, frame_width/height,
+roi) belong to the camera loop and apply to every backend.
 
 MODEL TELEMETRY, CAPTURE AND RETRAINING (train.ipynb)
 ----------------------------------------------------

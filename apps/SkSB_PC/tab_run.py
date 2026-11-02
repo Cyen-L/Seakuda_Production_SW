@@ -10,6 +10,7 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
                              QPushButton, QMessageBox, QFrame, QSizePolicy)
 
 import config
+import detector
 import tasks
 from hold_timer import HoldTimer
 
@@ -183,7 +184,6 @@ class RunTab(QWidget):
         self.store = store
 
         self.camera_worker = None
-        self.model_path = None
         self.detection_ready = False
         self.run_active = False
         self.run_serials = ()
@@ -337,7 +337,7 @@ class RunTab(QWidget):
 
     # -------------------- Camera / detection --------------------
     def start_camera(self):
-        """Load the configured model and start the background camera thread."""
+        """Start the background camera thread with the configured backend."""
         try:
             from camera import CameraWorker
         except Exception as e:
@@ -347,35 +347,28 @@ class RunTab(QWidget):
             self.log_signal.emit("Error", "Detection unavailable", str(e))
             return
 
-        self.model_path = config.model_path()
-        if self.model_path is None:
+        method = config.detector_method()
+        if method not in detector.METHODS:
             self.detection_ready = False
-            self.preview_label.setText("No model configured in config.ini\n"
-                                       "[detection]\nweight = <file>.pt")
-            self.log_signal.emit("Error", "No model configured", config.CONFIG_FILE)
-            return
-        if not self.model_path.is_file():
-            self.detection_ready = False
-            self.preview_label.setText(f"Model file not found:\n{self.model_path}")
-            self.log_signal.emit("Error", "Model not found", str(self.model_path))
+            self.preview_label.setText(f"Unknown detection method:\n{method}\n"
+                                       f"[detection] method = {' | '.join(detector.METHODS)}")
+            self.log_signal.emit("Error", "Unknown detection method", method)
             return
 
         frame_size = config.capture_size()
-        imgsz = config.inference_size()
         roi = config.frame_roi()
-        self.camera_worker = CameraWorker(self._camera_index(), str(self.model_path),
-                                          frame_size=frame_size, imgsz=imgsz, roi=roi,
+        self.camera_worker = CameraWorker(self._camera_index(), method,
+                                          frame_size=frame_size, roi=roi,
                                           parent=self)
         self.camera_worker.frame_ready.connect(self.on_frame)
         self.camera_worker.status_ready.connect(self.on_status)
         self.camera_worker.error.connect(self.on_camera_error)
         self.log_signal.emit(
             "Application", "Camera configuration",
-            f"requested {frame_size or 'driver default'}, model input {imgsz}, "
-            f"roi {roi}")
+            f"requested {frame_size or 'driver default'}, roi {roi}, method {method}")
         self.camera_worker.start()
         self.detection_ready = True
-        self.log_signal.emit("Application", "Model loaded", str(self.model_path))
+        self.log_signal.emit("Application", "Detection started", method)
 
     def shutdown(self):
         """Stop the camera thread and wait for a database call still running."""
@@ -442,10 +435,15 @@ class RunTab(QWidget):
         self._set_state(STATE_HOLD if is_ok else STATE_FAIL, reason)
 
     def on_camera_error(self, message):
+        # The worker keeps sending frames when only the backend failed to load, so
+        # this text is replaced by the next frame; the disabled START is what makes
+        # the failure stick.
+        self.detection_ready = False
         self._set_state(STATE_IDLE)
         self.log_signal.emit("Error", "Camera error", message)
         self.preview_label.setPixmap(QPixmap())
         self.preview_label.setText(message)
+        self._update_buttons()
 
     # -------------------- Load Employees --------------------
     def load_employees(self):
