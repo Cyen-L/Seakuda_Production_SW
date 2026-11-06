@@ -12,6 +12,10 @@ rem  so all eight bundles carry the same library versions (see requirements.txt)
 rem  The monorepo root is passed to PyInstaller via --paths so the shared\
 rem  package is bundled. A release lands in release\<Name>\ at the repo root, with a
 rem  version.txt beside the exe recording its version and build date.
+rem
+rem  The version is not spelled out here: each app's own version.txt - the file that
+rem  also holds its changelog - is the one place it is kept, and the release's copy is
+rem  written from it, so the two can never disagree.
 rem ===========================================================================
 
 rem Always run from the repository root so every relative path resolves.
@@ -30,29 +34,29 @@ if "%BUILD_DATE%"=="" (
 )
 
 if /i "%WHICH%"=="all" (
-    call :build SkSB_Main "Seakuda Production DB Manager" 1.0
-    call :build SkSB_BS   "Seakuda Battery Sorter"        1.1
-    call :build SkSB_PC   "Seakuda Polarity Checker"      1.0
-    call :build SkSB_WD   "Seakuda Welding Data Tool"     1.0
-    call :build SkSB_BC   "Seakuda BC Assembly"           1.0
-    call :build SkSB_HP   "Seakuda HiPot Station"         1.0
-    call :build SkSB_FT   "Seakuda Functional Test"       1.0
+    call :build SkSB_Main "Seakuda Production DB Manager"
+    call :build SkSB_BS   "Seakuda Battery Sorter"
+    call :build SkSB_PC   "Seakuda Polarity Checker"
+    call :build SkSB_WD   "Seakuda Welding Data Tool"
+    call :build SkSB_BC   "Seakuda BC Assembly"
+    call :build SkSB_HP   "Seakuda HiPot Station"
+    call :build SkSB_FT   "Seakuda Functional Test"
 ) else if /i "%WHICH%"=="main" (
-    call :build SkSB_Main "Seakuda Production DB Manager" 1.0
+    call :build SkSB_Main "Seakuda Production DB Manager"
 ) else if /i "%WHICH%"=="bs" (
-    call :build SkSB_BS   "Seakuda Battery Sorter"        1.1
+    call :build SkSB_BS   "Seakuda Battery Sorter"
 ) else if /i "%WHICH%"=="pc" (
-    call :build SkSB_PC   "Seakuda Polarity Checker"      1.0
+    call :build SkSB_PC   "Seakuda Polarity Checker"
 ) else if /i "%WHICH%"=="wd" (
-    call :build SkSB_WD   "Seakuda Welding Data Tool"     1.0
+    call :build SkSB_WD   "Seakuda Welding Data Tool"
 ) else if /i "%WHICH%"=="bc" (
-    call :build SkSB_BC   "Seakuda BC Assembly"           1.0
+    call :build SkSB_BC   "Seakuda BC Assembly"
 ) else if /i "%WHICH%"=="hp" (
-    call :build SkSB_HP   "Seakuda HiPot Station"         1.0
+    call :build SkSB_HP   "Seakuda HiPot Station"
 ) else if /i "%WHICH%"=="ft" (
-    call :build SkSB_FT   "Seakuda Functional Test"       1.0
+    call :build SkSB_FT   "Seakuda Functional Test"
 ) else if /i "%WHICH%"=="bts" (
-    call :build BTS       "Battery Testing Software"      1.0
+    call :build BTS       "Battery Testing Software"
 ) else (
     echo Unknown app "%WHICH%". Use: build.bat [main^|bs^|pc^|wd^|bc^|hp^|ft^|bts]
     exit /b 1
@@ -61,7 +65,7 @@ if /i "%WHICH%"=="all" (
 rem The battery test station is built last, and only where its folder exists, so a
 rem checkout that does not carry apps\BTS still builds the other seven instead of
 rem stopping on a folder that is not there.
-if /i "%WHICH%"=="all" if exist "apps\BTS" call :build BTS "Battery Testing Software" 1.0
+if /i "%WHICH%"=="all" if exist "apps\BTS" call :build BTS "Battery Testing Software"
 if /i "%WHICH%"=="all" if not exist "apps\BTS" echo Skipping BTS - no apps\BTS folder.
 
 rem A subroutine can fail without stopping the run - the FT debug guard does, and so
@@ -81,13 +85,12 @@ exit /b 0
 
 
 rem ===========================================================================
-rem  :build <AppFolder> <PrettyName> <Version>
+rem  :build <AppFolder> <PrettyName>
 rem ===========================================================================
 :build
 setlocal
 set "APP_DIR=%~1"
 set "PRETTY=%~2"
-set "VERSION=%~3"
 rem The release folder is the app name alone - no date. Rebuilding an app replaces the
 rem same folder, and version.txt inside it records the version and build date, so the
 rem station always runs release\<Name>\ instead of hunting for the newest dated one.
@@ -118,6 +121,26 @@ if errorlevel 1 (
     echo ERROR: PyInstaller is not installed in "%PYTHON%".
     echo        Install it once with:
     echo            env\Scripts\python -m pip install -r requirements.txt
+    popd
+    exit /b 1
+)
+
+rem The version lives in this app's own version.txt - the same file that holds its
+rem changelog - so the number is edited in one place only, and the copy written beside
+rem the exe is never a second, drifting source. A missing file, or a line that is not
+rem "VERSION = <major>.<minor>.<patch>", stops the build here, before anything is
+rem packaged, rather than producing a release that cannot say what it is.
+if not exist "version.txt" (
+    echo ERROR: apps\%APP_DIR%\version.txt is missing - every app keeps its version there.
+    popd
+    exit /b 1
+)
+set "VERSION="
+for /f "usebackq tokens=1,* delims==" %%a in (`findstr /b /c:"VERSION" "version.txt"`) do set "VERSION=%%b"
+for /f "tokens=*" %%a in ("%VERSION%") do set "VERSION=%%a"
+"%PYTHON%" -c "import re, sys; sys.exit(0 if re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', sys.argv[1]) else 1)" "%VERSION%"
+if errorlevel 1 (
+    echo ERROR: apps\%APP_DIR%\version.txt needs a line like "VERSION = 1.0.0".
     popd
     exit /b 1
 )

@@ -1,0 +1,7 @@
+SkSB_WD - Seakuda Welding Data Tool
+VERSION = 1.0.0
+
+Changelog（新的在上）
+--------------------
+1.0.0  2026-11-06
+  - 开始记录版本；此前的改动见 git log -- apps/SkSB_WD。
