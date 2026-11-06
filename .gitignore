@@ -34,7 +34,12 @@ metabase.db.*.db
 # Editor / notebook scratch
 .ipynb_checkpoints/
 temp.ipynb
-apps/BTS
+
+# The battery test station ships its sources, but not the 565 MB installer bundle a
+# fresh station PC is set up from, nor its runtime log and result folder.
+apps/BTS/Pre-Requisite/
+apps/BTS/log.txt
+apps/BTS/results/
 
 # Agent scratch space (Qwen Code working files: .qwen/tmp, screenshots, dumps)
 .qwen/

@@ -1,0 +1,106 @@
+# Variable Holding
+Initialize Application()
+> root: tk.TK() 								# Main Tkinter root
+> ui_q: queue.Queue() 								# Queue that enable Thred-safe communication between main and UI thread
+> app_state: AppState() 							# Store application status
+>> connection: ConnectionState 							# Manage port connection
+>>> available_ports: Dict[str, dict] 						# Available serial and visa port
+>>> connected_devices: {SlotName: {"port": PortID, "info": Info}} 		# Connected device
+>> config: ConfigState 								# Manage test configurations
+>>> test_steps: List[TestStep] 							# Test step
+>>> limits: Dict[str, Limit] 							# Test limit
+>>> current_config_name: Optional[str]						# Name of the selected config
+>> run: RunState								# Manage the state of test runs
+>>> active: bool								# Status of current test
+>>> current_run: Optional[TestRun]						# Current test run information
+>>> progress: int								# Current test sequence of the run
+>>> abort flag: bool								# Whether test is aborted
+>> _lock: threading.RLock							# Lock to enable safe threading
+> event_bus: EventBus()								# Eventbus in handling events across application
+>> _handlers: Dict[String: Callable]						# Store event names and their corresponding handlers
+>> _lock: threading.RLock()							# Thread-safe lock
+> config_service: ConfigService()						# Test configuration service
+> history_service: HistoryService()						# Test result processing service
+> device_manager: DeviceManager()						# Manage device interface
+>> Application.app_state
+>> Application.event
+>> slots: List 									# Desginated slot for devices
+>> devices: List 								# Designated configuration for devices
+>> adapters: Dict								# Store serial adapters for connected devices
+>> mcp_adapater: MCPService()							# Store adapter for MCP2221
+>> self._visa_rm: pyvisa.ResourceManager()					# Store Visa interface
+> mcp_service: MCPService()
+>> state: Application.app_state
+>> event_bus: Application.event
+>> mcp:
+>> mcp_slaves: Dict[]
+>> _connect_failed_popup_shown: Bool
+>> _next_connect_attempt_at: Float
+>> _cooldown_skip_logged
+>> _connect_lock
+>> _auto_reconnect_stop
+>> _auto_reconnect_thread
+>> _enabled
+>> _status: String				# Current status of MCP2221
+>> _target_presence				# Current status of the target register
+> test_runner: TestRunnerService()
+>> state: Application.app_state
+>> event_bus: Application.event
+>> device_manager: Application.device_manager()
+>> history_service: Application.history_service()
+>> _thread_lock: threading.RLock()
+>> _worker_thread: threading.Thread
+> main_window = MainWindow()
+>> notebook: ttk.Notebook()
+>> connection_panel: ConnectionPanel()
+>> configuration_panel: ConfigurationPanel()
+>> run_panel: RunPanel()
+>> status_panel: StatusPanel()
+>> history_panel: HistoryPanel()
+>> log_panel: LogPanel()
+
+# EventBus - Event Action
+DEVICE_CONNECTED - device.connected
+DEVICE_DISCONNECTED - device.disconnected
+PORTS_REFRESHED - ports.refreshed
+> ControlPanel_on_ports_refreshed
+CONFIG_LOADED - config.loaded
+TEST_STARTED - test.started
+TEST_STEP_COMPLETED - test.step_completed
+TEST_COMPLETED - test.completed
+> RunPanel._on_test_completed()
+>> RunPanel._update()				# Restore the Start & Stop button state and display Test info
+> HistoryPanel._on_test_completed()
+>> HistoryPanel._populate_table()		# Clear the existing rows in the history table and populate it with the latest historical test run data
+> Application._on_test_completed()
+>> EventBus.LOG_MESSAGE
+>> HistoryPanel.refresh()
+>>> HistoryPanel._populate_table()		# Refresh the history table by reloading data from the application's history service and repopulating the table
+WAIT_STATUS - wait.status
+> Application._on_wait_status()
+>> Application._update_wait_dialog		# Enable WAIT pop up function
+LOG_MESSAGE - log.message
+> _on_log_message() 				# Sending logs to both the GUI and console
+> EventBus.LOGGED_MESSAGE			# Emit LOGGED_MESSAGE event
+LOGGED_MESSAGE - log.logged_message
+> _on_logged_message()				# Append log message to the log panel
+SYSTEM_ERROR - system.error
+> Application._on_system_error()
+>> Application.log()				# Sending logs to both the GUI and console
+DEVICE_CONNECTION_CHANGED - device.connection_changed
+MCP_STATUS_CHANGED - mcp.status_changed
+
+# App Flow
+Start App: main.py
+> Application.__init__()
+>> Application._register_events()
+>> Application._refresh_ports_on_startup()
+> Application.run()
+
+Refresh Ports Button: ConnectionPanel.button_refresh_port()
+> DeviceManager.refresh_ports()
+> AppState.set_available_ports()
+> EventBus.LOG_MESSAGE
+> EventBus.PORTS_REFRESHED
+
+

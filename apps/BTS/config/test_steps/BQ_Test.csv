@@ -1,0 +1,10 @@
+Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription
+32,1,MCP:0x08,MCP_WRITE,"0x3E,0x01,little",,,RUN,,0.5,1,MCP - Write Upper, Write 1
+33,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,RUN,,0.5,1,MCP - Write Lower, Write 0
+34,1,MCP:0x08,MCP_READ,"0x3E,1,little",,,RUN,==1,0.5,1,MCP - Read,Read
+35,1,MCP:0x08,MCP_WRITE,"0x3E,0x02,little",,,RUN,,0.5,1,MCP - Write Upper, Write 2
+36,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,RUN,,0.5,1,MCP - Write Lower, Write 0
+37,1,MCP:0x08,MCP_READ,"0x3E,1,little",,,RUN,==2,0.5,1,MCP - Read,Read
+38,1,MCP:0x08,MCP_WRITE,"0x3E,0x03,little",,,RUN,,0.5,1,MCP - Write Upper, Write 3
+39,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,RUN,,0.5,1,MCP - Write Lower, Write 0
+40,1,MCP:0x08,MCP_READ,"0x3E,1,little",,,RUN,==3,0.5,1,MCP - Read,Read

@@ -1,0 +1,9 @@
+Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription
+1,1,BPS,BPS_WRITE,"0x0000,0,1",,,RUN,,1,1,BPS - Turn Off,Switch off Bidirectional Power Supply
+2,1,BPS,BPS_READ,"0x0000,1",,,RUN,,1,1,BPS - Operation Status,Read operation status from BPS
+3,1,BPS,BPS_WRITE,"0x0000,1,1",,,RUN,,1,1,BPS - Turn On,Switch on Bidirectional Power Supply
+4,1,BPS,BPS_READ,"0x0000,1",,,RUN,,1,1,BPS - Operation Status,Read operation status from BPS
+5,1,BPS,BPS_WRITE,"0x0020,0,2",,,RUN,,1,1,BPS - Min voltage output,Switch voltage output to minimum
+6,1,BPS,BPS_READ,"0x0020,2",,,RUN,,1,1,BPS - Read voltage output,Read voltage output of BPS
+7,1,BPS,BPS_WRITE,"0x0020,9900,2",,,RUN,,1,1,BPS - Max voltage output,Switch voltage output to maximum
+8,1,BPS,BPS_READ,"0x0020,2",,,RUN,,1,1,BPS - Read voltage output,Read voltage output of BPS

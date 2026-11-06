@@ -1,0 +1,32 @@
+Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription
+1,1,PSU1,WRITE,*RST,,,RUN,,0.5,0,Power Supply - Reset configuration,Reset configuration of Power Supply for clean start.
+2,1,PSU1,WRITE,VOLT:RANGE R310,,,RUN,,0.5,0,Power Supply - Configure voltage range,Sets the voltage range for the continuous operation mode
+3,1,PSU1,WRITE,VOLT 120,,,RUN,,0.5,0,Power Supply - Configure voltage,Sets the voltage for the continuous operation mode
+4,1,PSU1,WRITE,FREQ 60,,,RUN,,0.5,0,Power Supply - Configure frequency,Set the frequency for the continuous operation mode
+5,1,PSU1,WRITE,CURR:LIM:RMS 4.2,,,RUN,,0.5,0,Power Supply - Configure current,Set Irms parameter for the continuous operation mode
+6,1,ELD1,WRITE,*RST,,,RUN,,0.5,0,Electronic Load - Reset configuration,Reset configuration of Electronic Load for clean start.
+7,1,ELD1,WRITE,SYST:MODE AC,,,RUN,,0.5,0,Electronic Load - Configure load mode,Set the load mode to AC
+8,1,ELD1,WRITE,FUNC POWER,,,RUN,,0.5,0,Electronic Load - Configure operating mode,Set operating mode of electronic load. 
+9,1,ELD1,WRITE,POWER 250,,,RUN,,0.5,0,Electronic Load - Configure power value,Set power value in Watts as a unit.
+10,1,PWA1,WRITE,*RST,,,RUN,,0.5,0,Power Analyzer 1 - Reset configuration,Reset configuration of Power Analyzer for clean start.
+11,1,PWA1,WRITE,INP:MODE AC,,,RUN,,0.5,0,Power Analyzer 1 - Set measurement mode,Sets the voltage and current measurement mode
+12,1,PWA2,WRITE,*RST,,,RUN,,0.5,0,Power Analyzer 2 - Reset configuration,Reset configuration of Power Analyzer for clean start.
+13,1,PWA2,WRITE,INP:MODE AC,,,RUN,,0.5,0,Power Analyzer 2 - Set measurement mode,Sets the voltage and current measurement mode
+14,1,DMM1,WRITE,*RST,,,RUN,,0.5,0,DMM 1 - Reset configuration,Reset configuration of DMM for clean start.
+15,1,DMM1,WRITE,FUNCTION:VOLTage:DC,,,RUN,,0.5,0,DMM1 - Set measurement mode,Sets the voltage and current measurement mode
+16,1,DMM1,WRITE,MEASure:VOLTage:DC:RANGE 0,,,RUN,,0.5,0,DMM1 - Sets the range and resolution,Sets the range and resolution of DC voltage measurement
+17,1,DMM2,WRITE,*RST,,,RUN,,0.5,0,DMM 2 - Reset configuration,Reset configuration of DMM for clean start.
+18,1,DMM2,WRITE,FUNCTION:VOLTage:DC,,,RUN,,0.5,0,DMM2 - Set measurement mode,Sets the voltage and current measurement mode
+19,1,DMM2,WRITE,MEASure:VOLTage:DC:RANGE 0,,,RUN,,0.5,0,DMM2 - Sets the range and resolution,Sets the range and resolution of DC voltage measurement
+20,1,PSU1,WRITE,OUTP ON,,,RUN,,1,1,Power Supply - Turn on output,Sets the output state of power source to on.
+21,1,ELD1,WRITE,INP ON,,,RUN,,1,1,Electronic Load - Enable EC,Enable the electronic load
+22,1,PWA1,QUERY,NUM:NORM:VALUE?,"Voltage:U,Current:I,Power:P",,RUN,"PWA1_OUTPON_V,PWA1_OUTPON_I,PWA1_OUTPON_P",0.5,1,Power Analyzer 1 - Measure values,Retrieve electrivcity measurement data
+23,1,PWA2,QUERY,NUM:NORM:VALUE?,"Voltage:U,Current:I,Power:P",,RUN,"PWA2_OUTPON_V,PWA2_OUTPON_I,PWA2_OUTPON_P",0.5,1,Power Analyzer 2 - Measure values,Retrieve electrivcity measurement data
+24,1,DMM1,QUERY,MEASure:VOLTage:DC?,Voltage:U,,RUN,DMM1_OUTPON_V,0.5,1,DMM1 - Measure values,Retrieve electrivcity measurement data
+25,1,DMM2,QUERY,MEASure:VOLTage:DC?,Voltage:U,,RUN,DMM2_OUTPON_V,0.5,1,DMM2 - Measure values,Retrieve electrivcity measurement data
+26,1,PSU1,WRITE,OUTP OFF,,,RUN,,1,1,Power Supply - Turn off output,Sets the output state of power source to off.
+27,1,PWA1,QUERY,NUM:NORM:VALUE?,"Voltage:U,Current:I,Power:P",,RUN,"PWA1_OUTPOFF_V,PWA1_OUTPOFF_I,PWA1_OUTPOFF_P",0.5,1,Power Analyzer 1 - Measure values,Retrieve electrivcity measurement data
+28,1,PWA2,QUERY,NUM:NORM:VALUE?,"Voltage:U,Current:I,Power:P",,RUN,"PWA2_OUTPOFF_V,PWA2_OUTPOFF_I,PWA2_OUTPOFF_P",0.5,1,Power Analyzer 2 - Measure values,Retrieve electrivcity measurement data
+29,1,DMM1,QUERY,MEASure:VOLTage:DC?,Voltage:U,,RUN,DMM1_OUTPOFF_V,0.5,1,DMM1 - Measure values,Retrieve electrivcity measurement data
+30,1,DMM2,QUERY,MEASure:VOLTage:DC?,Voltage:U,,RUN,DMM2_OUTPOFF_V,0.5,1,DMM2 - Measure values,Retrieve electrivcity measurement data
+31,1,ELD1,WRITE,INP OFF,,,RUN,,0.5,1,Electronic Load - Disable EC,Disable the electronic load

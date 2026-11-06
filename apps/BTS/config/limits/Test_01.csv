@@ -1,0 +1,3 @@
+LimitName,Min,Max
+Test_01,-1,1
+Test_02,1,-1

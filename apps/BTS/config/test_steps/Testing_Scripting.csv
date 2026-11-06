@@ -1,0 +1,2 @@
+Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription
+1,1,N/A,SCRIPTING,"check_efficiency,100,85,80",,,RUN,,0.1,1,Check efficiency,Verify 100W input / 85W output gives >= 80% efficiency

@@ -1,0 +1,5 @@
+Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription
+1,1,PSU,WRITE,CURRent 1,,,RUN,,0.5,1,Charge 1A,Set Current to 1A
+2,1,PSU,WRITE,OUTPut ON,,,RUN,,0.5,1,Charge 1A,Turn output on
+3,1,PSU,WRITE,CURRent 2,,,RUN,,0.5,1,Charge 2A,Set Current to 2A
+4,1,PSU,WRITE,OUTPut ON,,,RUN,,0.5,1,Charge 2A,Turn output on

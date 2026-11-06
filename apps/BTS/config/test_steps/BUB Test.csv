@@ -1,0 +1,201 @@
+Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription,Note
+1,1,PSU,WRITE,*RST,,,RUN,,0,1,0.1 PSU Reset,Reset the PSU to its default configuration.,Done
+2,1,DMM1,WRITE,*RST,,,RUN,,0,1,0.2 DMM Reset,Reset DMM1 to its default configuration.,Done
+3,1,ELD,WRITE,*RST,,,RUN,,2,1,0.3 ELD Reset,Reset the ELD to its default configuration.,Done
+4,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,RUN,>=10&<14.4,0,1,1.0 Battery Pack Voltage Measurement (DMM),Measure the battery pack voltage using the DMM.,Done
+5,1,MCP:0x08,MCP_WRITE,"0x3E,0x02,little",,,RUN,,0,1,2.1 Firmware Revision Read Setup - Lower Byte,Write the lower-byte setup command before reading the firmware revision.,Done
+6,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,RUN,,0.5,1,2.2 Firmware Revision Read Setup - Upper Byte,Write the upper-byte setup command before reading the firmware revision.,Done
+7,1,MCP:0x08,MCP_READ,"0x42,2,big",FW Ver,,RUN,==54,0,1,2.3 Firmware Revision Read Verification,Read the target address and verify the firmware revision value.,Done
+8,0,MCP:0x08,MCP_WRITE,"0x3E,0x14,little",,,RUN,,0,1,3.1 BQ Unseal Mode Entry - Lower Byte 1,Write the first lower-byte command to enter BQ unseal mode.,
+9,0,MCP:0x08,MCP_WRITE,"0x3F,0x04,little",,,RUN,,1,1,3.2 BQ Unseal Mode Entry - Upper Byte 1,Write the first upper-byte command to enter BQ unseal mode.,
+10,0,MCP:0x08,MCP_WRITE,"0x3E,0x72,little",,,RUN,,0,1,3.3 BQ Unseal Mode Entry - Lower Byte 2,Write the second lower-byte command to enter BQ unseal mode.,
+11,0,MCP:0x08,MCP_WRITE,"0x3F,0x36,little",,,RUN,,1,1,3.4 BQ Unseal Mode Entry - Upper Byte 2,Write the second upper-byte command to enter BQ unseal mode.,
+12,0,MCP:0x08,MCP_WRITE,"0x3E,0xFF,little",,,RUN,,0,1,3.5 Full-Access Mode Entry - Lower Byte 1,Write the first lower-byte command to enter full-access mode.,
+13,0,MCP:0x08,MCP_WRITE,"0x3F,0xFF,little",,,RUN,,1,1,3.6 Full-Access Mode Entry - Upper Byte 1,Write the first upper-byte command to enter full-access mode.,
+14,0,MCP:0x08,MCP_WRITE,"0x3E,0xFF,little",,,RUN,,0,1,3.7 Full-Access Mode Entry - Lower Byte 2,Write the second lower-byte command to enter full-access mode.,
+15,0,MCP:0x08,MCP_WRITE,"0x3F,0xFF,little",,,RUN,,1,1,3.8 Full-Access Mode Entry - Upper Byte 2,Write the second upper-byte command to enter full-access mode.,
+16,0,MCP:0x08,MCP_WRITE,"0x3E,0x70,little",,,RUN,,0,1,3.10 Manufacturing Data Mode Entry - Lower Byte,Write the lower-byte command to enter manufacturing data mode.,
+17,0,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,RUN,,1,1,3.11 Manufacturing Data Mode Entry - Upper Byte,Write the upper-byte command to enter manufacturing data mode.,
+18,0,MCP:0x08,MCP_WRITE,"0x40,0xF5,little",,,RUN,,0,1,3.12 Serial Number Write - Byte 1,Convert the serial number to hexadecimal ASCII format and write byte 1.,
+19,0,MCP:0x08,MCP_WRITE,"0x41,0x51,little",,,RUN,,0,1,3.12 Serial Number Write - Byte 2,Convert the serial number to hexadecimal ASCII format and write byte 2.,
+20,0,MCP:0x08,MCP_WRITE,"0x42,0xD9,little",,,RUN,,0,1,3.12 Serial Number Write - Byte 3,Convert the serial number to hexadecimal ASCII format and write byte 3.,
+21,0,MCP:0x08,MCP_WRITE,"0x43,0xCC,little",,,RUN,,0,1,3.12 Serial Number Write - Byte 4,Convert the serial number to hexadecimal ASCII format and write byte 4.,
+22,0,MCP:0x08,MCP_WRITE,"0x44,0x16,little",,,RUN,,0,1,3.12 Serial Number Write - Byte 5,Convert the serial number to hexadecimal ASCII format and write byte 5.,
+23,0,MCP:0x08,MCP_WRITE,"0x60,0x8E,little",,,RUN,,0,1,3.13 Checksum Write,Write the calculated checksum value.,
+24,0,MCP:0x08,MCP_WRITE,"0x61,0x09,little",,,RUN,,0,1,3.14 Data Length Write,Write the data length value.,
+25,0,MCP:0x08,MCP_WRITE,"0x3E,0x70,little",,,RUN,,0,1,3.15 Manufacturing Data Verification Setup - Lower Byte,Write the lower-byte command to enter manufacturing data verification mode.,
+26,0,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,RUN,,1,1,3.16 Manufacturing Data Verification Setup - Upper Byte,Write the upper-byte command to enter manufacturing data verification mode.,
+27,0,MCP:0x08,MCP_READ,"0x40,1,little",,,RUN,==245,0,1,3.17 Manufacturing Data Verification - Byte 1,Verify manufacturing data byte 1.,
+28,0,MCP:0x08,MCP_READ,"0x41,1,little",,,RUN,==81,0,1,3.18 Manufacturing Data Verification - Byte 2,Verify manufacturing data byte 2.,
+29,0,MCP:0x08,MCP_READ,"0x42,1,little",,,RUN,==217,0,1,3.19 Manufacturing Data Verification - Byte 3,Verify manufacturing data byte 3.,
+30,0,MCP:0x08,MCP_READ,"0x43,1,little",,,RUN,==204,0,1,3.20 Manufacturing Data Verification - Byte 4,Verify manufacturing data byte 4.,
+31,0,MCP:0x08,MCP_READ,"0x44,1,little",,,RUN,==22,0,1,3.21 Manufacturing Data Verification - Byte 5,Verify manufacturing data byte 5.,
+32,1,MCP:0x08,MCP_READ,"0x14,2,little",Voltage:mV,,RUN,,0,1,4.0 Cell 1 Voltage Measurement,Read cell 1 voltage through I2C.,Done
+33,1,MCP:0x08,MCP_READ,"0x16,2,little",Voltage:mV,,RUN,,0,1,5.0 Cell 2 Voltage Measurement,Read cell 2 voltage through I2C.,Done
+34,1,MCP:0x08,MCP_READ,"0x18,2,little",Voltage:mV,,RUN,,0,1,6.0 Cell 3 Voltage Measurement,Read cell 3 voltage through I2C.,Done
+35,1,MCP:0x08,MCP_READ,"0x32,2,little",Voltage:mV,,RUN,,0,1,7.0 Cell 4 Voltage Measurement,Read cell 4 voltage through I2C.,Done
+36,1,MCP:0x08,MCP_READ,"0x34,2,little",Voltage:cV,,RUN,,0,1,8.1 Pack Voltage Measurement (BQ),Read the pack voltage through I2C.,Done
+37,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,RUN,,0,1,8.2 Pack Voltage Measurement (DMM),Measure the pack voltage using the DMM.,Done
+38,1,,CALCULATE,=([36]/100)-[37],Voltage:V,,RUN,>=-1&<=1,0,1,8.3 Pack Voltage Comparison,Compare the pack voltage measured by the BQ against the DMM reading.,Done
+39,1,MCP:0x08,MCP_READ,"0x70,2,little",Temperature:dK,,RUN,,0,1,9.0 NTC1 Temperature Measurement,Read the raw NTC1 temperature through I2C.,Done
+40,1,MCP:0x08,MCP_READ,"0x72,2,little",Temperature:dK,,RUN,,0,1,10.0 NTC2 Temperature Measurement,Read the raw NTC2 temperature through I2C.,Done
+41,1,MCP:0x08,MCP_READ,"0x74,2,little",Temperature:dK,,RUN,,0,1,11.0 NTC3 Temperature Measurement,Read the raw NTC3 temperature through I2C.,Done
+42,1,MCP:0x08,MCP_READ,"0x6E,2,little",Temperature:dK,,RUN,,0,1,12.0 NTC4 Temperature Measurement,Read the raw NTC4 temperature through I2C.,Done
+43,0,,,,,,RUN,,0,1,13.0 NTC Channel Calibration,Calibrate the NTC channels against the reference value.,Ask what is the reference
+44,1,MCP:0x08,MCP_READ,"0x70,2,little",Temperature:dK,,RUN,,0,1,14.0 NTC1 Post-Calibration Measurement,Read the NTC1 temperature after calibration.,Done
+45,1,MCP:0x08,MCP_READ,"0x72,2,little",Temperature:dK,,RUN,,0,1,15.0 NTC2 Post-Calibration Measurement,Read the NTC2 temperature after calibration.,Done
+46,1,MCP:0x08,MCP_READ,"0x74,2,little",Temperature:dK,,RUN,,0,1,16.0 NTC3 Post-Calibration Measurement,Read the NTC3 temperature after calibration.,Done
+47,1,MCP:0x08,MCP_READ,"0x6E,2,little",Temperature:dK,,RUN,,0,1,17.0 NTC4 Post-Calibration Measurement,Read the NTC4 temperature after calibration.,Done
+48,1,MCP:0x08,MCP_WRITE,"0x3E,0x81,little",,,RUN,,0,1,19.1 BQ - ADC Count Read Setup,Write the lower-byte command to prepare for ADC count reading.,Done
+49,1,MCP:0x08,MCP_WRITE,"0x3F,0xF0,little",,,RUN,,0.5,1,19.2 BQ - ADC Count Read Setup,Write the upper-byte command to prepare for ADC count reading.,Done
+50,1,MCP:0x08,MCP_READ,"0x43,2,little",ADC count(s),,RUN,,0,1,19.3 BQ - ADC Count Reading,Read the ADC count value.,Done
+51,1,MCP:0x08,MCP_WRITE,"0x3E,0x81,little",,,RUN,,0,1,19.4 BQ - ADC Count Read Setup,Write the lower-byte command to prepare for ADC count reading.,Done
+52,1,MCP:0x08,MCP_WRITE,"0x3F,0xF0,little",,,RUN,,0.5,1,19.5 BQ - ADC Count Read Setup,Write the upper-byte command to prepare for ADC count reading.,Done
+53,1,MCP:0x08,MCP_READ,"0x43,2,little",ADC count(s),,RUN,,0,1,19.6 BQ - ADC Count Reading,Read the ADC count value.,Done
+54,1,MCP:0x08,MCP_WRITE,"0x3E,0x81,little",,,RUN,,0,1,19.7 BQ - ADC Count Read Setup,Write the lower-byte command to prepare for ADC count reading.,Done
+55,1,MCP:0x08,MCP_WRITE,"0x3F,0xF0,little",,,RUN,,0.5,1,19.8 BQ - ADC Count Read Setup,Write the upper-byte command to prepare for ADC count reading.,Done
+56,1,MCP:0x08,MCP_READ,"0x43,2,little",ADC count(s),,RUN,,0,1,19.9 BQ - ADC Count Reading,Read the ADC count value.,Done
+57,1,MCP:0x08,MCP_WRITE,"0x3E,0x81,little",,,RUN,,0,1,19.10 BQ - ADC Count Read Setup,Write the lower-byte command to prepare for ADC count reading.,Done
+58,1,MCP:0x08,MCP_WRITE,"0x3F,0xF0,little",,,RUN,,0.5,1,19.11 BQ - ADC Count Read Setup,Write the upper-byte command to prepare for ADC count reading.,Done
+59,1,MCP:0x08,MCP_READ,"0x43,2,little",ADC count(s),,RUN,,0,1,19.12 BQ - ADC Count Reading,Read the ADC count value.,Done
+60,1,MCP:0x08,MCP_WRITE,"0x3E,0x81,little",,,RUN,,0,1,19.13 BQ - ADC Count Read Setup,Write the lower-byte command to prepare for ADC count reading.,Done
+61,1,MCP:0x08,MCP_WRITE,"0x3F,0xF0,little",,,RUN,,0.5,1,19.14 BQ - ADC Count Read Setup,Write the upper-byte command to prepare for ADC count reading.,Done
+62,1,MCP:0x08,MCP_READ,"0x43,2,little",ADC count(s),,RUN,,0,1,19.15 BQ - ADC Count Reading,Read the ADC count value.,Done
+63,1,,CALCULATE,=([50]+[53]+[56]+[59]+[62])//5,Average count(s),,RUN,,0,1,19.16 BQ - Average ADC Count Calculation,Calculate the average ADC count.,Done
+64,1,MCP:0x08,MCP_WRITE,"0x3E,0xC6,little",,,RUN,,0,1,19.17 BQ - Coulomb Counter Sample Setup,Write the lower-byte command to prepare for reading the Coulomb Counter sample.,Done
+65,1,MCP:0x08,MCP_WRITE,"0x3F,0x91,little",,,RUN,,0.5,1,19.18 BQ - Coulomb Counter Sample Setup,Write the upper-byte command to prepare for reading the Coulomb Counter sample.,Done
+66,1,MCP:0x08,MCP_READ,"0x40,2,little",Coulomb Counter Offset Samples:,,RUN,,0,1,19.19 BQ - Coulomb Counter Sample Reading,Read the Coulomb Counter sample.,Done
+67,1,,CALCULATE,=[63]*[66],Board Offset,,RUN,,0,1,19.20 Board Offset Calculation,Calculate the board offset by multiplying the average ADC count by the Coulomb Counter sample.,Done
+68,1,,TO_BYTE,"[67],2,little,True",,,RUN,,0,1,19.21 Board Offset Byte Conversion,Convert the board offset to byte format.,Done
+69,1,MCP:0x08,MCP_WRITE,"0x3E,0x90,little",,,RUN,,0,1,19.22 BQ - Config Update Mode Entry,Write the lower-byte command to enter Config Update mode.,Done
+70,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,RUN,,0.5,1,19.23 BQ - Config Update Mode Entry,Write the upper-byte command to enter Config Update mode.,Done
+71,1,MCP:0x08,MCP_WRITE,"0x3E,0xC8,little",,,RUN,,0,1,19.24 BQ - Board Offset Edit Enable,Write the lower-byte command to enable board offset editing.,Done
+72,1,MCP:0x08,MCP_WRITE,"0x3F,0x91,little",,,RUN,,0.5,1,19.25 BQ - Board Offset Edit Enable,Write the upper-byte command to enable board offset editing.,Done
+73,1,MCP:0x08,MCP_WRITE,"0x40,[68],little",,,RUN,,0,1,19.26 BQ - Board Offset Write,Write the board offset to the BQ.,Done
+74,1,,CALCULATE,=(~(0x91+0xC8+SUM([68]))) & 255,Board Offset Checksum,,RUN,,0,1,19.27 Board Offset Checksum Calculation,Calculate the board offset checksum.,Done
+75,1,MCP:0x08,MCP_WRITE,"0x60,[74],little",,,RUN,,0,1,19.29 BQ - Board Offset Checksum Write,Write the converted board offset checksum to the BQ.,Done
+76,1,MCP:0x08,MCP_WRITE,"0x61,6,little",,,RUN,,0.5,1,19.32 BQ - Board Offset Length Write,Write the converted board offset data length to the BQ.,Done
+77,1,MCP:0x08,MCP_WRITE,"0x3E,0x92,little",,,RUN,,0,1,19.33 BQ - Config Update Mode Exit,Write the lower-byte command to exit Config Update mode.,Done
+78,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,RUN,,0.5,1,19.34 BQ - Config Update Mode Exit,Write the upper-byte command to exit Config Update mode.,Done
+79,1,MCP:0x08,MCP_WRITE,"0x3E,0x9A,little",,,RUN,,0,1,19.35 BQ - Sleep Mode Disable,Write the lower-byte command to disable Sleep mode.,Done
+80,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,RUN,,0.5,1,19.36 BQ - Sleep Mode Disable,Write the upper-byte command to disable Sleep mode.,Done
+81,1,PSU,WRITE,MODE CURR,,,RUN,,0,1,18.1 PSU Constant-Current Mode Configuration,Set the PSU to constant-current mode for charging.,Done
+82,1,PSU,WRITE,CURR 1,,,RUN,,0,1,18.2 PSU Charging Current Configuration - 2 A,Set the PSU charging current to 2 A.,Done
+83,1,PSU,WRITE,VOLT 14,,,RUN,,0,1,18.3 PSU Charging Voltage Configuration - 14 V,Set the PSU charging voltage to 14 V.,Done
+84,1,PSU,WRITE,OUTPut ON,,,RUN,,3,1,18.4 PSU Charging Start,Turn on the PSU output to start charging.,Done
+85,1,MCP:0x08,MCP_WRITE,"0x3E,0x81,little",,,RUN,,0,1,19.37 BQ - ADC Count Read Setup,Write the lower-byte command to prepare for ADC count reading.,Done
+86,1,MCP:0x08,MCP_WRITE,"0x3F,0xF0,little",,,RUN,,0.5,1,19.38 BQ - ADC Count Read Setup,Write the upper-byte command to prepare for ADC count reading.,Done
+87,1,MCP:0x08,MCP_READ,"0x43,2,little",ADC count(s),,RUN,,0,1,19.39 BQ - ADC Count Reading,Read the ADC count value.,Done
+88,1,MCP:0x08,MCP_WRITE,"0x3E,0x81,little",,,RUN,,0,1,19.40 BQ - ADC Count Read Setup,Write the lower-byte command to prepare for ADC count reading.,Done
+89,1,MCP:0x08,MCP_WRITE,"0x3F,0xF0,little",,,RUN,,0.5,1,19.41 BQ - ADC Count Read Setup,Write the upper-byte command to prepare for ADC count reading.,Done
+90,1,MCP:0x08,MCP_READ,"0x43,2,little",ADC count(s),,RUN,,0,1,19.42 BQ - ADC Count Reading,Read the ADC count value.,Done
+91,1,MCP:0x08,MCP_WRITE,"0x3E,0x81,little",,,RUN,,0,1,19.43 BQ - ADC Count Read Setup,Write the lower-byte command to prepare for ADC count reading.,Done
+92,1,MCP:0x08,MCP_WRITE,"0x3F,0xF0,little",,,RUN,,0.5,1,19.44 BQ - ADC Count Read Setup,Write the upper-byte command to prepare for ADC count reading.,Done
+93,1,MCP:0x08,MCP_READ,"0x43,2,little",ADC count(s),,RUN,,0,1,19.45 BQ - ADC Count Reading,Read the ADC count value.,Done
+94,1,MCP:0x08,MCP_WRITE,"0x3E,0x81,little",,,RUN,,0,1,19.46 BQ - ADC Count Read Setup,Write the lower-byte command to prepare for ADC count reading.,Done
+95,1,MCP:0x08,MCP_WRITE,"0x3F,0xF0,little",,,RUN,,0.5,1,19.47 BQ - ADC Count Read Setup,Write the upper-byte command to prepare for ADC count reading.,Done
+96,1,MCP:0x08,MCP_READ,"0x43,2,little",ADC count(s),,RUN,,0,1,19.48 BQ - ADC Count Reading,Read the ADC count value.,Done
+97,1,MCP:0x08,MCP_WRITE,"0x3E,0x81,little",,,RUN,,0,1,19.49 BQ - ADC Count Read Setup,Write the lower-byte command to prepare for ADC count reading.,Done
+98,1,MCP:0x08,MCP_WRITE,"0x3F,0xF0,little",,,RUN,,0.5,1,19.50 BQ - ADC Count Read Setup,Write the upper-byte command to prepare for ADC count reading.,Done
+99,1,MCP:0x08,MCP_READ,"0x43,2,little",ADC count(s),,RUN,,0,1,19.51 BQ - ADC Count Reading,Read the ADC count value.,Done
+100,1,,CALCULATE,=([87]+[90]+[93]+[96]+[99])//5,Average count(s),,RUN,,0,1,19.52 BQ - Average ADC Count Calculation,Calculate the average ADC count.,Done
+101,1,,CALCULATE,=[100]-[63],ADC Differences,,RUN,,0,1,19.53 ADC Difference Calculation,Calculate the ADC count difference.,Done
+102,1,,CALCULATE,=1000/[101],CC Gains,,RUN,,0,1,19.54 CC Gain Calculation,Calculate the CC gain.,Done
+103,1,,PACK_FLOAT,"<f,[102]",CC Gains (Byte-format),,RUN,,0,1,19.56 CC Gain Byte Conversion,Convert the CC gain to byte format.,Done
+104,1,,CALCULATE,=(~(0x91+0xA8+SUM([103]))) & 255,CC Gain Checksum,,RUN,,0,1,19.27 CC Gain Checksum Calculation,Calculate the CC gain checksum.,Done
+105,1,MCP:0x08,MCP_WRITE,"0x3E,0x90,little",,,RUN,,0,1,19.57 BQ - Config Update Mode Entry,Write the lower-byte command to enter Config Update mode.,Done
+106,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,RUN,,0.5,1,19.58 BQ - Config Update Mode Entry,Write the upper-byte command to enter Config Update mode.,Done
+107,1,MCP:0x08,MCP_WRITE,"0x3E,0xA8,little",,,RUN,,0,1,19.59 BQ - CC Gain Edit Enable,Write the lower-byte command to enable CC gain editing.,Done
+108,1,MCP:0x08,MCP_WRITE,"0x3F,0x91,little",,,RUN,,0.5,1,19.60 BQ - CC Gain Edit Enable,Write the upper-byte command to enable CC gain editing.,Done
+109,1,MCP:0x08,MCP_WRITE,"0x40,[103],little",,,RUN,,0,1,19.26 BQ - CC Gain Write,Write the CC gain to the BQ.,Done
+110,1,MCP:0x08,MCP_WRITE,"0x60,[104],little",,,RUN,,0,1,19.29 BQ - CC Gain Checksum Write,Write the converted CC gain checksum to the BQ.,Done
+111,1,MCP:0x08,MCP_WRITE,"0x61,8,little",,,RUN,,0,1,19.29 BQ - CC Gain Length Write,Write the converted CC gain data length to the BQ.,Done
+112,1,,CALCULATE,=[102]*298261.6178,Capacity Gain,,RUN,,0,1,19.55 Capacity Gain Calculation,Calculate the capacity gain.,Done
+113,1,,PACK_FLOAT,"<f,[112]",Capacity Gain (Byte-format),,RUN,,0,1,19.56 Capacity Gain Byte Conversion,Convert the capacity gain to byte format.,Done
+114,1,,CALCULATE,=(~(0x91+0xAC+SUM([113]))) & 255,Capacity Gain Checksum,,RUN,,0,1,19.27 Capacity Gain Checksum Calculation,Calculate the capacity gain checksum.,Done
+115,1,MCP:0x08,MCP_WRITE,"0x3E,0xAC,little",,,RUN,,0,1,19.59 BQ - Capacity Gain Edit Enable,Write the lower-byte command to enable capacity gain editing.,Done
+116,1,MCP:0x08,MCP_WRITE,"0x3F,0x91,little",,,RUN,,0.5,1,19.60 BQ - Capacity Gain Edit Enable,Write the upper-byte command to enable capacity gain editing.,Done
+117,1,MCP:0x08,MCP_WRITE,"0x40,[113],little",,,RUN,,0.5,1,19.26 BQ - Capacity Gain Write,Write the capacity gain to the BQ.,Done
+118,1,MCP:0x08,MCP_WRITE,"0x60,[114],little",,,RUN,,0.5,1,19.29 BQ - Capacity Gain Checksum Write,Write the converted capacity gain checksum to the BQ.,Done
+119,1,MCP:0x08,MCP_WRITE,"0x61,8,little",,,RUN,,0.5,1,19.29 BQ - Capacity Gain Length Write,Write the converted capacity gain data length to the BQ.,Done
+120,1,PSU,WRITE,OUTPut OFF,,,RUN,,3,1,19.30 PSU Charging Stop,,
+121,1,MCP:0x08,MCP_WRITE,"0x3E,0x92,little",,,RUN,,0,1,19.31 BQ - Config Update Mode Exit,Write the lower-byte command to exit Config Update mode.,Done
+122,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,RUN,,0.5,1,19.34 BQ - Config Update Mode Exit,Write the upper-byte command to exit Config Update mode.,Done
+123,1,MCP:0x08,MCP_WRITE,"0x3E,0x9A,little",,,RUN,,0,1,19.35 BQ - Sleep Mode Disable,Write the lower-byte command to disable Sleep mode.,Done
+124,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,RUN,,0.5,1,19.36 BQ - Sleep Mode Disable,Write the upper-byte command to disable Sleep mode.,Done
+125,1,PSU,QUERY,MEAS:DVM?,Voltage:V,,RUN,,0,1,19.1 PSU Voltage Measurement,Read the voltage measured by the PSU.,
+126,1,,CALCULATE,=[125]/0.00189,Current:A,,RUN,,0,1,19.2 PSU Current Calculation,Calculate current from the measured voltage using the 1.89 m? shunt resistance.,
+127,1,MCP:0x08,MCP_READ,"0x3A,2,little",Current:dA (Unsigned),,RUN,,0,1,19.3 BQ Current Measurement,Read the current value from the BQ.,
+128,1,,CALCULATE,"=IF([127]>=32768,([127]-65536)*0.1,[127]*0.1)",Current:A,,RUN,,0,1,19.4 BQ Current Conversion,Convert the unsigned BQ current value to amperes.,
+129,1,,CALCULATE,=[126]-[128],Current:A,,RUN,,0,1,19.5 Charging Current Difference Calculation,Calculate the current difference between the PSU and BQ readings.,
+130,1,PSU,WRITE,OUTPut OFF,,,RUN,,3,1,19.6 PSU Charging Stop,Turn off the PSU output to stop charging.,
+131,0,,,,,,RUN,,0,1,20.0 OTP Programming,Program the OTP configuration and verify the checksum.,
+132,1,PSU,WRITE,CURR 1,,,RUN,,0,1,21.1 PSU Charging Current Configuration - 1 A,Set the PSU charging current to 1 A.,
+133,1,PSU,WRITE,OUTPut ON,,,RUN,,3,1,21.2 PSU Charging Start,Turn on the PSU output to start charging.,
+134,1,MCP:0x08,MCP_READ,"0x3A,2,little",Current:dA (Unsigned),,RUN,,0,1,21.3 BQ Charging Current Measurement - 1 A,Measure the 1 A charging current using the BQ.,diff threshold = 0.1
+135,1,,CALCULATE,"=IF([134]>=32768,([134]-65536)*0.1,[134]*0.1)",Current:A,,RUN,,0,1,21.4 BQ Current Conversion - 1 A Charge,Convert the unsigned BQ current value to amperes.,
+136,1,PSU,QUERY,MEAS:DVM?,Voltage:V,,RUN,,0,1,21.5 PSU Charging Voltage Measurement - 1 A,Measure the 1 A charging voltage using the PSU.,diff threshold = 0.1
+137,1,,CALCULATE,=[136]/0.00189,Current:A,,RUN,,0,1,21.6 PSU Charging Current Calculation - 1 A,Calculate current from the measured voltage using the 1.89 m? shunt resistance.,
+138,1,,CALCULATE,=[135]-[137],Current:A,,RUN,,0,1,21.7 Charging Current Difference Calculation - 1 A,Calculate the current difference between the PSU and BQ readings during 1 A charging.,
+139,1,PSU,WRITE,OUTPut OFF,,,RUN,,3,1,21.8 PSU Charging Stop - 1 A,Turn off the PSU output to stop 1 A charging.,
+140,1,PSU,WRITE,CURR 2,,,RUN,,1,1,22.1 PSU Charging Current Configuration - 2 A,Set the PSU charging current to 2 A.,
+141,1,PSU,WRITE,OUTPut ON,,,RUN,,3,1,22.2 PSU Charging Start - 2 A,Turn on the PSU output to start 2 A charging.,
+142,1,MCP:0x08,MCP_READ,"0x3A,2,little",Current:dA (Unsigned),,RUN,,0,1,22.3 BQ Charging Current Measurement - 2 A,Measure the 2 A charging current using the BQ.,diff threshold = 0.1
+143,1,,CALCULATE,"=IF([142]>=32768,([142]-65536)*0.1,[142]*0.1)",Current:A,,RUN,,0,1,22.4 BQ Current Conversion - 2 A Charge,Convert the unsigned BQ current value to amperes.,
+144,1,PSU,QUERY,MEAS:DVM?,Voltage:V,,RUN,,0,1,22.5 PSU Charging Voltage Measurement - 2 A,Measure the 2 A charging voltage using the PSU.,diff threshold = 0.1
+145,1,,CALCULATE,=[144]/0.00189,Current:A,,RUN,,0,1,22.6 PSU Charging Current Calculation - 2 A,Calculate current from the measured voltage using the 1.89 m? shunt resistance.,
+146,1,,CALCULATE,=[143]-[145],Current:A,,RUN,,0,1,22.7 Charging Current Difference Calculation - 2 A,Calculate the current difference between the PSU and BQ readings during 2 A charging.,
+147,1,PSU,WRITE,OUTPut OFF,,,RUN,,3,1,22.8 PSU Charging Stop - 2 A,Turn off the PSU output to stop 2 A charging.,
+148,1,MCP:0x08,MCP_READ,"0x3A,2,little",Current:dA (Unsigned),,RUN,,0,1,23.1 BQ No-Load Current Measurement,Measure the no-load current using the BQ.,diff threshold = 0.1
+149,1,,CALCULATE,"=IF([148]>=32768,([148]-65536)*0.1,[148]*0.1)",Current:A,,RUN,,0,1,23.2 BQ No-Load Current Conversion,Convert the unsigned BQ current value to amperes.,
+150,1,PSU,QUERY,MEAS:DVM?,Voltage:V,,RUN,,0,1,23.3 PSU No-Load Voltage Measurement,Measure the no-load voltage using the PSU.,diff threshold = 0.1
+151,1,,CALCULATE,=[150]/0.00189,Current:A,,RUN,,0,1,23.4 PSU No-Load Current Calculation,Calculate no-load current from the measured voltage using the 1.89 m? shunt resistance.,
+152,1,,CALCULATE,=[149]-[151],Current:A,,RUN,,0,1,23.5 No-Load Current Difference Calculation,Calculate the no-load current difference between the PSU and BQ readings.,
+153,1,ELD,WRITE,FUNCtion CURRent,,,RUN,,0,1,24.1 ELD Constant-Current Mode Configuration,Set the ELD to constant-current mode.,
+154,1,ELD,WRITE,CURR 4,,,RUN,,0,1,24.2 ELD Discharge Current Configuration - 4 A,Set the ELD discharge current to 4 A.,
+155,1,ELD,WRITE,INPut ON,,,RUN,,3,1,24.3 ELD Discharge Start - 4 A,Turn on the ELD input to start 4 A discharge.,
+156,1,MCP:0x08,MCP_READ,"0x3A,2,little",Current:dA (Unsigned),,RUN,,0,1,24.4 BQ Discharge Current Measurement - 4 A,Measure the 4 A discharge current using the BQ.,diff threshold = 0.1
+157,1,,CALCULATE,"=IF([156]>=32768,([156]-65536)*0.1,[156]*0.1)",Current:A,,RUN,,0,1,24.5 BQ Current Conversion - 4 A Discharge,Convert the unsigned BQ current value to amperes.,
+158,1,PSU,QUERY,MEAS:DVM?,Voltage:V,,RUN,,0,1,24.6 PSU Discharge Voltage Measurement - 4 A,Measure the 4 A discharge voltage using the PSU.,diff threshold = 0.1
+159,1,,CALCULATE,=[158]/0.00189,Current:A,,RUN,,0,1,24.7 PSU Discharge Current Calculation - 4 A,Calculate discharge current from the measured voltage using the 1.89 m? shunt resistance.,
+160,1,,CALCULATE,=[157]-[159],Current:A,,RUN,,0,1,24.8 Discharge Current Difference Calculation - 4 A,Calculate the current difference between the PSU and BQ readings during 4 A discharge.,
+161,1,ELD,WRITE,INPut OFF,,,RUN,,3,1,24.9 ELD Discharge Stop - 4 A,Turn off the ELD input to stop 4 A discharge.,
+162,1,ELD,WRITE,CURR 7,,,RUN,,0,1,25.1 ELD Discharge Current Configuration - 7 A,Set the ELD discharge current to 7 A.,
+163,1,ELD,WRITE,INPut ON,,,RUN,,3,1,25.2 ELD Discharge Start - 7 A,Turn on the ELD input to start 7 A discharge.,
+164,1,MCP:0x08,MCP_READ,"0x3A,2,little",Current:dA (Unsigned),,RUN,,0,1,25.3 BQ Discharge Current Measurement - 7 A,Measure the 7 A discharge current using the BQ.,diff threshold = 0.1
+165,1,,CALCULATE,"=IF([164]>=32768,([164]-65536)*0.1,[164]*0.1)",Current:A,,RUN,,0,1,25.4 BQ Current Conversion - 7 A Discharge,Convert the unsigned BQ current value to amperes.,
+166,1,PSU,QUERY,MEAS:DVM?,Voltage:V,,RUN,,0,1,25.5 PSU Discharge Voltage Measurement - 7 A,Measure the 7 A discharge voltage using the PSU.,diff threshold = 0.1
+167,1,,CALCULATE,=[166]/0.00189,Current:A,,RUN,,0,1,25.6 PSU Discharge Current Calculation - 7 A,Calculate discharge current from the measured voltage using the 1.89 m? shunt resistance.,
+168,1,,CALCULATE,=[165]-[167],Current:A,,RUN,,0,1,25.7 Discharge Current Difference Calculation - 7 A,Calculate the current difference between the PSU and BQ readings during 7 A discharge.,
+169,1,ELD,WRITE,INPut OFF,,,RUN,,3,1,25.8 ELD Discharge Stop - 7 A,Turn off the ELD input to stop 7 A discharge.,
+170,1,ELD,WRITE,CURR 7,,,RUN,,0,1,26.1 ELD Pre-Threshold Discharge Current Configuration - 7 A,"Set the ELD discharge current to 7 A, below the safety threshold.",
+171,1,ELD,WRITE,INPut ON,,,RUN,,3,1,26.2 ELD Pre-Threshold Discharge Start,Turn on the ELD input to start the pre-threshold discharge.,
+172,1,PSU,QUERY,MEAS:DVM?,Voltage:V,,RUN,,0,1,26.3 PSU Pre-Threshold Voltage Measurement,Measure the pre-threshold discharge voltage using the PSU.,
+173,1,,CALCULATE,=[172]/0.00189,Current:A,,RUN,,0,1,26.4 PSU Pre-Threshold Current Calculation,Calculate current from the measured voltage using the 1.89 m? shunt resistance.,
+174,1,MCP:0x08,MCP_READ,"0x3A,2,little",Current:dA (Unsigned),,RUN,,0,1,26.5 BQ Pre-Threshold Discharge Current Measurement,Measure the pre-threshold discharge current using the BQ.,
+175,1,,CALCULATE,"=IF([174]>=32768,([174]-65536)*0.1,[174]*0.1)",Current:A,,RUN,,0,1,26.6 BQ Pre-Threshold Current Conversion,Convert the unsigned BQ current value to amperes.,
+176,1,ELD,WRITE,CURR 8,,,RUN,,0,1,26.7 ELD Safety-Threshold Discharge Current Configuration - 8 A,Set the ELD discharge current to 8 A to reach the safety threshold.,
+177,1,,SLEEP,0.419,,,RUN,,0,1,26.8 Safety-Threshold Delay,Wait 0.419 seconds for the limit timeframe.,
+178,1,PSU,QUERY,MEAS:DVM?,Voltage:V,,RUN,,0,1,26.9 PSU Safety-Threshold Voltage Measurement,Measure the safety-threshold discharge voltage using the PSU.,
+179,1,,CALCULATE,=[178]/0.00189,Current:A,,RUN,,0,1,26.10 PSU Safety-Threshold Current Calculation,Calculate current from the measured voltage using the 1.89 m? shunt resistance.,
+180,1,MCP:0x08,MCP_READ,"0x3A,2,little",Current:dA (Unsigned),,RUN,,0,1,26.11 BQ Safety-Threshold Discharge Current Measurement,Measure the safety-threshold discharge current using the BQ.,
+181,1,,CALCULATE,"=IF([180]>=32768,([180]-65536)*0.1,[180]*0.1)",Current:A,,RUN,,0,1,26.12 BQ Safety-Threshold Current Conversion,Convert the unsigned BQ current value to amperes.,
+182,1,ELD,WRITE,INPut OFF,,,RUN,,0,1,27.1 ELD Pre-Threshold Discharge Stop,Turn off the ELD input to stop the pre-threshold discharge.,
+183,1,,SLEEP,0.5,,,RUN,,0,1,27.2 Safety-Threshold Delay,Wait 0.5 seconds for the limit timeframe.,
+184,1,ELD,WRITE,CURR 4,,,RUN,,0.5,1,27.3 ELD Safety-Threshold Discharge Current Configuration - 4 A,Set the ELD discharge current to 4 A to maintain normal charge.,
+185,1,ELD,WRITE,INPut ON,,,RUN,,0,1,27.1 ELD Pre-Threshold Discharge Start,Turn on the ELD input to stop the pre-threshold discharge.,
+186,1,,SLEEP,3,,,RUN,,0,1,27.2 Safety-Threshold Delay,Wait 3.0 seconds for the limit timeframe.,
+187,1,PSU,QUERY,MEAS:DVM?,Voltage:V,,RUN,,0,1,27.3 PSU Pre-Threshold Voltage Measurement,Measure the pre-threshold discharge voltage using the PSU.,
+188,1,,CALCULATE,=[187]/0.00189,Current:A,,RUN,,0,1,27.4 PSU Pre-Threshold Current Calculation,Calculate current from the measured voltage using the 1.89 m? shunt resistance.,
+189,1,MCP:0x08,MCP_READ,"0x3A,2,little",Current:dA (Unsigned),,RUN,,0,1,27.5 BQ Pre-Threshold Discharge Current Measurement,Measure the pre-threshold discharge current using the BQ.,
+190,1,,CALCULATE,"=IF([189]>=32768,([189]-65536)*0.1,[189]*0.1)",Current:A,,RUN,,0,1,26.6 BQ Pre-Threshold Current Conversion,Convert the unsigned BQ current value to amperes.,
+191,0,ELD,,,,,RUN,,0.5,1,27.0 Over-Discharge Protection Test 1,Trigger over-discharge protection safely and verify the protection response.,"ELD CURRENT > 8.5, Check if CURRENT (PSU Voltage divide by 1.89) is droping, should be within 0.419sec. Check if error code detected."
+192,0,,,,,,RUN,,0.5,1,28.0 Over-Discharge Recovery Test 1,Recover from the first over-discharge protection event.,"Shutdown ELD after 0.5sec, then retart after 3 sec, and see how long it takes to recover (4A)"
+193,0,,,,,,RUN,,0.5,1,29.0 Over-Discharge Protection Test 2,Repeat the over-discharge protection test using the alternate threshold condition.,"different thresholda, 8.5 > 10, 0.419 > 0.1"
+194,0,,,,,,RUN,,0.5,1,30.0 Over-Discharge Recovery Test 2,Recover from the second over-discharge protection event.,"Shutdown ELD after 0.5sec, then retart after 3 sec, and see how long it takes to recover (4A)"
+195,0,,,,,,RUN,,0.5,1,31.0 Ship Mode Entry,Send the ship-mode command through USB-I2C.,
+196,1,ELD,WRITE,CURR 0,,,RUN,,0,1,32.1 ELD Current Reset,Set the ELD current to 0 A.,
+197,1,ELD,WRITE,INPut OFF,,,RUN,,0,1,32.2 ELD Output Shutdown,Turn off the ELD input.,
+198,1,PSU,WRITE,CURR 0,,,RUN,,0,1,32.3 PSU Current Reset,Set the PSU current to 0 A.,
+199,1,PSU,WRITE,OUTPut OFF,,,RUN,,0,1,32.4 PSU Output Shutdown,Turn off the PSU output.,
+200,1,PSU,WRITE,VOLT 14,,,RUN,,0,1,32.5 PSU Voltage Reset,Reset the PSU voltage to 14 V.,

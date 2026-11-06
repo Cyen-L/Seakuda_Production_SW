@@ -1,0 +1,6 @@
+Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription
+1,1,BPS1,BPS_WRITE,"0x0020,12000,2",,,RUN,,0.5,1,Set charge voltage,Set charge voltage to 120V (raw 12000, 2 bytes)
+2,1,BPS1,BPS_WRITE,"0x0030,1000,2",,,RUN,,0.5,1,Set charge current,Set charge current to 10A (raw 1000, 2 bytes)
+3,1,BPS1,BPS_WRITE,"0x0000,1,1",,,RUN,,0.5,1,Turn output on,Turn BPS output on (1 byte)
+4,1,BPS1,BPS_READ,"0x0060,2",Voltage:raw,,RUN,11000-13000,0.5,1,Read DC voltage,Read DC voltage raw (2 bytes)
+5,1,BPS1,BPS_READ,"0x0061,2",Current:raw,,RUN,0-2000,0.5,1,Read DC current,Read DC current raw (2 bytes)

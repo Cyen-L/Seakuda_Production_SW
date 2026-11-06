@@ -1,0 +1,91 @@
+Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription
+1,1,PSU1,WRITE,*RST,,,RUN,,0,1,PSU Reset,Reset the PSU to its default configuration.
+2,1,ELD1,WRITE,*RST,,,RUN,,2,1,ELD Reset,Reset the ELD to its default configuration.
+3,1,DMM1,WRITE,*RST,,,RUN,,0,1,DMM Reset,Reset DMM1 to its default configuration.
+4,1,RMC1,WRITE,ON2,,,RUN,,0.5,1,Solid State Relay 2 - On,Switch on Solid State Relay 3
+5,1,RMC1,WRITE,ON3,,,RUN,,0.5,1,Solid State Relay 3 - On,Switch on Solid State Relay 4
+6,1,RMC1,WRITE,ON4,,,RUN,,0.5,1,Solid State Relay 4 - On,Switch on Solid State Relay 5
+7,1,RMC1,WRITE,ON5,,,RUN,,0.5,1,Solid State Relay 5 - On,Switch on Solid State Relay 6
+8,1,RMC1,WRITE,ON6,,,RUN,,0.5,1,Solid State Relay 6 - On,Read calibrated temperature and check it is 10-40 C
+9,1,RMC1,QUERY,TEMP,Temp:C,,RUN,,0.5,1,Read calibrated temperature,Read raw temperature and check it is 10-40 C
+10,1,RMC1,QUERY,RAW_TEMP,Temp:C,,RUN,,0.5,1,Read raw temperature,Switch on channel 1 of Relay Box
+11,1,RLB1,TOGGLE,"1,ON",,,RUN,,0.1,1,RelayBox Channel 1 - On,Switch on channel 2 of Relay Box
+12,1,RLB1,TOGGLE,"2,ON",,,RUN,,0.1,1,RelayBox Channel 2 - On,Switch on channel 3 of Relay Box
+13,1,RLB1,TOGGLE,"3,ON",,,RUN,,0.1,1,RelayBox Channel 3 - On,Switch on channel 4 of Relay Box
+14,1,RLB1,TOGGLE,"4,ON",,,RUN,,0.1,1,RelayBox Channel 4 - On,Switch on channel 5 of Relay Box
+15,1,RLB1,TOGGLE,"5,ON",,,RUN,,0.1,1,RelayBox Channel 5 - On,Switch on channel 6 of Relay Box
+16,1,RLB1,TOGGLE,"6,ON",,,RUN,,0.1,1,RelayBox Channel 6 - On,Switch on channel 7 of Relay Box
+17,1,RLB1,TOGGLE,"7,ON",,,RUN,,0.1,1,RelayBox Channel 7 - On,Switch on channel 8 of Relay Box
+18,1,RLB1,TOGGLE,"8,ON",,,RUN,,0.1,1,RelayBox Channel 8 - On,Switch on channel 9 of Relay Box
+19,1,RLB1,TOGGLE,"9,ON",,,RUN,,0.1,1,RelayBox Channel 9 - On,Switch on channel 10 of Relay Box
+20,1,RLB1,TOGGLE,"10,ON",,,RUN,,0.1,1,RelayBox Channel 10 - On,Switch on channel 11 of Relay Box
+21,1,RLB1,TOGGLE,"11,ON",,,RUN,,0.1,1,RelayBox Channel 11 - On,Switch on channel 12 of Relay Box
+22,1,RLB1,TOGGLE,"12,ON",,,RUN,,0.1,1,RelayBox Channel 12 - On,Switch on channel 13 of Relay Box
+23,1,RLB1,TOGGLE,"13,ON",,,RUN,,0.1,1,RelayBox Channel 13 - On,Switch on channel 14 of Relay Box
+24,1,RLB1,TOGGLE,"14,ON",,,RUN,,0.1,1,RelayBox Channel 14 - On,Switch on channel 15 of Relay Box
+25,1,RLB1,TOGGLE,"15,ON",,,RUN,,0.1,1,RelayBox Channel 15 - On,Switch on channel 16 of Relay Box
+26,1,RLB1,TOGGLE,"16,ON",,,RUN,,0.1,1,RelayBox Channel 16 - On,Switch on channel 17 of Relay Box
+27,1,RLB1,TOGGLE,"17,ON",,,RUN,,0.1,1,RelayBox Channel 17 - On,Switch on channel 18 of Relay Box
+28,1,RLB1,TOGGLE,"18,ON",,,RUN,,0.1,1,RelayBox Channel 18 - On,Switch on channel 19 of Relay Box
+29,1,RLB1,TOGGLE,"19,ON",,,RUN,,0.1,1,RelayBox Channel 19 - On,Switch on channel 20 of Relay Box
+30,1,RLB1,TOGGLE,"20,ON",,,RUN,,0.1,1,RelayBox Channel 20 - On,Switch on channel 21 of Relay Box
+31,1,RLB1,TOGGLE,"21,ON",,,RUN,,0.1,1,RelayBox Channel 21 - On,Switch on channel 22 of Relay Box
+32,1,RLB1,TOGGLE,"22,ON",,,RUN,,0.1,1,RelayBox Channel 22 - On,Switch on channel 23 of Relay Box
+33,1,RLB1,TOGGLE,"23,ON",,,RUN,,0.1,1,RelayBox Channel 23 - On,Switch on channel 24 of Relay Box
+34,1,RLB1,TOGGLE,"24,ON",,,RUN,,0.1,1,RelayBox Channel 24 - On,Switch on channel 25 of Relay Box
+35,1,RLB1,TOGGLE,"25,ON",,,RUN,,0.1,1,RelayBox Channel 25 - On,Switch on channel 26 of Relay Box
+36,1,RLB1,TOGGLE,"26,ON",,,RUN,,0.1,1,RelayBox Channel 26 - On,Switch on channel 27 of Relay Box
+37,1,RLB1,TOGGLE,"27,ON",,,RUN,,0.1,1,RelayBox Channel 27 - On,Switch on channel 28 of Relay Box
+38,1,RLB1,TOGGLE,"28,ON",,,RUN,,0.1,1,RelayBox Channel 28 - On,Switch on channel 29 of Relay Box
+39,1,RLB1,TOGGLE,"29,ON",,,RUN,,0.1,1,RelayBox Channel 29 - On,Switch on channel 30 of Relay Box
+40,1,RLB1,TOGGLE,"30,ON",,,RUN,,0.1,1,RelayBox Channel 30 - On,Switch on channel 31 of Relay Box
+41,1,RLB1,TOGGLE,"31,ON",,,RUN,,0.1,1,RelayBox Channel 31 - On,Switch on channel 32 of Relay Box
+42,1,RLB1,TOGGLE,"32,ON",,,RUN,,0.1,1,RelayBox Channel 32 - On,Switch off channel 1 of Relay Box
+43,1,PSU1,WRITE,MODE CURR,,,RUN,,0.1,1,PSU Constant-Current Mode Configuration,Set the PSU to constant-current mode for charging.
+44,1,PSU1,WRITE,CURR 5,,,RUN,,0.1,1,PSU Charging Current Configuration - 2 A,Set the PSU charging current to 5 A.
+45,1,PSU1,WRITE,VOLT 40,,,RUN,,0.1,1,PSU Charging Voltage Configuration - 14 V,Set the PSU charging voltage to 40 V.
+46,1,ELD1,WRITE,FUNCtion CURRent,,,RUN,,0,1,ELD Constant-Current Mode Configuration,Set the ELD to constant-current mode.
+47,1,ELD1,WRITE,CURR 8,,,RUN,,0,1,ELD Discharge Current Configuration - 4 A,Set the ELD discharge current to 8 A.
+48,1,RLB1,TOGGLE,"1,OFF",,,RUN,,0.1,1,RelayBox Channel 1 - Off,Switch off channel 2 of Relay Box
+49,1,RLB1,TOGGLE,"2,OFF",,,RUN,,0.1,1,RelayBox Channel 2 - Off,Switch off channel 3 of Relay Box
+50,1,RLB1,TOGGLE,"3,OFF",,,RUN,,0.1,1,RelayBox Channel 3 - Off,Switch off channel 4 of Relay Box
+51,1,RLB1,TOGGLE,"4,OFF",,,RUN,,0.1,1,RelayBox Channel 4 - Off,Switch off channel 5 of Relay Box
+52,1,RLB1,TOGGLE,"5,OFF",,,RUN,,0.1,1,RelayBox Channel 5 - Off,Switch off channel 6 of Relay Box
+53,1,RLB1,TOGGLE,"6,OFF",,,RUN,,0.1,1,RelayBox Channel 6 - Off,Switch off channel 7 of Relay Box
+54,1,RLB1,TOGGLE,"7,OFF",,,RUN,,0.1,1,RelayBox Channel 7 - Off,Switch off channel 8 of Relay Box
+55,1,RLB1,TOGGLE,"8,OFF",,,RUN,,0.1,1,RelayBox Channel 8 - Off,Switch off channel 9 of Relay Box
+56,1,RLB1,TOGGLE,"9,OFF",,,RUN,,0.1,1,RelayBox Channel 9 - Off,Switch off channel 10 of Relay Box
+57,1,RLB1,TOGGLE,"10,OFF",,,RUN,,0.1,1,RelayBox Channel 10 - Off,Switch off channel 11 of Relay Box
+58,1,RLB1,TOGGLE,"11,OFF",,,RUN,,0.1,1,RelayBox Channel 11 - Off,Switch off channel 12 of Relay Box
+59,1,RLB1,TOGGLE,"12,OFF",,,RUN,,0.1,1,RelayBox Channel 12 - Off,Switch off channel 13 of Relay Box
+60,1,RLB1,TOGGLE,"13,OFF",,,RUN,,0.1,1,RelayBox Channel 13 - Off,Switch off channel 14 of Relay Box
+61,1,RLB1,TOGGLE,"14,OFF",,,RUN,,0.1,1,RelayBox Channel 14 - Off,Switch off channel 15 of Relay Box
+62,1,RLB1,TOGGLE,"15,OFF",,,RUN,,0.1,1,RelayBox Channel 15 - Off,Switch off channel 16 of Relay Box
+63,1,RLB1,TOGGLE,"16,OFF",,,RUN,,0.1,1,RelayBox Channel 16 - Off,Switch off channel 17 of Relay Box
+64,1,RLB1,TOGGLE,"17,OFF",,,RUN,,0.1,1,RelayBox Channel 17 - Off,Switch off channel 18 of Relay Box
+65,1,RLB1,TOGGLE,"18,OFF",,,RUN,,0.1,1,RelayBox Channel 18 - Off,Switch off channel 19 of Relay Box
+66,1,RLB1,TOGGLE,"19,OFF",,,RUN,,0.1,1,RelayBox Channel 19 - Off,Switch off channel 20 of Relay Box
+67,1,RLB1,TOGGLE,"20,OFF",,,RUN,,0.1,1,RelayBox Channel 20 - Off,Switch off channel 21 of Relay Box
+68,1,RLB1,TOGGLE,"21,OFF",,,RUN,,0.1,1,RelayBox Channel 21 - Off,Switch off channel 22 of Relay Box
+69,1,RLB1,TOGGLE,"22,OFF",,,RUN,,0.1,1,RelayBox Channel 22 - Off,Switch off channel 23 of Relay Box
+70,1,RLB1,TOGGLE,"23,OFF",,,RUN,,0.1,1,RelayBox Channel 23 - Off,Switch off channel 24 of Relay Box
+71,1,RLB1,TOGGLE,"24,OFF",,,RUN,,0.1,1,RelayBox Channel 24 - Off,Switch off channel 25 of Relay Box
+72,1,RLB1,TOGGLE,"25,OFF",,,RUN,,0.1,1,RelayBox Channel 25 - Off,Switch off channel 26 of Relay Box
+73,1,RLB1,TOGGLE,"26,OFF",,,RUN,,0.1,1,RelayBox Channel 26 - Off,Switch off channel 27 of Relay Box
+74,1,RLB1,TOGGLE,"27,OFF",,,RUN,,0.1,1,RelayBox Channel 27 - Off,Switch off channel 28 of Relay Box
+75,1,RLB1,TOGGLE,"28,OFF",,,RUN,,0.1,1,RelayBox Channel 28 - Off,Switch off channel 29 of Relay Box
+76,1,RLB1,TOGGLE,"29,OFF",,,RUN,,0.1,1,RelayBox Channel 29 - Off,Switch off channel 30 of Relay Box
+77,1,RLB1,TOGGLE,"30,OFF",,,RUN,,0.1,1,RelayBox Channel 30 - Off,Switch off channel 31 of Relay Box
+78,1,RLB1,TOGGLE,"31,OFF",,,RUN,,0.1,1,RelayBox Channel 31 - Off,Switch off channel 32 of Relay Box
+79,1,RLB1,TOGGLE,"32,OFF",,,RUN,,0.1,1,RelayBox Channel 32 - Off,Switch off Solid State Relay 2
+80,1,RMC1,WRITE,OFF2,,,RUN,,0.5,1,Solid State Relay 2 - Off,Switch off Solid State Relay 3
+81,1,RMC1,WRITE,OFF3,,,RUN,,0.5,1,Solid State Relay 3 - Off,Switch off Solid State Relay 4
+82,1,RMC1,WRITE,OFF4,,,RUN,,0.5,1,Solid State Relay 4 - Off,Switch off Solid State Relay 5
+83,1,RMC1,WRITE,OFF5,,,RUN,,0.5,1,Solid State Relay 5 - Off,Switch off Solid State Relay 6
+84,1,RMC1,WRITE,OFF6,,,RUN,,0.5,1,Solid State Relay 6 - Off,
+85,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,RUN,>=10&<14.4,0,1,DMM Measurement,Get the measurement from the DMM.
+86,1,PSU1,WRITE,MODE CURR,,,RUN,,0.1,1,PSU Constant-Current Mode Configuration,Set the PSU to constant-current mode for charging.
+87,1,PSU1,WRITE,CURR 1,,,RUN,,0.1,1,PSU Charging Current Configuration - 2 A,Set the PSU charging current to 2 A.
+88,1,PSU1,WRITE,VOLT 14,,,RUN,,0.1,1,PSU Charging Voltage Configuration - 14 V,Set the PSU charging voltage to 14 V.
+89,1,ELD1,WRITE,FUNCtion CURRent,,,RUN,,0,1,ELD Constant-Current Mode Configuration,Set the ELD to constant-current mode.
+90,1,ELD1,WRITE,CURR 4,,,RUN,,0,1,ELD Discharge Current Configuration - 4 A,Set the ELD discharge current to 4 A.

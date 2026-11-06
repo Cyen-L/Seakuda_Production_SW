@@ -1,0 +1,13 @@
+Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription
+1,1,DMM1,WRITE,*IDN?,,,RUN,,0.5,1,DMM - Write - Pass,Visa - Test Write
+2,1,DMM1,READ,,"Make,Mode,Serial,Ver",,RUN,,0.5,1,DMM - Read - N/A,Visa - Test Read
+3,1,DMM1,QUERY,*IDN?,"Make,Mode,Serial,Ver",,RUN,,0.5,1,DMM - Query - N/A,Visa - Test Query
+4,1,DMM1,QUERY,*IDN?,"Make,Mode,Serial,Ver",,RUN,"==Rigol Technologies,==DM3058E,==DM3R275204147,==01.01.00.02.03.01",0.5,1,DMM - Query - Pass,Visa - Test Limit - Alphabet
+5,1,DMM1,QUERY,:MEASure:VOLTage:DC?,DC Voltage:V,,RUN,>=-1,0.5,1,DMM - Query - Pass,Visa - Test Limit - Lower
+6,0,DMM1,QUERY,:MEASure:VOLTage:DC?,DC Voltage:V,,RUN,>=1,0.5,1,DMM - Query - Fail,Visa - Test Limit - Lower
+7,1,DMM1,QUERY,:MEASure:VOLTage:DC?,DC Voltage:V,,RUN,<=-1,0.5,1,DMM - Query - Fail,Visa - Test Limit - Higher
+8,1,DMM1,QUERY,:MEASure:VOLTage:DC?,DC Voltage:V,,RUN,<=1,0.5,1,DMM - Query - Pass,Visa - Test Limit - Higher
+9,1,DMM1,QUERY,:MEASure:VOLTage:DC?,DC Voltage:V,,RUN,>=-1&<=1,0.5,1,DMM - Query - Pass,Visa - Test Limit - Combine
+10,1,DMM1,QUERY,:MEASure:VOLTage:DC?,DC Voltage:V,,RUN,<=0&>=1,0.5,1,DMM - Query - Fail,Visa - Test Limit - Combine
+11,1,DMM1,QUERY,:MEASure:VOLTage:DC?,DC Voltage:V,,RUN,Test_01,0.5,1,DMM - Query - Pass,Visa - Test Limit CSV
+12,1,DMM1,QUERY,:MEASure:VOLTage:DC?,DC Voltage:V,,RUN,Test_02,0.5,1,DMM - Query - Fail,Visa - Test Limit CSV

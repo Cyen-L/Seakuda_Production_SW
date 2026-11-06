@@ -1,0 +1,8 @@
+{
+    "devices": [
+        {"model": "Rigol DM3058E", "type":"DMM", "baud": 9600, "timeout": 2000, "port_type": "VISA"},
+        {"model": "GWInstek APS7100", "type":"PSU", "baud": 9600, "timeout": 2000, "port_type": "Serial"},
+        {"model": "GWInstek GPM8213", "type":"ELD", "baud": 9600, "timeout": 2000, "port_type": "Serial"},
+        {"model": "ITech IT8702", "type":"PWA", "baud": 9600, "timeout": 2000, "port_type": "VISA"}
+    ]
+}

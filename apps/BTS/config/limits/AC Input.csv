@@ -1,0 +1,4 @@
+LimitName,Min,Max
+Voltage,100,300
+Current,1,4
+Power,240,260

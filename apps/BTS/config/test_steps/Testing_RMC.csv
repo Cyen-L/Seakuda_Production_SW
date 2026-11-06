@@ -1,0 +1,13 @@
+Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription
+1,1,RMC1,WRITE,ON2,,,RUN,,0.5,1,Solid State Relay 2 - On,Switch on Solid State Relay 2
+2,1,RMC1,WRITE,OFF2,,,RUN,,0.5,1,Solid State Relay 2 - Off,Switch off Solid State Relay 2
+3,1,RMC1,WRITE,ON3,,,RUN,,0.5,1,Solid State Relay 3 - On,Switch on Solid State Relay 3
+4,1,RMC1,WRITE,OFF3,,,RUN,,0.5,1,Solid State Relay 3 - Off,Switch off Solid State Relay 3
+5,1,RMC1,WRITE,ON4,,,RUN,,0.5,1,Solid State Relay 4 - On,Switch on Solid State Relay 4
+6,1,RMC1,WRITE,OFF4,,,RUN,,0.5,1,Solid State Relay 4 - Off,Switch off Solid State Relay 4
+7,1,RMC1,WRITE,ON5,,,RUN,,0.5,1,Solid State Relay 5 - On,Switch on Solid State Relay 5
+8,1,RMC1,WRITE,OFF5,,,RUN,,0.5,1,Solid State Relay 5 - Off,Switch off Solid State Relay 5
+9,1,RMC1,WRITE,ON6,,,RUN,,0.5,1,Solid State Relay 6 - On,Switch on Solid State Relay 6
+10,1,RMC1,WRITE,OFF6,,,RUN,,0.5,1,Solid State Relay 6 - Off,Switch off Solid State Relay 6
+11,1,RMC1,QUERY,TEMP,Temp:C,,RUN,,0.5,1,Read calibrated temperature,Read calibrated temperature and check it is 10-40 C
+12,1,RMC1,QUERY,RAW_TEMP,Temp:C,,RUN,,0.5,1,Read raw temperature,Read raw temperature and check it is 10-40 C

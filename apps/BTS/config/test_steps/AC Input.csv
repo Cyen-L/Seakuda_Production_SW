@@ -1,0 +1,44 @@
+Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription
+5,1,PowerSupply,WRITE,*RST,,,RUN,,0.5,1,Power Supply - Reset configuration,Reset configuration of Power Supply for clean start.
+6,1,PowerSupply,WRITE,VOLT:RANGE R310,,,RUN,,0.5,1,Power Supply - Configure voltage range,Sets the voltage range for the continuous operation mode
+7,1,PowerSupply,WRITE,VOLT 120,,,RUN,,0.5,1,Power Supply - Configure voltage,Sets the voltage for the continuous operation mode
+8,1,PowerSupply,WRITE,FREQ 60,,,RUN,,0.5,1,Power Supply - Configure frequency,Set the frequency for the continuous operation mode
+9,1,PowerSupply,WRITE,CURR:LIM:RMS 4.2,,,RUN,,0.5,1,Power Supply - Configure current,Set Irms parameter for the continuous operation mode
+10,1,ElectronicLoad,WRITE,*RST,,,RUN,,0.5,1,Electronic Load - Reset configuration,Reset configuration of Electronic Load for clean start.
+11,1,ElectronicLoad,WRITE,SYST:MODE AC,,,RUN,,0.5,1,Electronic Load - Configure load mode,Set the load mode to AC
+12,1,ElectronicLoad,WRITE,FUNC POWER,,,RUN,,0.5,1,Electronic Load - Configure operating mode,Set operating mode of electronic load. 
+13,1,ElectronicLoad,WRITE,POWER 250,,,RUN,,0.5,1,Electronic Load - Configure power value,Set power value in Watts as a unit.
+14,1,PowerAnalyzer,WRITE,*RST,,,RUN,,0.5,1,Power Analyzer - Reset configuration,Reset configuration of Power Analyzer for clean start.
+15,1,PowerAnalyzer,WRITE,INP:MODE AC,,,RUN,,0.5,1,Power Analyzer - Set measurement mode,Sets the voltage and current measurement mode
+16,1,SafetyTester,WRITE,*RST,,,RUN,,0.5,1,Safety Tester - Reset configuration,Reset configuration of Safety Tester for clean start.
+17,1,SafetyTester,WRITE,INP:MODE AC,,,RUN,,0.5,1,Safety Tester - Set measurement mode,Sets the voltage and current measurement mode
+18,1,PowerSupply,WRITE,OUTP ON,,,RUN,,20,1,Power Supply - Turn on output,Sets the output state of power source to on.
+19,1,ElectronicLoad,WRITE,INP ON,,,RUN,,5,1,Electronic Load - Enable EC,Enable the electronic load
+20,1,PowerAnalyzer,QUERY,NUM:NORM:VALUE?,"Voltage:U,Current:I,Power:P",,RUN,"Voltage,Current,Power",0.5,1,Power Analyzer - Measure values,Retrieve electrivcity measurement data
+21,1,SafetyTester,QUERY,NUM:NORM:VALUE?,"Voltage:U,Current:I,Power:P",,RUN,"Voltage,Current,Power",0.5,1,Safety Tester - Measure values,Retrieve electrivcity measurement data
+22,1,PowerSupply,WRITE,VOLT 100,,,RUN,,0.5,1,Power Supply - Configure voltage,Sets the voltage for the continuous operation mode
+23,1,,SLEEP,0.5,,,RUN,,0.5,1,Idle,Sleep for 0.5 seconds
+24,1,PowerAnalyzer,QUERY,NUM:NORM:VALUE?,"Voltage:U,Current:I,Power:P",,RUN,"Voltage,Current,Power",0.5,1,Power Analyzer - Measure values,Retrieve electrivcity measurement data
+25,1,SafetyTester,QUERY,NUM:NORM:VALUE?,"Voltage:U,Current:I,Power:P",,RUN,"Voltage,Current,Power",0.5,1,Safety Tester - Measure values,Retrieve electrivcity measurement data
+26,1,PowerSupply,WRITE,VOLT 120,,,RUN,,0.5,1,Power Supply - Configure voltage,Sets the voltage for the continuous operation mode
+27,1,,SLEEP,0.5,,,RUN,,0.5,1,Idle,Sleep for 0.5 seconds
+28,1,PowerAnalyzer,QUERY,NUM:NORM:VALUE?,"Voltage:U,Current:I,Power:P",,RUN,"Voltage,Current,Power",0.5,1,Power Analyzer - Measure values,Retrieve electrivcity measurement data
+29,1,SafetyTester,QUERY,NUM:NORM:VALUE?,"Voltage:U,Current:I,Power:P",,RUN,"Voltage,Current,Power",0.5,1,Safety Tester - Measure values,Retrieve electrivcity measurement data
+30,1,PowerSupply,WRITE,VOLT 140,,,RUN,,0.5,1,Power Supply - Configure voltage,Sets the voltage for the continuous operation mode
+31,1,,SLEEP,0.5,,,RUN,,0.5,1,Idle,Sleep for 0.5 seconds
+32,1,PowerAnalyzer,QUERY,NUM:NORM:VALUE?,"Voltage:U,Current:I,Power:P",,RUN,"Voltage,Current,Power",0.5,1,Power Analyzer - Measure values,Retrieve electrivcity measurement data
+33,1,SafetyTester,QUERY,NUM:NORM:VALUE?,"Voltage:U,Current:I,Power:P",,RUN,"Voltage,Current,Power",0.5,1,Safety Tester - Measure values,Retrieve electrivcity measurement data
+34,1,PowerSupply,WRITE,VOLT 200,,,RUN,,0.5,1,Power Supply - Configure voltage,Sets the voltage for the continuous operation mode
+35,1,,SLEEP,0.5,,,RUN,,0.5,1,Idle,Sleep for 0.5 seconds
+36,1,PowerAnalyzer,QUERY,NUM:NORM:VALUE?,"Voltage:U,Current:I,Power:P",,RUN,"Voltage,Current,Power",0.5,1,Power Analyzer - Measure values,Retrieve electrivcity measurement data
+37,1,SafetyTester,QUERY,NUM:NORM:VALUE?,"Voltage:U,Current:I,Power:P",,RUN,"Voltage,Current,Power",0.5,1,Safety Tester - Measure values,Retrieve electrivcity measurement data
+38,1,PowerSupply,WRITE,VOLT 230,,,RUN,,0.5,1,Power Supply - Configure voltage,Sets the voltage for the continuous operation mode
+39,1,,SLEEP,0.5,,,RUN,,0.5,1,Idle,Sleep for 0.5 seconds
+40,1,PowerAnalyzer,QUERY,NUM:NORM:VALUE?,"Voltage:U,Current:I,Power:P",,RUN,"Voltage,Current,Power",0.5,1,Power Analyzer - Measure values,Retrieve electrivcity measurement data
+41,1,SafetyTester,QUERY,NUM:NORM:VALUE?,"Voltage:U,Current:I,Power:P",,RUN,"Voltage,Current,Power",0.5,1,Safety Tester - Measure values,Retrieve electrivcity measurement data
+42,1,PowerSupply,WRITE,VOLT 264,,,RUN,,0.5,1,Power Supply - Configure voltage,Sets the voltage for the continuous operation mode
+43,1,,SLEEP,0.5,,,RUN,,0.5,1,Idle,Sleep for 0.5 seconds
+44,1,PowerAnalyzer,QUERY,NUM:NORM:VALUE?,"Voltage:U,Current:I,Power:P",,RUN,"Voltage,Current,Power",0.5,1,Power Analyzer - Measure values,Retrieve electrivcity measurement data
+45,1,SafetyTester,QUERY,NUM:NORM:VALUE?,"Voltage:U,Current:I,Power:P",,RUN,"Voltage,Current,Power",0.5,1,Safety Tester - Measure values,Retrieve electrivcity measurement data
+46,1,PowerSupply,WRITE,OUTP OFF,,,RUN,,0.5,1,Power Supply - Turn off output,Sets the output state of power source to off.
+47,1,ElectronicLoad,WRITE,INP OFF,,,RUN,,0.5,1,Electronic Load - Disable EC,Disable the electronic load

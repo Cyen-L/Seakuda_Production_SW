@@ -1,0 +1,8 @@
+Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription
+1,1,MCP:0x08,MCP_WRITE,"0x3E,0x01,little",,,RUN,,0.5,1,Cal - send command,Send calibration command to the board
+2,1,MCP:0x08,MCP_READ,"0x3E,1,little",Raw:raw,,RUN,,0.5,1,Cal - read raw,Read the board's raw measurement
+3,1,N/A,INPUT,Input multimeter reading (V),Reference_V:V,,RUN,0-300,0.5,1,Cal - input,Operator enters the multimeter reading
+4,1,N/A,CALCULATE,=ROUND([3]-[2]),Offset:V,,RUN,,0.5,1,Cal - calculate,Calculate the calibration offset
+5,1,N/A,CONFIRM,Confirm calibration offset = [4] ?,,,RUN,,0.5,1,Cal - confirm,Operator confirms the calculated offset
+6,1,MCP:0x08,MCP_WRITE,"0x40,[4],little",,,RUN,,0.5,1,Cal - write offset,Write the offset back to the calibration register
+7,1,MCP:0x08,FLASH_IMAGE,260828_BMS_TS1&TS3.ot.fs,,,RUN,,0.5,1,Write Golden Image,Write the Golden Image flash stream to the board
