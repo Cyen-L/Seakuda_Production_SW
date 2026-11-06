@@ -3,7 +3,7 @@
 Pure logic - the rules take their lengths as arguments - so they run with a bare
 `python test_serial.py`.
 """
-from serials import (SerialRules, SerialProblem, from_settings,
+from serials import (SerialRules, SerialProblem, from_settings, line_rules,
                      KIND_PART, KIND_BATTERY, KIND_PRODUCT)
 
 # The lengths the line uses: a part, a battery and an assembled product all read differently.
@@ -89,6 +89,17 @@ def test_a_station_pins_only_the_lengths_it_sets():
 
     # No section at all: the shared rule is left exactly as it was.
     assert from_settings({}, 6, {KIND_PART: 16}) == (6, {KIND_PART: 16})
+
+
+def test_the_station_builds_its_rules_through_line_rules():
+    """What the Run tab calls with config.serial_settings(): the station's [serial] over the line.
+
+    This station re-exports the shared module, so the name has to be there too - it was
+    missing once and only showed up as an AttributeError when the catalogues loaded.
+    """
+    assert line_rules({}) == (6, {KIND_PART: 16, KIND_BATTERY: 14, KIND_PRODUCT: 20})
+    assert line_rules({'battery_length': '15'}) == (
+        6, {KIND_PART: 16, KIND_BATTERY: 15, KIND_PRODUCT: 20})
 
 
 if __name__ == '__main__':
