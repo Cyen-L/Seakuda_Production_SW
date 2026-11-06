@@ -269,6 +269,21 @@ returns holds the run, and Stop is only acted on once it does. There is no timeo
 build.bat copies scripts\ into the release beside the exe, so giving a station a
 new script is a folder copy, not a rebuild. scripts\example.py is a starting point.
 
+Scripts that come with the station:
+
+    "STM32Prog,<bin>[,<address>]"             bootloader, needs the stm32cubeprog package
+    "STM32Prog_subprocess,<bin>[,<address>]"  bootloader, needs STM32CubeProgrammer only
+    "image_loader[,<image>[,<loader>]]"       LittleFS image into external flash
+    "fw_loader[,<app.bin>]"                   main app into internal flash
+
+A relative file name is looked for in scripts\ first, then beside the exe.
+image_loader uses img_lfs.hex and BY25Q128_DTG.stldr from beside the script, and
+fw_loader uses DTG_App_v_01_15.bin - all three names are set in the scripts
+themselves, so neither step needs arguments. image_loader writes at 0x90000000
+through the external loader; fw_loader checks its stack pointer and reset vector
+and writes at 0x08000000. Both verify and hardware-reset, and neither writes the
+SN block in internal flash.
+
 
 Waiting for a device to be plugged in
 -------------------------------------
