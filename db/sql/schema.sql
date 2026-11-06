@@ -737,6 +737,7 @@ CREATE TABLE public.revision (
     git_ref character varying(64),
     settings_sha256 character(64),
     changes text,
+    app_version character varying(20),
     CONSTRAINT ck_revision_station CHECK (((station)::text = ANY (ARRAY[('bs'::character varying)::text, ('pc'::character varying)::text, ('wd'::character varying)::text, ('bc'::character varying)::text, ('ft'::character varying)::text, ('hp'::character varying)::text]))),
     CONSTRAINT ck_revision_ver CHECK ((ver >= 1))
 );
@@ -800,6 +801,17 @@ COMMENT ON COLUMN public.revision.settings_sha256 IS 'Fingerprint of the setting
 
 COMMENT ON COLUMN public.revision.changes IS 'What changed since the previous revision of this station, in one line or two. The
      parameters themselves are in the build; this says what moved and why.';
+
+
+--
+-- Name: COLUMN revision.app_version; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.revision.app_version IS 'The app''s own version at this release, as apps/<App>/version.txt records it (1.0.0).
+     It sits next to git_ref: git_ref names the commit, this names the build the station
+     showed and the changelog describes. NULL on the 2026-10-20 seed rows, which predate
+     version.txt. Deliberately not part of the key - a version number is only unique
+     within one app, while revisions are counted per station as (station, ver).';
 
 
 --

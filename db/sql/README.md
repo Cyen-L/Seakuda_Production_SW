@@ -119,6 +119,10 @@ work_order_created_time_migration.sql  work_order 加 created_time timestamptz N
                                      DEFAULT now()（存量行回填为执行时刻；同一行的
                                      created_date 已废弃且从未随构建发布）；
                                      BS 的工单下拉按它倒序、默认不选         ✅ 已执行
+revision_app_version_migration.sql   revision 加 app_version varchar(20)：把
+                                     apps/<App>/version.txt 的号码记进台账（10-20 的
+                                     五行留 NULL）。只加列、不动数据；登记用
+                                     db/ops/register_revision.py              ✅ 已执行
 ```
 
 导完 CSV 之后（`ft_result` 必须是空的，脚本自己会检查）：

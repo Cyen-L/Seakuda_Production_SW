@@ -52,18 +52,32 @@
     必须是整数：写 `2`，不要写 `v2` / `2.0`。
 
 (2) 登记台账（在库里插一行）
-    用 SkSB_Main 的 Data 页编辑 revision 表，或用 psql 执行（**以后每次发布都是这一条**）：
+    **不用手写**：这条语句里的 `git_ref`、`settings_sha256`、`app_version` 都能从仓库读出来，
+    让脚本生成（默认只打印，`--apply` 才落库）：
 
-      INSERT INTO revision (station, ver, released_at, git_ref, settings_sha256, changes)
+      $ env\Scripts\python.exe db/ops/register_revision.py hp --changes "ACW 电压 1.500→1.600，其余不变"
+      $ env\Scripts\python.exe db/ops/register_revision.py hp --apply --released-at "2026-11-03 09:20+08" ^
+            --changes "ACW 电压 1.500→1.600，其余不变"
+
+    它读 `[app] revision`（WD 是 `[App]`）、`apps\<App>\version.txt`、`git rev-parse HEAD`
+    与设置指纹，用 `seakuda` 连接（工站角色只能读台账），已存在的 `(station, ver)` 不动。
+    BC 没有 revision 段，要 `--ver` 指定行号。
+
+    手写时是这样一条（**以后每次发布都是这一条**）：
+
+      INSERT INTO revision (station, ver, released_at, git_ref, settings_sha256, app_version, changes)
       VALUES ('hp', 2, '2026-11-03 09:20+08', 'a1b2c3d',
-              '<sha256>', 'ACW 电压 1.500→1.600，其余不变');
+              '<sha256>', '1.0.0', 'ACW 电压 1.500→1.600，其余不变');
 
     - `git_ref`：这次交付的提交号或 tag。**它是版本号回到代码的唯一线索**，别留空。
       建议发布即打 tag（`hp-2` 这种），tag 名和 ver 对得上。
+    - `app_version`：这一版 `apps\<App>\version.txt` 的号码（2026-11-06 加的列）。
+      它和 `git_ref` 并排：一个说"哪个提交"，一个说"工站标题/交付记录里写的哪个版本"。
+      10-20 那五行留 NULL —— `version.txt` 是 11-06 才有的，回填只能是编的。
     - `changes`：相对上一个 revision 改了什么，一两行。参数的原文不存这里 ——
       参数在构建里（config.ini 随包交付，见 §7 的代价）。
     - `settings_sha256`：把这一版的实际设置算个指纹，用来抓"有人改了没发版"。
-      算法在 `shared/release.py`，取法：
+      算法在 `shared/release.py`，脚本已经代算了；手工核对时：
 
         $ env\Scripts\python.exe -c "from shared import release; print(release.fingerprint(r'apps/SkSB_HP/config.ini','hp')[0])"
 

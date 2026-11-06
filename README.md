@@ -178,6 +178,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   collect_os_metrics.sh    OS 指标采集（df/free/load，cron 每分钟）     ✅
   collect_query_calls.sh   pg_stat_statements 按工站快照（cron 每 5 分钟） ✅
   install_ops_dashboard.sh 装上面两个采集脚本 + cron（幂等）            ✅
+  register_revision.py     打印/写入一次发布的 revision 台账行：读 config.ini 的号码、
+                           version.txt、git HEAD 与设置指纹；默认只打印，--apply 才落库
 
 【db/dashboards/】
   grafana_datasource.yaml  Grafana 数据源 provisioning（uid=prod-db）  ✅模板
@@ -266,13 +268,16 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 组织
   employee     id, name, bs_access, pc_access, wd_access, bc_access, ft_access, hp_access, active
   work_order   id, product_model_id(→model), status, created_time(默认当前时刻)
-  revision     station + ver(PK), released_at, git_ref, settings_sha256, changes
+  revision     station + ver(PK), released_at, git_ref, settings_sha256, app_version, changes
                —— **一次发布 = 软件的某个版本 + 它跑的那套测试设置**（换软件、换步骤表、
                   改一行限值都要发新号）。**号码每站独立、从 1 起**：`(hp, 2)` 与
                   `(bs, 2)` 是两次不相干的发布，所以结果表 join 台账时必须写
                   `r.station = 'bs' AND r.ver = ...`。`git_ref` 指回那次交付的提交/tag，
-                  `changes` 说明比上一版改了什么，`settings_sha256` 是设置的指纹（抓
-                  "改了没发版"）。**不存参数原文** —— 参数在构建与 config.ini 里，
+                  `app_version` 是那版 `apps/<App>/version.txt` 的号码（2026-11-06 加，
+                  10-20 那批为 NULL），`changes` 说明比上一版改了什么，`settings_sha256`
+                  是设置的指纹（抓"改了没发版"）。登记用 `db/ops/register_revision.py`
+                  （默认只打印、`--apply` 才写库）。**不存参数原文** —— 参数在构建与
+                  config.ini 里，
                   代价见 `db/docs/revision_policy.md` §7；"参数搬进库"的方案见
                   `db/docs/test_settings_proposal.md`（未采纳）
 
