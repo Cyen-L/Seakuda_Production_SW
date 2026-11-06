@@ -70,21 +70,34 @@ class LogTab(QWidget):
         except (OSError, csv.Error):
             return
 
-        for entry in entries[-self.MAX_ENTRIES:]:
-            self._add_entry_to_table(entry)
+        # One batch, not one row at a time: every insert made the header re-measure
+        # the whole table for the ResizeToContents columns, and 2000 rows took about
+        # 30 seconds before the window appeared.
+        entries = entries[-self.MAX_ENTRIES:]
+        self.table.setUpdatesEnabled(False)
+        try:
+            self.table.setRowCount(len(entries))
+            for row, entry in enumerate(entries):
+                self._set_row(row, entry)
+        finally:
+            self.table.setUpdatesEnabled(True)
+        self.table.scrollToBottom()
 
     def _add_entry_to_table(self, entry):
         row = self.table.rowCount()
         self.table.insertRow(row)
+        self._set_row(row, entry)
+
+        while self.table.rowCount() > self.MAX_ENTRIES:
+            self.table.removeRow(0)
+        self.table.scrollToBottom()
+
+    def _set_row(self, row, entry):
         for column, value in enumerate(entry):
             item = QTableWidgetItem(str(value))
             if column == 0:
                 item.setTextAlignment(Qt.AlignCenter)
             self.table.setItem(row, column, item)
-
-        while self.table.rowCount() > self.MAX_ENTRIES:
-            self.table.removeRow(0)
-        self.table.scrollToBottom()
 
     def clear_entries(self):
         """Clear the table and truncate the log file back to its header."""
