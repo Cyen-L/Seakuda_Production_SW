@@ -1,9 +1,9 @@
 ================================================================================
  Seakuda 产线数据中台 —— 总纲 / 索引 (README)
 ================================================================================
-最后更新：2026-10-15
+最后更新：2026-11-03
 本仓库是「电池组装产线自动化测试数据中台」的 monorepo：
-  apps/  七个工站桌面应用（各自独立打包发布）
+  apps/  七个工站桌面应用 + BTS（各自独立打包发布）
   db/    数据库工程资料（文档 / 建表与迁移脚本 / 运维 / 看板）
 本文件是总纲与索引；细节见 db/docs/ 下各文档。
 
@@ -11,26 +11,35 @@
   生产库 production_db（PostgreSQL 18）结构已完成评审、优化，并于 2026-10-07 统一为
   **item + composition**（一个实物一条 item；"谁在谁里面"带时间、只增不改，返修可追溯）；
   七个应用已改造以匹配（含 BC 装配站、电池扫码规则、HiPot 站与 FT 功能测试站）。
-  剩下的主要是「上线（重新打包部署 + BS 离线队列改名 + FT 补 limits.csv）」、
-  「工站最小权限收尾（`station_roles.sql` 已执行，剩现场改 config.ini）」与「运维收尾 / 看板落地」。
+  2026-10-20 起加了 **revision 台账**（每行结果记下它是在哪次发布下测出来的），
+  并把"怎么测"的设置从库里搬进软件（`shared/`）。
+  工作重心自 2026-10-22 起在 **FT 站**：PCBA 离线模式、SCRIPTING/STM32 烧录、
+  程序级 `devices.csv`、Modbus 继电器板、等人操作的步骤类型。
+  剩下的主要是「上线（重新打包部署 + 各工站机器上的 config.ini 换 seakuda_<站>）」、
+  「BS 离线队列 product_unit.csv → item.csv 改名」与「看板落地（Grafana 已在跳板机跑，
+  Metabase 仍未建看板）」。
 
 ================================================================================
 1. 目录结构
 ================================================================================
 Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 ├─ README.md            本文件（总纲 + 索引 + 关键信息）
-├─ requirements.txt     统一环境依赖（七个应用共用；build.bat 打包与源码运行都用它）
+├─ requirements.txt     统一环境依赖（七个应用 + BTS 共用；build.bat 打包与源码运行都用它）
 ├─ .gitattributes       换行规范（文本 LF / Windows 脚本 CRLF）
-├─ build.bat            一键构建七个工站应用（或单个：build.bat main|bs|pc|wd|bc|hp|ft）
-├─ shared/              跨应用共享代码（activity_log CSV 日志写入器；serials.py 序列号规则）
-├─ apps/                七个工站应用（统一用根目录 env/ 构建，见 build.bat 与 requirements.txt）
+├─ build.bat            一键构建八个应用（或单个：build.bat main|bs|pc|wd|bc|hp|ft|bts）
+├─ shared/              跨应用共享代码：activity_log.py（CSV 日志写入器）、serials.py（序列号
+│                       规则）、battery_specs.py + data/battery_spec.json（电池规格/限值）、
+│                       release.py（把"该站的设置 + 随包文件"编成指纹，与 revision 台账比对）
+├─ apps/                七个工站应用 + BTS（统一用根目录 env/ 构建，见 build.bat 与 requirements.txt）
 │   ├─ SkSB_Main/       全库通用 CRUD 管理界面（含 "Create" 向导与 "Trace" 全库追溯树）
 │   ├─ SkSB_BS/         电池分选（Applent AT526B；旧的远端仓库名为 AT526B）
-│   ├─ SkSB_PC/         极性检查（YOLO 视觉）
+│   ├─ SkSB_PC/         极性检查（视觉；检测后端可替换，config.ini [detection] method）
 │   ├─ SkSB_WD/         焊接数据（解析焊机 Excel 并上传）
 │   ├─ SkSB_BC/         BC 装配（扫条码把零部件映射起来并分配序列号）
 │   ├─ SkSB_HP/         HiPot 电气安全测试（两站 hipot/ground；参数在 config.ini；离线可跑）
-│   └─ SkSB_FT/         FT 功能测试（跑一份测试程序表；连接状态面板 + 进度/步骤表）
+│   ├─ SkSB_FT/         FT 功能测试（跑一份测试程序表；连接状态面板 + 进度/步骤表）
+│   └─ BTS/             电池测试站（FT 测试引擎的来源）。**整个目录被根 .gitignore 忽略、
+│                       不在 git 里**，所以 clone 出来没有它；build.bat all 只在它存在时才构建
 ├─ release/             打包产物（由根 build.bat 生成；已 gitignore）
 ├─ db/                  数据库工程资料
 │   ├─ docs/            文档（背景/手册/方案）
@@ -53,7 +62,11 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                 实物归到 "(not built into a unit)" 分组。按序列号（或工单号）搜索定位并
                 铺开路径；树**懒加载**（展开一层查一层）
   SkSB_BS/      电池分选：连 AT526B，逐电芯测电压/电阻；离线队列 offline_store.py
-  SkSB_PC/      极性检查：YOLO 视觉判极性；离线队列 offline.py；图像存 pc_image
+  SkSB_PC/      极性检查：判"电芯在哪、极性对不对"。**检测后端可替换** —— config.ini
+                `[detection] method` 选实现（默认 YOLO 权重在 weights/）；**method 写错就
+                拒绝启动，绝不静默回落到另一个后端**（回落会让人以为在跑 A、实际跑的是 B）。
+                "一个 pack 有几颗电芯、怎么算过"这类规则与后端无关，留在 shared 里。
+                离线队列 offline.py；图像存 pc_image
   SkSB_WD/      焊接：扫焊机 Excel，按 products/*.json 布局匹配焊点后上传
   SkSB_BC/      BC 装配：扫**印刷成品序列号**(20 位，前缀是 product 型号且未被用过)
                 → 按成品 BOM（bom_line）逐件扫 → **一条事务**建成品 item + 每装一件
@@ -83,21 +96,37 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                 两次），写 hp_result + hp_detail。**不建 item**：只认同已注册的成品（BC 先跑）。
                 **离线优先**：缓存 + 上传队列，断网照跑并入库
 
-  SkSB_FT/      FT 功能测试：config.ini **[test] steps_csv** 指定要跑的那一份测试程序表
-                （测试程序导出的 CSV，BTS 那套 Step/Enabled/Device/Action… 格式）；
-                同一份表还要 **limits_csv**（PassCriteria 里按名字引用的限值）。
-                ⚠️ **限值文件目前还不存在** —— 补上之前，凡是带命名限值的步骤一律 FAIL
-                （刻意选的安全行为：宁可红，不可假过）。
+  SkSB_FT/      FT 功能测试：跑一份测试程序表。**程序不再由 config.ini 指名文件**，
+                而是由 `[test] model` + `[test] test_type` 推导路径（2026-10-26 起，
+                原来的 `steps_csv` / `limits_csv` 已废）：
+                    apps/SkSB_FT/test_step/<test_type>/<model>/
+                        test_step.csv   步骤表（BTS 那套 Step/Enabled/Device/Action… 格式）
+                        limits.csv      PassCriteria 按名字引用的限值（**已补齐**）
+                        devices.csv     可选：这个程序自己的设备声明
+                        *.png / *.bmp   VISUAL_CHECK 之类步骤要显示的图片
+                `test_type` 现在是 `pcba`（测零件）或 `functional`（测成品）。
+                **PCBA = 整站离线**：`test_type = pcba` 会自动关掉数据库 —— 员工/工单不记录、
+                序列号免查库、每块板一份 CSV 落 `data\pcba\`。functional 才连库，
+                写 `ft_result` + 每步一行 `ft_detail`，并有离线队列兜底。
                 Run 页三个面板：Connection（程序用到的每个 Device 一行，连上浅绿、没连浅红）、
                 Current Product & Operator Info（员工只列 `ft_access` 且有 active；扫/填序列号
-                回车按 `item.serial` 反查，可用 **[test] model** 限定只收某型号）、
-                进度条 + Test Steps 表（PASS/FAIL/NA 行色）。**未全绿不许 Start**。
+                回车按 `item.serial` 反查）、进度条 + Test Steps 表（PASS/FAIL/NA 行色）。
+                `[debug] connection_check = false` 时未全绿也能 Start（面板仍显示真实状态）。
                 **每 5 秒**自动补连缺失设备并逐个"测试连接"（仪器要继续答 `*IDN?`、
-                MCP2221 要 0x08/0x55 真的回一个字节），**测试进行中暂停**免得和步骤抢串口；
-                认不出型号的仪器在 config.ini **[devices]** 里钉死端口。
-                结果写 `ft_result` + 每个步骤一行 `ft_detail`（那一步的日志整行入表）。
+                MCP2221 要 0x08/0x55 真的回一个字节），**测试进行中暂停**免得和步骤抢串口。
+                设备类型分四路：SCPI 仪器（VISA/串口，答 `*IDN?`）、LCD 与 GSC（命令驱动的板子，
+                凭 USB VID:PID 认，**绝不发 `*IDN?`**）、RLB 继电器板（HID 按 serial / Modbus RTU
+                按 COM 口，共用一个类型按端口分派）。`devices.csv`（程序级）与 config.ini
+                `[devices]`（工站级）都能钉死地址，**写了地址就是钉死，发现阶段不许用同类设备顶替**。
+                步骤类型除 QUERY/WRITE/TOGGLE 外，还有会停下来等人的 CONFIRM / INPUT /
+                VISUAL_CHECK / WAIT_DEVICE（按 VID:PID 轮询等板子插上）/ BUTTON_CHECK，
+                以及 SCRIPTING（进程内 exec `scripts\<name>.py`，两个 STM32 烧录脚本在此）
+                与 HEX2BYTE（造原始二进制帧再由 WRITE 发出）。
+                **每次 Start 都重读程序文件**，结构变了就拒绝这次起跑。
                 测试引擎是从 BTS（`apps/BTS`，未入 git）移植裁剪的：只实现该程序用到的
                 Action，表里写了别的 Action 会在**加载时**就拒绝并说明。
+                `[debug] enabled = true` 是整站离线调试模式（操作员记 DEBUG、序列号免验、
+                结果落 `data\debug\`）；**build.bat 有守卫，带着这个开关的 config.ini 打不出包**。
 
 【db/docs/】
   production_flow.md       **产线流程与限制**（先看这份：各工站做什么、有哪些不能破的规矩）
@@ -197,8 +226,18 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
     sudo -u postgres psql -d production_db < xxx.sql
 
 ================================================================================
-4. 当前库结构（16 张表 + 1 个视图）
+4. 当前库结构（22 张表 + 1 个视图）
 ================================================================================
+表数口径（2026-11-03 从 schema.sql 数出）：
+    16 张业务表    model / bom_line / employee / work_order / revision / item /
+                   composition / bs_result / pc_result / pc_image / wd_result /
+                   wd_detail / ft_result / ft_detail / hp_result / hp_detail
+     4 张运维表    ops_metrics / ops_backup_health / ops_query_calls / ops_os_metrics
+     2 张待删      battery_spec / serial_rule —— 应用已改读 shared/，
+                   drop_master_config_tables_migration.sql 写好、等各站换新程序后执行
+     1 个视图      model_battery
+下面逐张说明业务表与那两张待删的；ops_* 见 §2 的脚本条目与 §7。
+
 目录（型号）—— 一个表装下零件 / 电池 / 成品
   model        id, name, kind∈(part,battery,product)
                —— **型号目录**。id 就是序列号前 6 位，kind 决定它属于哪一类。
@@ -519,6 +558,24 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
        否则"改了步骤表没发版"检测不到；`limits.csv` 目前缺失，指纹里如实记 missing
      - **PC 按 model id 而不是名字判定**（名字在目录里可改），三处关于同一颗电池的
        事实收敛为 id + spec
+(40) 2026-10-22 ~ 11-02 的应用侧工作（**全部是应用改动，没有库结构变更**；
+     逐条见 git log，这里只归类，细节在 db/docs/PROJECT_NOTES.txt §14 与各站 README.txt）：
+     - **FT 站大幅扩充**（这一时期的主战场）：整站离线 debug 模式（不连库跑、结果落本地
+       CSV）、PCBA 模式（test_type=pcba 自动关库、每块板一份 CSV）、步骤树与提示窗、
+       会等人的步骤类型（CONFIRM / INPUT / VISUAL_CHECK / WAIT_DEVICE / BUTTON_CHECK）、
+       SCRIPTING（进程内 exec scripts\*.py，含两个 STM32 烧录脚本）、HEX2BYTE 发原始二进制帧、
+       程序级 devices.csv、RLB 继电器的 Modbus RTU 驱动（与 HID 合用一个类型按端口分派）、
+       每次 Start 重读程序文件、显式地址＝钉死不许顶替
+     - **修掉的 FT 缺陷**：同一台仪器被两个 token 并行探测导致健康检查 VI_ERROR_TMO；
+       configparser 把 [devices] 键名小写使混合大小写的绑定永远匹配不上；
+       GSC 板少一个换行（其余板都读换行，它也一样）
+     - **SkSB_PC**：检测后端改成可替换（[detection] method，写错拒绝启动、绝不静默回落），
+       "一个 pack 几颗电芯、怎么算过"这类规则收回 shared
+     - **SkSB_Main**：表页分页（1000 行/页）、ops_* 表不列出、Trace 树的工单层改版
+       （列出名下全部未装 item，已装走的按 "Assembled in <WO>" 分组）、工单按 created_time 排
+     - **工程侧**：work_order 加 created_time 并补授各站读权限；六个站的 config.ini 全部
+       纳入 git（含共用口令，用户已知情接受）；BTS 的打包并入根 build.bat（第八个 target，
+       产物 release\Battery Testing Software\）；.qwen/ 排除在仓库外
 
 ================================================================================
 6. 关键设计决策
@@ -621,14 +678,16 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 
 [高] 🚀 上线这套改动要一起做（库与应用必须同窗口）：
      1) 七个应用重新打包（build.bat），重新部署到各工站
-     2) **BS 工站的 data/ 目录**：product_unit.csv 已不再使用，改成 item.csv，
-        表头 `work_order_id,serial`；里面若有待上传的行，把表头改掉即可
-        （列顺序不变，只是名字换了）
+     2) ~~BS 工站的 data/ 目录改名~~ **代码与仓库里的 data/ 已改完**
+        （`offline_store.py` 的 `ITEM_CSV = 'item.csv'`，仓库 data/ 下就是 item.csv）；
+        **只剩各工站机器上那份 data/**：若还叫 product_unit.csv，把文件名与表头改成
+        `work_order_id,serial` 即可（列顺序不变，只是名字换了）
      3) 现场核对一次：BS 扫一颗电池能写进去、BC 能扫成品序列 + 电池 + 零件
-     4) **HiPot 站上线**：跑 db/sql/migrations/hipot_tables_migration.sql（建 hp_result /
-        hp_detail + employee.hp_access），给操作员 hp_access=TRUE，再跑
-        db/sql/regenerate_schema.py 重导 schema.sql。HP 的测试仪端口**不用配**——开机
-        自动枚举 COM 口发 `*IDN?`，认到 GPT-9804 就连它（config.ini 只需按需改 idn_match）
+     4) **HiPot 站上线**：~~跑迁移~~ **库侧已完成** —— hp_result / hp_detail /
+        employee.hp_access 都已在 schema.sql 里（迁移 2026-10-09 执行、schema 已重导）。
+        **剩现场**：给操作员 hp_access=TRUE、打包部署。测试仪端口**不用配** —— 开机后
+        **每 5 秒轮询** COM 口发 `*IDN?`（没有 "Find Instrument" 按钮了），认到 GPT-9804
+        就连它；**未连接时 Start 是禁用的**。config.ini 只需按需改 idn_match
      5) **各工站机器上的 config.ini**：`[database] user` 改成 seakuda_<站>（WD 的段名是
         [PostgreSQL]；SkSB_Main 保持 seakuda）。库里 6 个角色 2026-10-15 已建好，仓库里的
         config.ini 与 release/ 里的也已改好，**只剩工站机器上那一份**
@@ -650,18 +709,16 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
          Operator Info / 进度+步骤三个面板）+ Log 两页；每 5 秒自动补连并逐个测连、
          测试进行中暂停；结果写 `ft_result` + `ft_detail`。引擎从 BTS 移植裁剪。
          详见 `db/docs/PROJECT_NOTES.txt` §14。
-[高] FT 站上线（三件一起做，缺一不可）：
-     1) 补 **limits.csv** —— 两个 FT 程序按名字引用的限值在仓库里任何地方都不存在。
-        Battery 程序要：MB_SOC / MB_Temperature / MB_Cell_Voltage / MB_Pack_Voltage /
-        MB_Pack_Voltage_I2C / MB_Current_0A / MB_Power_0W / MB_Current_2A /
-        MB_Current_2A_I2C / MB_Current_Discharge_250W_DMM / MB_Power_250W /
-        MB_Current_Discharge_250W_I2C。BUB 程序要：BUB_Temperature / BUB_Cell_Voltage /
-        BUB_Pack_Voltage / BUB_Pack_Voltage_I2C / BUB_Current_0A / BUB_Power_0W /
-        BUB_Current_1A / BUB_Power_1A / BUB_Current_Discharge_8A_DMM / BUB_Power_100W /
-        BUB_Current_Discharge_8A_I2C。
-     2) 共享 env 装缺的两个包：PyVISA==1.16.2、EasyMCP2221==1.8.4（已写进根 requirements.txt）
-     3) 打包（build.bat ft）+ 现场按实物填 config.ini 的 [test] steps_csv / limits_csv /
-        [test] model / [devices]
+[高] FT 站上线（原三件，前两件已完成）：
+     1) ~~补 limits.csv~~ **已存在**：`test_step/limits.csv`，以及每个程序目录下的
+        `pcba/902051/limits.csv`、`functional/902051/limits.csv`。
+        （限值缺失时带命名限值的步骤一律 FAIL —— 刻意选的安全行为：宁可红，不可假过）
+     2) ~~共享 env 装 PyVISA / EasyMCP2221~~ **已写进根 requirements.txt**
+        （PyVISA==1.16.2、EasyMCP2221==1.8.4）
+     3) 打包（build.bat ft）+ 现场按实物填 config.ini：**键名已变** —— 不再是
+        `[test] steps_csv / limits_csv`，而是 `[test] model` + `[test] test_type`
+        （pcba / functional），程序路径由这两者推导；认不出型号的仪器仍用 `[devices]` 钉死，
+        单个程序的特殊设备写在它自己的 `devices.csv` 里
 [已解决] 工站最小权限（2026-10-15 已执行）：db/sql/station_roles.sql 已在生产库跑过
          （自检查询 0 行），六个角色已建、口令已设（沿用 seakuda 那串）；仓库里六个
          config.ini 与其 .example 已指向各自角色。**剩现场部署**：各工站机器上的
@@ -712,7 +769,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   SELECT query, calls, mean_exec_time FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20;
 从零重建一个库（实测过的五步；详见 db/sql/README.md）
   sudo -u postgres createdb production_db
-  sudo -u postgres psql -d production_db -f db/sql/schema.sql            # 表结构（17 张 + 1 视图）
+  sudo -u postgres psql -d production_db -f db/sql/schema.sql            # 表结构（22 张 + 1 视图）
   sudo -u postgres psql -d production_db -f db/sql/seed_master_data.sql  # 主数据（型号/BOM/工单）
   sudo -u postgres psql -d production_db -f db/sql/station_roles.sql     # 六个工站的最小权限角色
   sudo -u postgres psql -d production_db -f db/sql/grant_app_privileges.sql  # SkSB_Main 的宽权限角色
