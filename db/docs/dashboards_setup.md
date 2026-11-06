@@ -9,7 +9,7 @@
   ✅ 数据库侧已就绪：dash_ro 已换口令并授予 pg_read_all_stats（能看全量 SQL 文本）；
      ops_metrics 表已建，collect_ops_metrics.sh 每 5 分钟采集；
      metabase_app 库/角色已建（Metabase 应用库走 PostgreSQL，不用 H2）。
-  ⬜ 跳板机侧：离线包已生成在 release/dashboards/，
+  ⬜ 跳板机侧：离线包已生成在 db/dashboards/jumpbox/packages/，
      按 db/dashboards/jumpbox/README.md 安装 Grafana + Metabase。
 
 配套文件（见仓库根 README.md 的目录结构）：
@@ -50,7 +50,7 @@
 
 1. 离线包（已经生成，不用再下载）
 --------------------------------------------------------------------------------
-  release/dashboards/ 里已包含：
+  db/dashboards/jumpbox/packages/ 里已包含：
     grafana-13.2.4.windows-amd64.msi
     temurin-jre-21-windows-x64.zip
     metabase-0.64.1.jar

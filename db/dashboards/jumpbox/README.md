@@ -5,12 +5,12 @@ Installs Grafana (ops) and Metabase (business) on the Windows jump box
 `dash_ro`; Metabase keeps its own state in the `metabase_app` database on the
 PostgreSQL server.
 
-The `release/dashboards/` folder built alongside this document contains the
+The `packages/` folder beside this document (git-ignored, ~1.3 GB) holds the
 installers and the password-filled copies of these templates.
 
 ## 0. Copy the bundle
 
-Copy the whole `dashboards` folder to the jump box as `C:\dashboards`.
+Copy the whole `packages` folder to the jump box as `C:\dashboards`.
 
 Expected layout after step 0:
 

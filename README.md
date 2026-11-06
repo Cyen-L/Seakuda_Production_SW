@@ -498,7 +498,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
      - `ops_metrics.sql` 执行；`collect_ops_metrics.sh` 每 5 分钟采集
      - `metabase_app` 库/角色建好，Metabase 应用库不再用 H2
      - 跳板机离线包与安装说明在 `db/dashboards/jumpbox/`，
-       实际安装包在 `release/dashboards/`（已 gitignore）
+       实际安装包在 `db/dashboards/jumpbox/packages/`（已 gitignore）
      - Grafana 新增 `grafana_production_overview.json`（固定口径总览，14 个面板）；
        Metabase 查询扩到 13 条，补了 HP 明细/通过率、FT 失败步骤、WD NG Top    ✅
 (35) 运维看板重构（2026-10-19）：
@@ -663,7 +663,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 待补：
   - 异地备份：还没有 NAS/备用机，sync_backup_offsite.sh 模板已就绪
   - 备机/流复制：没有第二台机器，暂不部署（单机故障仍需停机恢复）
-  - 看板应用侧：release/dashboards 离线包已生成，按
+  - 看板应用侧：db/dashboards/jumpbox/packages 离线包已生成，按
     db/dashboards/jumpbox/README.md 在跳板机装 Grafana/Metabase
 参数：8GB 内存下沿用现值，暂不调（升级硬件再按 ops_setup.md 调）
 
@@ -697,7 +697,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
          failed_count=0）；装备份健康检查 + 月度恢复演练；首次演练通过；chrony 已对时并
          给 192.168.100.0/24 供时。**剩**：异地备份（无设备）、备机/流复制（无第二台机器）
 [已解决] 看板数据库侧（2026-10-19）：dash_ro 幂等脚本 + pg_read_all_stats；
-         ops_metrics + 每 5 分钟采集；metabase_app 库；离线包在 release/dashboards/
+         ops_metrics + 每 5 分钟采集；metabase_app 库；离线包在 db/dashboards/jumpbox/packages/
 [中] 看板应用侧：跳板机装 Grafana + Metabase；Grafana 两张
      （Ops / Production Overview），Metabase 三张业务
      （单件追溯 / 工单与型号 / 工站质量），按 db/dashboards/jumpbox/README.md

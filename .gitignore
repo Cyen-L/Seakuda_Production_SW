@@ -28,6 +28,10 @@ apps/SkSB_PC/runs/
 # Database dumps
 backups/
 
+# Jump-box offline installers (~1.3 GB): the instructions that use them are in
+# db/dashboards/jumpbox/, the binaries themselves stay off git.
+db/dashboards/jumpbox/packages/
+
 # Metabase H2 scratch DB (when run without MB_DB_*)
 metabase.db.*.db
 
