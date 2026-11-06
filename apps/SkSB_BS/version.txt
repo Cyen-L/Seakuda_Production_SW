@@ -1,7 +1,8 @@
 SkSB_BS - Seakuda Battery Sorter
-VERSION = 1.0.0
+VERSION = 1.1.0
 
 Changelog（新的在上）
 --------------------
-1.0.0  2026-11-06
-  - 开始记录版本；此前的改动见 git log -- apps/SkSB_BS。
+1.1.0  2026-11-06
+  - 沿用原 build.bat 里的 1.1（这版此前已按 1.1 打包发布过一半）；1.0 时期没有记录，
+    具体改动见 git log -- apps/SkSB_BS。
