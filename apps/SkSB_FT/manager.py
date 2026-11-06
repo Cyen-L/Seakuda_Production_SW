@@ -429,7 +429,7 @@ class DeviceManager:
             return True
         return bool(adapter.is_connected)
 
-    # -- the five-second health check ------------------------------------
+    # -- the health check -------------------------------------------------
 
     def check(self, tokens):
         """

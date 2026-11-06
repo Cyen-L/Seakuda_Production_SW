@@ -60,10 +60,16 @@ DEBUG_DEFAULTS = {
 
 # How the Run page is worked. `start_on_scan` starts the run the moment a scanned
 # serial resolves, so the operator only scans; false puts the confirmation back in
-# the operator's hands (scan, look at the unit, press Start).
+# the operator's hands (scan, look at the unit, press Start). `health_check_seconds`
+# is how often the Connection panel is checked, and with it how quickly a device
+# that was unplugged turns red.
 UI_DEFAULTS = {
     'start_on_scan': 'true',
+    'health_check_seconds': '5',
 }
+
+# What the Connection panel falls back to when [ui] health_check_seconds is absent.
+HEALTH_CHECK_DEFAULT_SEC = 5.0
 
 
 def _read_config(preserve_case=False):
@@ -261,11 +267,34 @@ def start_on_scan():
     return _flag('ui', 'start_on_scan', default=True)
 
 
+def health_check_seconds():
+    """
+    How often the Connection panel is checked: `[ui] health_check_seconds`.
+
+    Absent means five seconds. A value that is not a positive number is refused here
+    rather than quietly replaced by the default: a station whose panel settles at a
+    different rhythm than the one written in config.ini is harder to diagnose than one
+    that says the line is wrong.
+    """
+    text = (_read_config().get('ui', 'health_check_seconds', fallback='') or '').strip()
+    if not text:
+        return HEALTH_CHECK_DEFAULT_SEC
+    try:
+        seconds = float(text)
+    except ValueError:
+        raise ValueError(f"config.ini [ui] health_check_seconds must be a number of "
+                         f"seconds, got '{text}'")
+    if seconds <= 0:
+        raise ValueError("config.ini [ui] health_check_seconds must be greater than 0, "
+                         f"got '{text}'")
+    return seconds
+
+
 def connection_check():
     """
     Whether a run waits for every device to be green: `[debug] connection_check`.
 
-    Absent means yes, which is what a released station does. The five-second check
+    Absent means yes, which is what a released station does. The health check
     itself always runs either way - this only decides whether Start is held back by
     its answer. Only read in debug; a released station always waits.
     """

@@ -54,6 +54,7 @@ if QT_AVAILABLE:
             self.debug = debug
             self.check_connections = False      # the devices do not hold Start back
             self.start_on_scan = True
+            self.health_check_seconds = 5.0
             self.runs = []
 
         def resolve_unit(self, serial):
@@ -116,6 +117,15 @@ class RunTabModeTests(unittest.TestCase):
         labels = [widget.text() for widget in tab.findChildren(QLabel)]
 
         self.assertTrue(any("PCBA MODE" in text for text in labels))
+
+    def test_the_idle_hint_uses_the_configured_interval(self):
+        station = StubStation(offline=True)
+        station.check_connections = True
+        station.health_check_seconds = 2.5
+        tab = RunTab(station)
+
+        self.assertEqual(tab._idle_hint(),
+                         "Checked every 2.5 s - all devices must be green to start")
 
     def test_a_run_names_the_scanned_serial_and_no_operator(self):
         station, tab = self.build(offline=True)

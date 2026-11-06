@@ -6,7 +6,7 @@ families the FT station drives: serial and VISA instruments (DMM/PSU/ELD/UPS)
 and the MCP2221 I2C bridge for the BMS (0x08) and fuel gauge (0x55).
 
 The MCP service no longer runs its own reconnect thread: the station's
-five-second health check drives connect/probe, so there is one clock, not two.
+health check drives connect/probe, so there is one clock, not two.
 """
 from __future__ import annotations
 
@@ -174,7 +174,7 @@ class VisaBackend:
     """VISA transport for instruments behind a GPIB/USB-TMC resource."""
 
     # How long one read may wait. A probe on a silent instrument blocks for exactly
-    # this long, on every five-second cycle, so it stays at a second rather than the
+    # this long, on every health-check cycle, so it stays at a second rather than the
     # five it used to be.
     TIMEOUT_MS = 1000
 

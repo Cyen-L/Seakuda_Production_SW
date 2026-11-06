@@ -98,10 +98,10 @@ until Start is pressed. Stop ends the run at the next safe point and still runs 
 FINAL (teardown) steps.
 
 
-The five-second health check
-----------------------------
-Every five seconds the station brings up any missing device and asks the
-connected ones whether they are still there:
+The health check
+----------------
+Every `[ui] health_check_seconds` (five by default) the station brings up any
+missing device and asks the connected ones whether they are still there:
 
   * an instrument that identified itself when it connected must keep answering
     *IDN?; one that is silent is only judged by whether its port still takes a
@@ -325,7 +325,7 @@ there is no limit; add one with a semicolon:
     WAIT_DEVICE,1027:24577;30
 
 This is the one place the station looks for a device during a run: its own
-five-second scan is paused while a run is in progress, so a step cannot lean on
+health-check scan is paused while a run is in progress, so a step cannot lean on
 it. Only the port list is read - nothing is sent to the port to ask who it is.
 
 Note that a device the program names is also part of the start gate: with the
@@ -366,7 +366,7 @@ page carries a red banner, so a debug station cannot be mistaken for a released
 one. Anything left in the offline queue by an earlier session stays there until
 debug is switched off again.
 
-`[debug] connection_check = false` drops the gate only: the five-second check still
+`[debug] connection_check = false` drops the gate only: the health check still
 runs and the Connection panel still paints what is really there, but Start is not
 held back by it. A released station always waits for every device.
 

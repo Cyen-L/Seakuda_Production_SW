@@ -266,5 +266,37 @@ class VisualCheckPictureTests(_TempApp):
         self.assertIn("902051", message)
 
 
+class HealthCheckIntervalTests(_TempApp):
+    """`[ui] health_check_seconds`: the Connection panel's own rhythm."""
+
+    def write_ui(self, lines):
+        config.CONFIG_FILE.write_text("[ui]\n" + "\n".join(lines) + "\n",
+                                      encoding="utf-8")
+
+    def test_five_seconds_when_the_line_is_absent(self):
+        self.write_ui(["start_on_scan = true"])
+
+        self.assertEqual(config.health_check_seconds(), 5.0)
+
+    def test_the_configured_interval_is_read(self):
+        self.write_ui(["health_check_seconds = 2.5"])
+
+        self.assertEqual(config.health_check_seconds(), 2.5)
+
+    def test_a_typo_is_refused_rather_than_read_as_five(self):
+        self.write_ui(["health_check_seconds = 5s"])
+
+        with self.assertRaises(ValueError) as caught:
+            config.health_check_seconds()
+        self.assertIn("health_check_seconds", str(caught.exception))
+
+    def test_a_negative_interval_is_refused(self):
+        self.write_ui(["health_check_seconds = -1"])
+
+        with self.assertRaises(ValueError) as caught:
+            config.health_check_seconds()
+        self.assertIn("greater than 0", str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

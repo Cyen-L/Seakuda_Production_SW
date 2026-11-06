@@ -3,7 +3,7 @@
 Three panels, as the station is worked:
 
 * Connection - one row per device the loaded program names, green when it is
-  there and red when it is not. The five-second health check paints it.
+  there and red when it is not. The health check paints it.
 * Current Product & Operator Info - who is working and on which unit.
 * Test Steps - the progress bar and the live step table.
 
@@ -104,9 +104,11 @@ class RunTab(QWidget):
 
     def _idle_hint(self):
         """What the Connection panel says when no run is in progress."""
+        every = f"{self.station.health_check_seconds:g}"
         if not self.station.check_connections:
-            return "Checked every 5 s, but off for debug - Start does not wait for green"
-        return "Checked every 5 s - all devices must be green to start"
+            return (f"Checked every {every} s, but off for debug - "
+                    "Start does not wait for green")
+        return f"Checked every {every} s - all devices must be green to start"
 
     def _build_connection_panel(self):
         self._connection_group = QGroupBox("Connection")

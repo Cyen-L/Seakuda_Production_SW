@@ -965,7 +965,7 @@ class TestRunner:
         """Wait until a serial device with these USB ids is there, and connect it.
 
         A step that waits for the operator to plug a board in cannot lean on the
-        station's own five-second scan: that scan is paused while a run is in
+        station's own health-check scan: that scan is paused while a run is in
         progress. The ports are only listed, never opened to ask who they are - a
         board that is still starting must not be sent anything.
 

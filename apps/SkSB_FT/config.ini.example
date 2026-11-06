@@ -72,6 +72,12 @@ test_type = Functional
 # model and work order first.
 start_on_scan = true
 
+# How often the Connection panel is checked, in seconds (decimals are accepted). A
+# device that is unplugged turns red within this window, and Start waits for every
+# device to be green. Leave it at 5 unless a rig needs a slower or faster panel: each
+# pass interviews the instruments, so a very short interval keeps the station busy.
+health_check_seconds = 5
+
 [debug]
 # Run the station with no database at all, for testing the test flow on a rig that
 # cannot reach the station network. The operator is always DEBUG, the scanned

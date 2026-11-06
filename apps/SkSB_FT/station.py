@@ -1,9 +1,9 @@
 """The station: wires the test program, the devices, the runner and the database.
 
 Everything that touches hardware, the database or the test engine lives here,
-behind Qt signals, so the tabs only read state and paint it. The five-second
-health check runs on its own thread and pauses while a run is in progress - a
-probe would otherwise fight the running step for the same instrument.
+behind Qt signals, so the tabs only read state and paint it. The health check runs
+on its own thread, at the interval config.ini sets, and pauses while a run is in
+progress - a probe would otherwise fight the running step for the same instrument.
 """
 from __future__ import annotations
 
@@ -25,9 +25,6 @@ from models import TestRun
 from runner import TestRunner
 from ui.prompts import Prompter
 
-# The connection panel and the health check both work off this interval.
-HEALTH_CHECK_INTERVAL_SEC = 5.0
-
 # How often a run left on disk by the offline queue is offered to the database again.
 FLUSH_INTERVAL_SEC = 60
 
@@ -42,11 +39,12 @@ class ConnectionMonitor(QThread):
     results_ready = pyqtSignal(object)
     failed = pyqtSignal(str)
 
-    def __init__(self, manager, tokens_provider, pause_check, parent=None):
+    def __init__(self, manager, tokens_provider, pause_check, interval, parent=None):
         super().__init__(parent)
         self._manager = manager
         self._tokens_provider = tokens_provider
         self._pause_check = pause_check
+        self._interval = interval
         self._stop_event = threading.Event()
 
     def run(self):
@@ -59,11 +57,13 @@ class ConnectionMonitor(QThread):
                 else:
                     if results:
                         self.results_ready.emit(results)
-            self._stop_event.wait(HEALTH_CHECK_INTERVAL_SEC)
+            self._stop_event.wait(self._interval)
 
     def stop(self):
         self._stop_event.set()
-        self.wait(6000)
+        # A pass can be in the middle of its interval: give that interval plus a
+        # second before giving up on the thread.
+        self.wait(int(self._interval * 1000) + 1000)
 
 
 class Station(QObject):
@@ -122,6 +122,15 @@ class Station(QObject):
             self.start_on_scan = True
             self.pause_each_step = False
 
+        # Read on its own: a typo in the interval must not switch the flags above
+        # back to their released defaults with it.
+        self.health_check_error = ""
+        try:
+            self.health_check_seconds = config.health_check_seconds()
+        except Exception as exc:
+            self.health_check_seconds = config.HEALTH_CHECK_DEFAULT_SEC
+            self.health_check_error = str(exc)
+
         # The steps that ask the operator go through the GUI thread; see ui/prompts.py.
         self.prompter = Prompter(window_getter=self._prompt_window, parent=self)
 
@@ -155,12 +164,17 @@ class Station(QObject):
 
     def start(self):
         """Load the program and start the health check."""
+        if self.health_check_error:
+            self.log_entry.emit(
+                "Config", "health_check_seconds ignored",
+                f"{self.health_check_error} - using {self.health_check_seconds:g} s")
         if not self.load_program():
             return
         self._monitor = ConnectionMonitor(
             self.manager,
             tokens_provider=lambda: list(self.device_tokens),
             pause_check=self.is_run_active,
+            interval=self.health_check_seconds,
             parent=self,
         )
         self._monitor.results_ready.connect(self.connection_changed.emit)
