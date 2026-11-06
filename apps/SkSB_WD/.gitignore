@@ -18,8 +18,8 @@ activity_log.csv
 app.log
 run_log.csv
 
-# Local instance config (copy config.ini.example to config.ini)
-config.ini
+# config.ini is tracked: it carries this station's release number and ships with its
+# build. config.ini.example stays the template for a new machine.
 
 # Notebook scratch
 .ipynb_checkpoints/
