@@ -1,16 +1,24 @@
 # main_window.py
-from PyQt5.QtWidgets import QMainWindow, QTabWidget, QMessageBox
+from PyQt5.QtWidgets import (QMainWindow, QTabWidget, QMessageBox, QFileDialog,
+                             QInputDialog)
 from database import get_user_tables
-from tab_data import DataTab
+from tab_data import DataTab, default_operator
 from tab_log import LogTab
 from tab_trace import TraceTab
 from wizards import WizardsTab
+import pcba_import
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Production DB Manager")
         self.setGeometry(100, 100, 1000, 700)
+
+        # Importing the supplier's PCBA logs is a file action, not a table edit, so it
+        # lives on the menu bar rather than on one table's page.
+        file_menu = self.menuBar().addMenu("&File")
+        import_action = file_menu.addAction("Import PCBA results...")
+        import_action.triggered.connect(self.import_pcba_results)
 
         self.tab_widget = QTabWidget()
         self.setCentralWidget(self.tab_widget)
@@ -65,6 +73,45 @@ class MainWindow(QMainWindow):
         """Log event when closing the window."""
         self.log_tab.add_entry("Application", "Closing", "")
         event.accept()
+
+    def import_pcba_results(self):
+        """Import the step logs the supplier sends back with the boards."""
+        folder = QFileDialog.getExistingDirectory(
+            self, "Choose the folder holding the supplier's PCBA CSVs")
+        if not folder:
+            return
+        operator, accepted = QInputDialog.getText(
+            self, "Import PCBA results",
+            "Operator (written to item.registered_by and ft_result.employee_id):",
+            text=default_operator())
+        if not accepted:
+            return
+
+        try:
+            summary = pcba_import.import_runs(folder, operator)
+        except Exception as exc:
+            self.log_tab.add_entry("Error", "PCBA import failed", str(exc))
+            QMessageBox.critical(self, "Import failed", str(exc))
+            return
+
+        for name, why in summary['failed']:
+            self.log_tab.add_entry("PCBA import", "Refused", f"{name}: {why}")
+        counts = f"{len(summary['imported'])} run(s), {summary['details']} step row(s)"
+        self.log_tab.add_entry(
+            "PCBA import", "Finished",
+            f"{counts}; skipped {len(summary['skipped'])}, refused "
+            f"{len(summary['failed'])}, operator {operator}, folder {folder}")
+
+        message = f"Imported {counts} from {folder}."
+        if summary['skipped']:
+            message += f"\n\nAlready in the database, skipped: {len(summary['skipped'])}"
+        if summary['failed']:
+            message += f"\n\nRefused: {len(summary['failed'])}"
+            for name, why in summary['failed'][:10]:
+                message += f"\n{name}: {why}"
+            if len(summary['failed']) > 10:
+                message += f"\n... and {len(summary['failed']) - 10} more (see the Log page)"
+        QMessageBox.information(self, "PCBA import", message)
 
     def _on_tab_changed(self, index):
         """Rebuild the Trace tree when its tab becomes the visible one."""
