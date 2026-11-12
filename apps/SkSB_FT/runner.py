@@ -1329,13 +1329,20 @@ class TestRunner:
         # float from printing 1.2339999999999998 into the result.
         value = f"{average:.6g}"
 
+        # The samples themselves, not only their mean: a board that drifts, or one wild
+        # frame, is invisible in an average. The Log page keeps this line, so a reading
+        # can be traced back to the frames it came from.
+        samples_text = ', '.join(f'{reading:.6g}' for reading in readings)
+        self._log(f"[Runner] LCD_QUERY_CAL {key} samples=[{samples_text}] "
+                  f"average={value}, dropped {dropped} from each end", "INFO")
+
         result.response = value
         self._apply_evaluation(result, step.evaluate(value, limits))
         if not step.response_format:
             result.measurement_items = [key]
             result.measurement_units = ['']
         prefix = (f"LCD_QUERY_CAL {key}={value} ({len(readings)} samples, "
-                  f"{dropped} dropped from each end)")
+                  f"{dropped} dropped from each end) samples=[{samples_text}]")
         result.info = f"{prefix}; {result.info}" if result.info else prefix
 
     def _lcd_calibration_samples(self, adapter, key, samples, interval_sec):

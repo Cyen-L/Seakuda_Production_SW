@@ -843,6 +843,12 @@ class LcdQueryCalTests(unittest.TestCase):
 
         self.assertEqual(run.results[0].response, "5.5")
 
+    def test_the_samples_are_kept_for_tracing(self):
+        """The average is judged, but the readings have to stay visible."""
+        run, _ = self.run_cal("VAC_RMS,3,0,0", [230, 231, 232])
+
+        self.assertIn("samples=[230, 231, 232]", run.results[0].info)
+
     def test_a_share_below_one_sample_still_drops_one_from_each_end(self):
         """0.05 of six samples is a third of a sample, and must still trim."""
         run, _ = self.run_cal("VAC_RMS,6,0,0.05", [10, 20, 30, 40, 50, 60])
