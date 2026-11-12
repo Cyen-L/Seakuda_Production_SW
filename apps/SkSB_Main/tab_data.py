@@ -1,4 +1,6 @@
 # tab_data.py
+import os
+
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget,
                              QTableWidgetItem, QPushButton, QHeaderView,
                              QMessageBox, QDialog, QFormLayout, QLineEdit,
@@ -6,12 +8,22 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget,
 from PyQt5.QtCore import Qt, pyqtSignal
 from database import (fetch_table_data, count_table_rows, get_column_info,
                       get_primary_keys, get_foreign_keys, fetch_fk_options,
-                      insert_row, update_row, delete_row)
+                      insert_row, update_row, delete_row, replace_component,
+                      composition_details)
 
 # One page of rows per table tab. Loading a whole table into a QTableWidget stalls
 # the window once it is a few thousand rows wide, and nobody reads that far down
 # anyway - paging is enough.
 PAGE_SIZE = 1000
+
+# The one table that gets the swap action: a composition row is one fitted component,
+# and replacing it is a pair of writes the generic editor would leave half done.
+COMPOSITION_TABLE = 'composition'
+
+
+def default_operator():
+    """A starting value for the operator box: the Windows account, correctable."""
+    return os.environ.get('USERNAME') or 'DB MANAGER'
 
 
 def page_label(offset, shown, total):
@@ -219,6 +231,37 @@ class InsertEditDialog(QDialog):
         return values
 
 
+class ReplaceComponentDialog(QDialog):
+    """Ask for the part that goes into the slot; the slot itself is shown, not edited."""
+
+    def __init__(self, details, parent=None):
+        super().__init__(parent)
+        self.details = details
+        self.setWindowTitle("Replace Component")
+        self.serial_edit = QLineEdit()
+        self.serial_edit.setPlaceholderText("serial of the replacement")
+        self.operator_edit = QLineEdit(default_operator())
+
+        layout = QVBoxLayout()
+        form = QFormLayout()
+        form.addRow("Unit:", QLabel(str(details['unit'])))
+        form.addRow("Current component:", QLabel(str(details['component'])))
+        form.addRow("Model:", QLabel(f"{details['model']} ({details['kind']})"))
+        form.addRow("New serial:", self.serial_edit)
+        form.addRow("Operator:", self.operator_edit)
+        layout.addLayout(form)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.setLayout(layout)
+
+    def values(self):
+        """The two things the operator writes: the new serial and who did it."""
+        return self.serial_edit.text().strip(), self.operator_edit.text().strip()
+
+
 class DataTab(QWidget):
     # Define log signal: category, event, details
     log_signal = pyqtSignal(str, str, str)
@@ -251,6 +294,9 @@ class DataTab(QWidget):
         self.edit_btn.clicked.connect(self.edit_row)
         self.delete_btn = QPushButton("Delete Row")
         self.delete_btn.clicked.connect(self.delete_row)
+        self.replace_btn = QPushButton("Replace Component")
+        self.replace_btn.clicked.connect(self.replace_component)
+        self.replace_btn.setVisible(self.table_name == COMPOSITION_TABLE)
         self.prev_btn = QPushButton("Previous")
         self.prev_btn.clicked.connect(self.previous_page)
         self.next_btn = QPushButton("Next")
@@ -260,6 +306,7 @@ class DataTab(QWidget):
         btn_layout.addWidget(self.insert_btn)
         btn_layout.addWidget(self.edit_btn)
         btn_layout.addWidget(self.delete_btn)
+        btn_layout.addWidget(self.replace_btn)
         btn_layout.addWidget(self.prev_btn)
         btn_layout.addWidget(self.next_btn)
         btn_layout.addStretch()
@@ -443,6 +490,64 @@ class DataTab(QWidget):
         else:
             self.log_signal.emit("Delete", "Success", f"Table '{self.table_name}', key {key_text}")
             QMessageBox.information(self, "Success", "Row deleted")
+        self.refresh()
+
+    def replace_component(self):
+        """Swap one fitted component for another of the same model, history kept.
+
+        Both writes are one transaction in database.replace_component: the old row is
+        stamped removed_at/removed_by and the new one inserted. Doing it here rather
+        than in the generic editor is what keeps a half-done swap out of the database.
+        """
+        if self.table_name != COMPOSITION_TABLE:
+            return
+        selected = self.table.currentRow()
+        if selected < 0:
+            self.log_signal.emit("Warning", "Replace rejected", "No row selected")
+            QMessageBox.warning(self, "Warning", "Please select a fitted component first.")
+            return
+
+        composition_id = self.rows[selected][self.col_names.index('id')]
+        try:
+            details = composition_details(composition_id)
+        except Exception as e:
+            error_msg = f"Replace failed: {e}"
+            self.log_signal.emit("Error", "Replace failed", error_msg)
+            QMessageBox.critical(self, "Error", error_msg)
+            return
+        if details is None:
+            self.log_signal.emit("Warning", "Replace rejected",
+                                 f"composition id={composition_id} is gone")
+            QMessageBox.warning(self, "Warning", "That row is gone - refresh the table.")
+            return
+        if details['removed_at'] is not None:
+            self.log_signal.emit("Warning", "Replace rejected",
+                                 f"composition id={composition_id} already removed")
+            QMessageBox.warning(
+                self, "Warning",
+                f"{details['component']} was already removed from {details['unit']}.")
+            return
+
+        dialog = ReplaceComponentDialog(details, parent=self)
+        if not dialog.exec_():
+            return
+        new_serial, operator = dialog.values()
+        try:
+            outcome = replace_component(composition_id, new_serial, operator)
+        except Exception as e:
+            error_msg = f"Replace failed: {e}"
+            self.log_signal.emit("Error", "Replace failed", error_msg)
+            QMessageBox.critical(self, "Error", error_msg)
+            return
+
+        self.log_signal.emit(
+            "Replace", "Success",
+            f"composition id={composition_id}, unit {outcome['unit']}: "
+            f"{outcome['removed']} -> {outcome['installed']}, operator {operator}")
+        QMessageBox.information(
+            self, "Success",
+            f"{outcome['removed']} was taken out of {outcome['unit']};\n"
+            f"{outcome['installed']} is fitted in its place.")
         self.refresh()
 
     @staticmethod

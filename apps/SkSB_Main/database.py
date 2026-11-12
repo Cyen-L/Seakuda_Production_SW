@@ -218,6 +218,114 @@ def delete_row(table_name, key_conditions):
     return affected
 
 
+# The model kind of a raw part: the only kind this tool may create itself, because
+# a part has no station of its own that registers it.
+PART_KIND = 'part'
+
+
+def composition_details(composition_id):
+    """The unit, the fitted component and its model, for the replace dialog.
+
+    None when the row is gone. removed_at travels with it: a component that was
+    already taken out cannot be replaced a second time.
+    """
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            'SELECT co.id, pu.serial, cu.serial, m.id, m.name, m.kind,'
+            '       co.installed_at, co.installed_by, co.removed_at'
+            '  FROM composition co'
+            '  JOIN item cu ON cu.id = co.component_item_id'
+            '  JOIN item pu ON pu.id = co.parent_item_id'
+            '  JOIN model m ON m.id = cu.model_id'
+            ' WHERE co.id = %s', (composition_id,))
+        row = cur.fetchone()
+        cur.close()
+    finally:
+        conn.close()
+    if row is None:
+        return None
+    return {'id': row[0], 'unit': row[1], 'component': row[2], 'model_id': row[3],
+            'model': row[4], 'kind': row[5], 'installed_at': row[6],
+            'installed_by': row[7], 'removed_at': row[8]}
+
+
+def replace_component(composition_id, new_serial, operator):
+    """Take the component out of its unit and fit another one in the same slot.
+
+    The slot is the old component's model, so a replacement of another model is
+    refused - it would no longer match the product's BOM. A part that has never been
+    used gets its item here, the way BC creates it; a battery or a sub-assembly has
+    to exist already, because its own station registers it.
+
+    Both halves are one transaction: the old row is stamped removed_at/removed_by and
+    the new composition row is inserted with installed_at/installed_by. The old row is
+    kept - that is what the column is for, and it is the record of the swap.
+    """
+    new_serial = (new_serial or '').strip()
+    operator = (operator or '').strip()
+    if not new_serial:
+        raise ValueError("a replacement serial is required")
+    if not operator:
+        raise ValueError("an operator is required: it is written to removed_by and installed_by")
+
+    conn = get_connection()
+    try:
+        with conn:                      # commits on success, rolls back on any error
+            with conn.cursor() as cur:
+                cur.execute(
+                    'SELECT co.parent_item_id, cu.serial, cu.model_id, m.kind, pu.serial'
+                    '  FROM composition co'
+                    '  JOIN item cu ON cu.id = co.component_item_id'
+                    '  JOIN item pu ON pu.id = co.parent_item_id'
+                    '  JOIN model m ON m.id = cu.model_id'
+                    ' WHERE co.id = %s AND co.removed_at IS NULL'
+                    ' FOR UPDATE OF co', (composition_id,))
+                row = cur.fetchone()
+                if row is None:
+                    raise ValueError("that component is not fitted any more - refresh the table")
+                parent_id, old_serial, model_id, kind, parent_serial = row
+                if new_serial == old_serial:
+                    raise ValueError(f"{new_serial} is already fitted in {parent_serial}")
+
+                cur.execute('SELECT id, model_id FROM item WHERE serial = %s', (new_serial,))
+                found = cur.fetchone()
+                if found is not None:
+                    new_item_id, new_model = found
+                    if new_model != model_id:
+                        raise ValueError(f"{new_serial} is model {new_model}, not {model_id}: "
+                                         f"a slot holds one model")
+                    cur.execute(
+                        'SELECT pu.serial FROM composition co'
+                        '  JOIN item pu ON pu.id = co.parent_item_id'
+                        ' WHERE co.component_item_id = %s AND co.removed_at IS NULL',
+                        (new_item_id,))
+                    fitted = cur.fetchone()
+                    if fitted is not None:
+                        raise ValueError(f"{new_serial} is still fitted in {fitted[0]}")
+                else:
+                    if kind != PART_KIND:
+                        raise ValueError(f"{new_serial} is not a registered item: a battery "
+                                         f"or sub-assembly has to come from its own station")
+                    cur.execute(
+                        'INSERT INTO item (serial, model_id, registered_by)'
+                        ' VALUES (%s, %s, %s) RETURNING id',
+                        (new_serial, model_id, operator))
+                    new_item_id = cur.fetchone()[0]
+
+                cur.execute(
+                    'UPDATE composition SET removed_at = now(), removed_by = %s WHERE id = %s',
+                    (operator, composition_id))
+                cur.execute(
+                    'INSERT INTO composition (parent_item_id, component_item_id,'
+                    ' installed_at, installed_by) VALUES (%s, %s, now(), %s)',
+                    (parent_id, new_item_id, operator))
+        return {'unit': parent_serial, 'removed': old_serial, 'installed': new_serial}
+    finally:
+        conn.close()
+
+
 def get_foreign_keys(table_name):
     """{column: (ref_table, ref_column)} for the table's single-column foreign keys.
 
