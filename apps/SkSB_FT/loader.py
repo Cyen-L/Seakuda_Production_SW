@@ -31,7 +31,7 @@ SUPPORTED_ACTIONS = frozenset({
     "CALCULATE", "TO_BYTE", "PACK_FLOAT", "COMPARE",
     "GET_INFO", "WRITE_SERIAL", "READ_SERIAL", "CHECK_CONNECTION",
     "TOGGLE", "CONFIRM", "INPUT", "VISUAL_CHECK", "HEX2BYTE", "BUTTON_CHECK",
-    "WAIT_DEVICE", "SCRIPTING",
+    "WAIT_DEVICE", "SCRIPTING", "LCD_QUERY", "LCD_QUERY_CAL",
 })
 
 ON_FAIL_VALUES = frozenset({"STOP", "RUN", "FINAL"})
@@ -307,5 +307,25 @@ def device_tokens(steps: List[TestStep]) -> List[str]:
         if device.upper() == 'N/A':
             continue
         if device not in tokens:
+            tokens.append(device)
+    return tokens
+
+
+def deferred_tokens(steps: List[TestStep]) -> List[str]:
+    """
+    The devices the program brings up itself, by waiting for them with WAIT_DEVICE.
+
+    A board powered from the unit under test does not exist before the run turns the
+    supply on, so requiring it to be green before Start can never be satisfied. A
+    WAIT_DEVICE step that names it is the program saying "I will connect this one
+    mid-run": the token is then kept out of the start gate and the panel shows it as
+    waiting rather than missing.
+    """
+    tokens = []
+    for step in steps:
+        if not step.enabled or step.action.upper() != 'WAIT_DEVICE':
+            continue
+        device = (step.device or '').strip()
+        if device and device.lower() not in [token.lower() for token in tokens]:
             tokens.append(device)
     return tokens

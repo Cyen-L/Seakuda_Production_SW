@@ -286,7 +286,8 @@ def _upload(result_row, detail_rows):
                 if detail_rows:
                     values = [
                         (ft_result_id, int(row.get('step')), row.get('tested_at') or None)
-                        + tuple(row.get(column) or None for column in database.DETAIL_COLUMNS)
+                        + tuple(database._text(row.get(column))
+                                for column in database.DETAIL_COLUMNS)
                         for row in detail_rows
                     ]
                     execute_values(

@@ -121,12 +121,16 @@ and 115200 are tried.
 
 Auto connect recognises an instrument by manufacturer and model (Rigol DM3058E,
 ITECH IT6154/IT8702, GWInstek APS7100/GPM8213), a USB HID relay board by its
-serial number, and the LCD module by the USB ids of its FTDI adapter
-(1027:24577). The LCD is not an instrument: it is never sent *IDN?, at any
+serial number, and the LCD module by the USB ids of its adapter (1027:24577 for
+the FTDI one, or 1A86:55D3 for a CH343 one - the same CH343 id the PCBA rig's
+relay board wears, so the token's own type decides which of the two that port
+serves). LCD_DATA, the LCD's own data channel, is an STM32 virtual COM port
+(0483:5740). Neither board is an instrument: an LCD or LCD_DATA port is never
+sent *IDN?, at any
 point, because an unknown line down its port is a command it may try to obey -
-the health check only asks the driver whether the port is still there. It speaks
+the health check only asks the driver whether the port is still there. They speak
 9600 8-N-1. Anything else is pinned in [devices] in config.ini, which is also
-where a second FTDI cable is told apart from the LCD.
+where a second FTDI or CH343 cable is told apart from the LCD.
 
 
 Steps that wait for the operator
@@ -237,6 +241,58 @@ semicolon:
 The semicolon rather than a comma because a comma in the Command column is a CSV
 separator. A comma inside the marker itself is fine either way. A marker split
 over two reads is still found, and Stop works while the hint is up.
+
+
+Reading the LCD's data channel
+------------------------------
+LCD_QUERY reads one field out of the frame the LCD_DATA board keeps printing. The
+board sends its frame on its own, over and over, so the step only listens - like
+BUTTON_CHECK, nothing is written to the port:
+
+    1,1,LCD_DATA,LCD_QUERY,VAC_RMS,,,STOP,Mains,0,1,Measure VAC,Read the mains voltage
+
+The Command column is the field name, as it appears in the frame (`VAC_RMS=230.5`).
+The value becomes the step's response and its measurement, so PassCriteria judges
+it exactly like a QUERY reading - a named limit from limits.csv, or an expression.
+With no PassCriteria the step is N/A and the value is still recorded.
+
+A frame is cut out of the stream by its own first and last fields
+(`VAC_RMS=...` through `TIME_DISPLAY=<digits>`) and has 34 lines, one `key=value`
+per line. A frame that is still arriving has the right opening and the wrong line
+count, so it is skipped: only the last frame that arrived whole is read, and the
+step never picks up half of one.
+
+By default the step waits up to ten seconds for a whole frame and then fails with
+what it did receive. Give it another limit, or none at all, with a semicolon:
+
+    LCD_QUERY,VAC_RMS;30   wait thirty seconds
+    LCD_QUERY,VAC_RMS;0    wait without a limit (Stop still works)
+
+A field the frame does not carry fails the step and lists the fields it does
+carry. LCD_QUERY only runs against the LCD_DATA board: naming any other device
+fails the step rather than silently reading the wrong port.
+
+
+Averaging a reading
+-------------------
+LCD_QUERY_CAL averages one field over several frames, dropping the tails first. Its
+Command column holds four comma-separated values - field, sample count, interval in
+seconds, and the share of samples dropped from each end. Quote the cell: its commas
+are CSV separators.
+
+    1,1,LCD_DATA,LCD_QUERY_CAL,"POWER_USB,10,0.5,0.05",,,STOP,LCD_Load_Current,0,1,Measure,Average the reading
+
+Ten samples half a second apart; then the lowest 5% and the highest 5% are dropped
+and the rest averaged. Any share above zero drops at least one sample from each
+end - 0.05 of ten samples is half a sample, and leaving the outliers in place
+would defeat the point. Above that the share is taken from the count: 0.05 of a
+hundred samples drops five from each end. The average becomes the response and
+the measurement, so PassCriteria judges it exactly like an LCD_QUERY reading - a
+named limit or an expression.
+
+Each sample comes from a fresh whole frame, the frames are only read (nothing is
+written to the port), and Stop works while the step waits between samples. A field
+that is missing or not a number fails the step instead of averaging it.
 
 
 Scripting steps

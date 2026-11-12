@@ -146,6 +146,10 @@ class SerialBackend:
             return ""
         return self._conn.read(waiting).decode(self.encoding, errors='replace')
 
+    def reset_input_buffer(self):
+        """Throw away what is already buffered, so an old answer is never read as new."""
+        self._conn.reset_input_buffer()
+
     def read_ups_value(self, field_name: str, should_abort=None):
         """Read one value out of the UPS's continuous binary packet stream."""
         if field_name not in UPS_READ_FIELDS:
@@ -318,6 +322,17 @@ class DeviceAdapter:
                 raise RuntimeError(
                     f"[{self.device_slot}] this connection cannot be read as a stream")
             return read_available()
+
+    def reset_input_buffer(self):
+        """Drop what the device has already sent, before a new read starts."""
+        with self.lock:
+            if not self._backend:
+                raise RuntimeError(f"[{self.device_slot}] Device is not connected")
+            reset = getattr(self._backend, "reset_input_buffer", None)
+            if not callable(reset):
+                raise RuntimeError(
+                    f"[{self.device_slot}] this connection cannot discard its buffer")
+            reset()
 
     def query(self, data: str, delay=0.1) -> str:
         # One query is one exchange, so the lock is held across the write and the read.

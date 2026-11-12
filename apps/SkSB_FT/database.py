@@ -148,10 +148,15 @@ DETAIL_COLUMNS = (
 
 
 def _text(value):
-    """Blank becomes NULL; anything long is cut to the column width."""
+    """Blank becomes NULL; anything long is cut to the column width.
+
+    NUL is dropped rather than stored: PostgreSQL refuses a string literal that
+    contains one and rolls the whole transaction back over it, and the LCD board's
+    stream is full of 0x00 padding that arrives in a BUTTON_CHECK response.
+    """
     if value is None:
         return None
-    text = str(value)
+    text = str(value).replace('\x00', '')
     if not text:
         return None
     return text[:TEXT_LIMIT]

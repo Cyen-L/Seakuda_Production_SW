@@ -299,6 +299,40 @@ def test_a_pcba_file_is_never_queued_or_uploaded():
         assert conn.executed == []
 
 
+def test_a_queued_row_with_a_control_character_still_uploads():
+    """A file queued by an older build must heal on the next flush, not block forever.
+
+    PostgreSQL refuses a string literal containing NUL and rolls the run back over
+    it, so the value is cleaned on the way in - both when the row is queued and
+    when it is finally sent.
+    """
+    with _TempData():
+        offline._append(offline.RESULT_CSV, offline.RESULT_HEADER,
+                        {'item_id': '42', 'produced_time': '2026-11-12 11:42:35',
+                         'employee_id': 'E1', 'test_type': 'Functional', 'pass': 'True',
+                         'revision_ver': '2'})
+        offline._append(offline.DETAIL_CSV, offline.DETAIL_HEADER,
+                        {'item_id': '42', 'produced_time': '2026-11-12 11:42:35',
+                         'step': '18', 'tested_at': '2026-11-12 11:42:35',
+                         'device': 'LCD', 'action': 'BUTTON_CHECK', 'command': 'x01U',
+                         'result': 'PASS', 'response': 'pre\x00post',
+                         'info': 'pre\x00post', 'test_item': 'Press',
+                         'test_description': 'button'})
+
+        conn = _FakeConn()
+        offline.database.get_connection = lambda: conn
+        try:
+            uploaded, error = offline.flush()
+        finally:
+            del offline.database.get_connection
+
+        assert (uploaded, error) == (1, None)
+        detail = next(p for s, p in conn.executed if s.startswith('INSERT INTO ft_detail'))
+        # (ft_result_id, step, tested_at) then DETAIL_COLUMNS: response, info at 12, 13.
+        assert detail[0][12] == 'prepost' and detail[0][13] == 'prepost'
+        assert all('\x00' not in str(value) for value in detail[0])
+
+
 if __name__ == '__main__':
     test_a_run_is_written_to_both_files()
     test_flush_uploads_a_run_and_empties_the_queue()
@@ -310,4 +344,5 @@ if __name__ == '__main__':
     test_a_pcba_run_is_one_csv_per_board_in_the_tester_layout()
     test_a_second_run_on_the_same_board_keeps_the_first_file()
     test_a_pcba_file_is_never_queued_or_uploaded()
+    test_a_queued_row_with_a_control_character_still_uploads()
     print('ALL TESTS PASSED')

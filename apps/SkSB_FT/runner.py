@@ -18,6 +18,7 @@ import threading
 import time
 from contextlib import redirect_stdout
 from datetime import datetime
+import re, codecs
 
 import expressions as expr
 import paths
@@ -36,6 +37,20 @@ SCRIPTS_FOLDER = "scripts"
 # the action is the LCD panel's own test - the pictures live beside its step table.
 BUTTON_CHECK_IMAGES = ("press_button_1", "press_button_2")
 BUTTON_CHECK_DURATIONS_SEC = (1.0, 0.5)
+
+# LCD_QUERY reads one field out of the frame the LCD_DATA board keeps printing:
+# "VAC_RMS=... , TIME_DISPLAY=..." starts and ends a frame, each field is one
+# key=value line, and a frame has all of its lines. A frame still arriving has the
+# right opening and the wrong length - the line count is what tells them apart, so
+# only the last whole frame is read.
+LCD_QUERY_FRAME_PATTERN = re.compile(r'VAC_RMS=.*?TIME_DISPLAY=\d+', re.DOTALL)
+LCD_QUERY_FRAME_LINES = 34
+LCD_QUERY_POLL_INTERVAL_SEC = 0.2
+# The board repeats its frame about once a second; a step that cannot get one in this
+# long is failed rather than holding the run. "key;0" waits without a limit instead.
+LCD_QUERY_TIMEOUT_SEC = 10.0
+# Enough for a few frames of a stream that is never cleared, and no more.
+LCD_QUERY_BUFFER_LIMIT = 65536
 
 
 class OperatorPrompter:
@@ -129,6 +144,8 @@ class TestRunner:
         "CHECK_CONNECTION": "_run_check_connection_step",
         "WAIT_DEVICE": "_run_wait_device_step",
         "BUTTON_CHECK": "_run_button_check_step",
+        "LCD_QUERY": "_run_lcd_query_step",
+        "LCD_QUERY_CAL": "_run_lcd_query_cal_step",
         "HEX2BYTE": "_run_hex_to_byte_step",
         "TOGGLE": "_run_toggle_step",
         "INPUT": "_run_input_step",
@@ -1113,6 +1130,11 @@ class TestRunner:
 
     def _collect_until_marker(self, adapter, marker, timeout_sec):
         """Read the stream until the marker shows up; never writes to the port."""
+        # What the port already holds is dropped first: output printed before this
+        # check began - an earlier press, a previous run's leftovers - would otherwise
+        # be read as this press, and its marker would pass the step at once.
+        adapter.reset_input_buffer()
+
         started = time.time()
         received = ""
 
@@ -1125,7 +1147,7 @@ class TestRunner:
             chunk = adapter.read_available()
             if chunk:
                 received += chunk
-                if marker in received:
+                if codecs.decode(re.sub(r'x([0-9a-fA-F]{2})', r'\\x\1', marker), 'unicode_escape') in received:
                     return received
 
             if timeout_sec > 0 and time.time() - started >= timeout_sec:
@@ -1168,6 +1190,233 @@ class TestRunner:
         """A short version of what arrived, for the log line; ft_detail keeps it all."""
         text = text.replace("\r\n", " | ").replace("\r", " | ").replace("\n", " | ")
         return text if len(text) <= limit else text[:limit] + "..."
+
+    # -- the LCD data channel -------------------------------------------
+
+    def _run_lcd_query_step(self, step, result, limits):
+        """Read one field out of the frame the LCD_DATA board prints.
+
+        The board repeats its frame on its own, so nothing is written to the port -
+        the same rule BUTTON_CHECK follows. The field's value becomes the step's
+        response, so PassCriteria judges it exactly like a QUERY reading does.
+        """
+        key, timeout_sec = self._parse_lcd_query_command(step.command)
+
+        resolved = self.device_manager.resolve_step_device_name(step.device)
+        if not resolved:
+            raise Exception(f"Unknown device name in step: {step.device}")
+        device_type = self.device_manager.type_of(step.device)
+        if device_type and device_type != "LCD_DATA":
+            raise Exception(f"LCD_QUERY reads the LCD_DATA board, not {device_type} "
+                            f"({step.device})")
+        adapter = self.device_manager.get_adapter(resolved)
+        if not adapter:
+            raise Exception(f"Device adapter not found for {step.device} "
+                            f"(resolved to {resolved})")
+
+        self._log(f"[Runner] LCD_QUERY started: step={step.step_number}, key={key}, "
+                  f"timeout={timeout_sec:g}s", "INFO")
+        frame = self._read_lcd_frame(adapter, timeout_sec)
+        values = self._lcd_frame_values(frame)
+        if key not in values:
+            raise Exception(f"LCD_QUERY: the frame carries no '{key}'; its fields are "
+                            f"{', '.join(sorted(values))}")
+
+        value = values[key]
+        result.response = value
+        self._apply_evaluation(result, step.evaluate(value, limits))
+        if not step.response_format:
+            # Nothing named the measurement, so name it after the field that was read.
+            result.measurement_items = [key]
+            result.measurement_units = ['']
+        prefix = f"LCD_QUERY {key}={value}"
+        result.info = f"{prefix}; {result.info}" if result.info else prefix
+
+    def _read_lcd_frame(self, adapter, timeout_sec, action="LCD_QUERY"):
+        """The last whole frame the board has sent, waiting until one arrives.
+
+        The stream is only read: the board prints a frame about once a second, and a
+        command in that stream would spoil what is being read.
+        """
+        started = time.time()
+        received = ""
+
+        while True:
+            if self._should_abort():
+                raise Exception(f"{action} aborted by stop request")
+
+            chunk = adapter.read_available()
+            if chunk:
+                received = (received + chunk)[-LCD_QUERY_BUFFER_LIMIT:]
+                frame = self._last_whole_lcd_frame(received)
+                if frame:
+                    return frame
+
+            if timeout_sec > 0 and time.time() - started >= timeout_sec:
+                raise Exception(
+                    f"{action} timeout after {timeout_sec:g}s: no whole "
+                    f"{LCD_QUERY_FRAME_LINES}-line frame arrived "
+                    f"(received {len(received)} char(s))")
+            time.sleep(LCD_QUERY_POLL_INTERVAL_SEC)
+
+    @staticmethod
+    def _last_whole_lcd_frame(text):
+        """The last frame that arrived complete, or '' - a partial one is skipped."""
+        whole = [segment for segment in LCD_QUERY_FRAME_PATTERN.findall(text)
+                 if len(segment.split('\r\n')) == LCD_QUERY_FRAME_LINES]
+        return whole[-1] if whole else ''
+
+    @staticmethod
+    def _lcd_frame_values(frame):
+        """One frame as {key: value}; a line that is not key=value is refused."""
+        values = {}
+        for line in frame.split('\r\n'):
+            key, found, value = line.partition('=')
+            if not found:
+                raise Exception(f"LCD_QUERY: '{line}' is not a key=value line")
+            values[key.strip()] = value.strip()
+        return values
+
+    @staticmethod
+    def _parse_lcd_query_command(command):
+        """'key' or 'key;timeout_sec' - the semicolon needs no CSV quoting."""
+        text = (command or "").strip()
+        if not text:
+            raise Exception("LCD_QUERY requires a key in the Command column")
+
+        key, found, tail = text.rpartition(";")
+        if not found or not key.strip() or not tail.strip():
+            return text, LCD_QUERY_TIMEOUT_SEC
+        try:
+            timeout_sec = float(tail.strip())
+        except ValueError:
+            raise Exception(f"LCD_QUERY timeout must be a number of seconds, "
+                            f"got '{tail.strip()}'")
+        if timeout_sec < 0:
+            raise Exception("LCD_QUERY timeout must be >= 0")
+        return key.strip(), timeout_sec
+
+    # -- the LCD data channel, averaged over frames ----------------------
+
+    def _run_lcd_query_cal_step(self, step, result, limits):
+        """Average one field over several frames, with the tails dropped as outliers.
+
+        The board repeats its frame on its own, so this only reads - the same rule
+        LCD_QUERY follows. The average becomes the step's response, so PassCriteria
+        judges it exactly like a single reading does.
+        """
+        key, samples, interval_sec, outlier = self._parse_lcd_query_cal_command(
+            step.command)
+
+        resolved = self.device_manager.resolve_step_device_name(step.device)
+        if not resolved:
+            raise Exception(f"Unknown device name in step: {step.device}")
+        device_type = self.device_manager.type_of(step.device)
+        if device_type and device_type != "LCD_DATA":
+            raise Exception(f"LCD_QUERY_CAL reads the LCD_DATA board, not {device_type} "
+                            f"({step.device})")
+        adapter = self.device_manager.get_adapter(resolved)
+        if not adapter:
+            raise Exception(f"Device adapter not found for {step.device} "
+                            f"(resolved to {resolved})")
+
+        self._log(f"[Runner] LCD_QUERY_CAL started: step={step.step_number}, key={key}, "
+                  f"samples={samples}, interval={interval_sec:g}s, "
+                  f"outlier={outlier:g}", "INFO")
+        readings = self._lcd_calibration_samples(adapter, key, samples, interval_sec)
+        average, dropped = self._trimmed_average(readings, outlier)
+        # Six significant digits: enough for a measurement, and it keeps an averaged
+        # float from printing 1.2339999999999998 into the result.
+        value = f"{average:.6g}"
+
+        result.response = value
+        self._apply_evaluation(result, step.evaluate(value, limits))
+        if not step.response_format:
+            result.measurement_items = [key]
+            result.measurement_units = ['']
+        prefix = (f"LCD_QUERY_CAL {key}={value} ({len(readings)} samples, "
+                  f"{dropped} dropped from each end)")
+        result.info = f"{prefix}; {result.info}" if result.info else prefix
+
+    def _lcd_calibration_samples(self, adapter, key, samples, interval_sec):
+        """One reading per fresh frame, `interval_sec` apart."""
+        readings = []
+        for index in range(samples):
+            if index:
+                self._wait_between_lcd_samples(interval_sec)
+            frame = self._read_lcd_frame(adapter, LCD_QUERY_TIMEOUT_SEC,
+                                         action="LCD_QUERY_CAL")
+            values = self._lcd_frame_values(frame)
+            if key not in values:
+                raise Exception(f"LCD_QUERY_CAL: the frame carries no '{key}'; its fields "
+                                f"are {', '.join(sorted(values))}")
+            try:
+                readings.append(float(values[key]))
+            except ValueError:
+                raise Exception(f"LCD_QUERY_CAL: '{key}' is not a number in the frame: "
+                                f"'{values[key]}'")
+        return readings
+
+    def _wait_between_lcd_samples(self, seconds):
+        """Sleep between samples, but keep Stop working while it waits."""
+        deadline = time.time() + seconds
+        while True:
+            if self._should_abort():
+                raise Exception("LCD_QUERY_CAL aborted by stop request")
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                return
+            time.sleep(min(remaining, LCD_QUERY_POLL_INTERVAL_SEC))
+
+    @staticmethod
+    def _trimmed_average(readings, outlier):
+        """Mean of the middle, with `outlier` of the samples cut off each end.
+
+        Any share above zero drops at least one sample from each end - 0.05 of ten
+        samples is half a sample, and rounding it away would leave the outliers in
+        place. Above that the share is taken from the count.
+        """
+        ordered = sorted(readings)
+        cut = max(1, int(len(ordered) * outlier)) if outlier > 0 else 0
+        if cut * 2 >= len(ordered):
+            raise Exception(f"LCD_QUERY_CAL: outlier {outlier:g} would drop every "
+                            f"sample ({len(ordered)} taken)")
+        kept = ordered[cut:len(ordered) - cut]
+        return sum(kept) / len(kept), cut
+
+    @staticmethod
+    def _parse_lcd_query_cal_command(command):
+        """'key,samples,interval,outlier' - the cell needs quotes, a comma is the CSV one."""
+        parts = [part.strip() for part in (command or "").split(",")]
+        if len(parts) != 4 or not all(parts):
+            raise Exception("LCD_QUERY_CAL requires 'key,samples,interval,outlier' in "
+                            "the Command column")
+        key, samples_text, interval_text, outlier_text = parts
+
+        try:
+            samples = int(samples_text)
+        except ValueError:
+            raise Exception(f"LCD_QUERY_CAL samples must be a whole number, "
+                            f"got '{samples_text}'")
+        if samples < 1:
+            raise Exception("LCD_QUERY_CAL samples must be at least 1")
+
+        try:
+            interval_sec = float(interval_text)
+        except ValueError:
+            raise Exception(f"LCD_QUERY_CAL interval must be a number of seconds, "
+                            f"got '{interval_text}'")
+        if interval_sec < 0:
+            raise Exception("LCD_QUERY_CAL interval must be >= 0")
+
+        try:
+            outlier = float(outlier_text)
+        except ValueError:
+            raise Exception(f"LCD_QUERY_CAL outlier must be a number, "
+                            f"got '{outlier_text}'")
+        if not 0 <= outlier < 0.5:
+            raise Exception("LCD_QUERY_CAL outlier must be >= 0 and < 0.5")
+        return key, samples, interval_sec, outlier
 
     # -- relay box ------------------------------------------------------
 

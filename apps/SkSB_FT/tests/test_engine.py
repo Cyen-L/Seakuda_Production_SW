@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import loader  # noqa: E402
 import paths  # noqa: E402
 from models import Limit, TestRun  # noqa: E402
-from runner import TestRunner  # noqa: E402
+from runner import TestRunner, LCD_QUERY_FRAME_LINES  # noqa: E402
 
 HEADER = ("Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,"
           "OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription\n")
@@ -55,13 +55,19 @@ class FakeMCP:
 
 
 class FakeInstrument:
-    """A serial instrument that replays queued responses and records writes."""
+    """A serial instrument that replays queued responses and records writes.
 
-    def __init__(self, responses=(), chunks=()):
+    chunks are bytes that arrive over time, one entry per read; stale is what was
+    already sitting in the port before the step began.
+    """
+
+    def __init__(self, responses=(), chunks=(), stale=""):
         self.responses = list(responses)
         self.chunks = list(chunks)
+        self.stale = stale
         self.writes = []
         self.raw_writes = []
+        self.resets = 0
 
     def write(self, data):
         self.writes.append(data)
@@ -70,7 +76,14 @@ class FakeInstrument:
         self.raw_writes.append(bytes(data))
 
     def read_available(self):
+        if self.stale:
+            text, self.stale = self.stale, ""
+            return text
         return self.chunks.pop(0) if self.chunks else ""
+
+    def reset_input_buffer(self):
+        self.resets += 1
+        self.stale = ""
 
     def read(self, n=256):
         return self.responses.pop(0) if self.responses else ""
@@ -164,9 +177,10 @@ class FakePrompter:
 
 
 class FakeManager:
-    def __init__(self, mcp=None, instruments=None):
+    def __init__(self, mcp=None, instruments=None, types=None):
         self.mcp = mcp or FakeMCP()
         self.instruments = instruments or {}
+        self.types = dict(types or {})
 
     def get_adapter(self, token):
         if str(token).upper().startswith("MCP"):
@@ -177,6 +191,9 @@ class FakeManager:
         if str(token).upper().startswith("MCP"):
             return "MCP"
         return token if token in self.instruments else None
+
+    def type_of(self, token):
+        return self.types.get(token)
 
 
 def write_program(rows, limits_rows=None):
@@ -603,9 +620,14 @@ class HexFrameTests(unittest.TestCase):
 
 
 class ButtonCheckTests(unittest.TestCase):
-    """BUTTON_CHECK blinks the button picture and waits for the board's marker."""
+    """BUTTON_CHECK blinks the button picture and waits for the board's marker.
 
-    def program(self, command="xaaUy;5", images=("press_button_1", "press_button_2")):
+    A marker written x01U in the Command column is byte 0x01 followed by "U": xNN is
+    how a byte that cannot go into the CSV as text is spelled, so 0x01 0x55 is what
+    the board sends and what arrives decoded.
+    """
+
+    def program(self, command="x01U;5", images=("press_button_1", "press_button_2")):
         """A one-step LCD program, with the pictures its hint blinks beside it."""
         steps_path, limits_path = write_program(
             [f"1,1,LCD,BUTTON_CHECK,{command},,,RUN,,0,1,Press,"
@@ -616,7 +638,7 @@ class ButtonCheckTests(unittest.TestCase):
 
     def test_it_blinks_the_button_and_stops_at_the_marker(self):
         steps_path, limits_path = self.program()
-        lcd = FakeInstrument(chunks=["waiting\r\n", "xaaUy\r\n"])
+        lcd = FakeInstrument(chunks=["waiting\r\n", "\x01U\r\n"])
         prompter = FakePrompter()
 
         run = run_program_file(steps_path, FakeManager(instruments={"LCD": lcd}),
@@ -629,12 +651,12 @@ class ButtonCheckTests(unittest.TestCase):
                          ["press_button_1.png", "press_button_2.png"])
         self.assertEqual(durations, [1.0, 0.5])
         self.assertTrue(prompter.last_hint.closed, "the hint must come down when it ends")
-        self.assertIn("xaaUy", run.results[0].response)
+        self.assertIn("\x01U", run.results[0].response)
 
     def test_it_never_writes_to_the_port(self):
         """A command mid-stream would spoil the output being watched."""
         steps_path, limits_path = self.program()
-        lcd = FakeInstrument(chunks=["xaaUy"])
+        lcd = FakeInstrument(chunks=["\x01U"])
 
         run_program_file(steps_path, FakeManager(instruments={"LCD": lcd}),
                          limits_path, prompter=FakePrompter())
@@ -644,16 +666,28 @@ class ButtonCheckTests(unittest.TestCase):
 
     def test_the_marker_split_across_reads_is_still_found(self):
         steps_path, limits_path = self.program()
-        lcd = FakeInstrument(chunks=["xaa", "", "Uy"])
+        lcd = FakeInstrument(chunks=["\x01", "", "U"])
 
         run = run_program_file(steps_path, FakeManager(instruments={"LCD": lcd}),
                                limits_path, prompter=FakePrompter())
 
         self.assertEqual(run.results[0].result, "PASS")
-        self.assertEqual(run.results[0].response, "xaaUy")
+        self.assertEqual(run.results[0].response, "\x01U")
+
+    def test_output_already_in_the_buffer_is_dropped_first(self):
+        """A marker left by an earlier press must not be read as this press."""
+        steps_path, limits_path = self.program("PRESSED;5")
+        lcd = FakeInstrument(stale="PRESSED\r\n", chunks=["PRESSED"])
+
+        run = run_program_file(steps_path, FakeManager(instruments={"LCD": lcd}),
+                               limits_path, prompter=FakePrompter())
+
+        self.assertEqual(lcd.resets, 1, "the buffer must be cleared before waiting")
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(run.results[0].response, "PRESSED")
 
     def test_the_hint_comes_down_when_the_marker_never_comes(self):
-        steps_path, limits_path = self.program("xaaUy;0.2")
+        steps_path, limits_path = self.program("x01U;0.2")
         lcd = FakeInstrument(chunks=["still waiting\r\n"])
         prompter = FakePrompter()
 
@@ -693,6 +727,184 @@ class ButtonCheckTests(unittest.TestCase):
 
         self.assertEqual(run.results[0].result, "FAIL")
         self.assertIn("marker", run.results[0].info)
+
+
+class LcdQueryTests(unittest.TestCase):
+    """LCD_QUERY reads one field out of the frame the LCD_DATA board repeats."""
+
+    def frame(self, vac="230.5", time_display="12"):
+        """A whole frame: the pattern cuts on its first line and its last one."""
+        fields = [f"FIELD{index}=0" for index in range(1, LCD_QUERY_FRAME_LINES - 1)]
+        return "\r\n".join([f"VAC_RMS={vac}"] + fields + [f"TIME_DISPLAY={time_display}"])
+
+    def run_query(self, command, chunks, criteria="", limits_rows=None,
+                  device="LCD_DATA", types=None):
+        lcd = FakeInstrument(chunks=chunks)
+        manager = FakeManager(
+            instruments={device: lcd},
+            types=types if types is not None else {device: "LCD_DATA"})
+        run = run_program(
+            [f"1,1,{device},LCD_QUERY,{command},,,STOP,{criteria},0,1,Read,Read a field"],
+            manager, limits_rows=limits_rows)
+        return run, lcd
+
+    def test_it_reads_a_field_out_of_a_whole_frame(self):
+        frame = self.frame()
+        run, lcd = self.run_query("VAC_RMS", [frame[:40], frame[40:]])
+
+        result = run.results[0]
+        self.assertEqual(result.response, "230.5")
+        self.assertEqual(result.measurement_items, ["VAC_RMS"])
+        self.assertEqual(result.result, "N/A", "no PassCriteria still records the value")
+        self.assertEqual(lcd.writes, [])
+        self.assertEqual(lcd.raw_writes, [], "the frame is only read, never answered")
+
+    def test_the_value_is_judged_by_a_named_limit(self):
+        passing, _ = self.run_query("VAC_RMS", [self.frame(vac="230.5")],
+                                    criteria="Mains", limits_rows=["Mains,220,240"])
+        failing, _ = self.run_query("VAC_RMS", [self.frame(vac="203.0")],
+                                    criteria="Mains", limits_rows=["Mains,220,240"])
+
+        self.assertEqual(passing.results[0].result, "PASS")
+        self.assertEqual(failing.results[0].result, "FAIL")
+
+    def test_only_the_last_whole_frame_is_read(self):
+        stream = self.frame(vac="100.0") + "\r\n" + self.frame(vac="230.5")
+        run, _ = self.run_query("VAC_RMS", [stream])
+
+        self.assertEqual(run.results[0].response, "230.5")
+
+    def test_a_key_the_frame_does_not_carry_fails_and_names_the_fields(self):
+        run, _ = self.run_query("NO_SUCH_FIELD", [self.frame()])
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("NO_SUCH_FIELD", run.results[0].info)
+        self.assertIn("TIME_DISPLAY", run.results[0].info)
+
+    def test_a_frame_that_never_arrives_whole_times_out(self):
+        partial = "\r\n".join(self.frame().split("\r\n")[:-1])
+        run, _ = self.run_query("VAC_RMS;0.3", [partial])
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("timeout", run.results[0].info)
+
+    def test_it_refuses_a_device_that_is_not_the_data_channel(self):
+        run, _ = self.run_query("VAC_RMS", [self.frame()], device="LCD",
+                                types={"LCD": "LCD"})
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("LCD_DATA", run.results[0].info)
+
+    def test_an_empty_command_is_refused(self):
+        run, _ = self.run_query("", [self.frame()])
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("requires a key", run.results[0].info)
+
+    def test_a_timeout_that_is_not_a_number_is_refused(self):
+        run, _ = self.run_query("VAC_RMS;soon", [self.frame()])
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("must be a number", run.results[0].info)
+
+
+class LcdQueryCalTests(unittest.TestCase):
+    """LCD_QUERY_CAL averages one field over several frames, dropping the tails."""
+
+    def frame(self, vac):
+        fields = [f"FIELD{index}=0" for index in range(1, LCD_QUERY_FRAME_LINES - 1)]
+        return "\r\n".join([f"VAC_RMS={vac}"] + fields + ["TIME_DISPLAY=12"])
+
+    def run_cal(self, command, readings, criteria="", limits_rows=None,
+                device="LCD_DATA", types=None):
+        lcd = FakeInstrument(chunks=[self.frame(value) for value in readings])
+        manager = FakeManager(
+            instruments={device: lcd},
+            types=types if types is not None else {device: "LCD_DATA"})
+        run = run_program(
+            [f'1,1,{device},LCD_QUERY_CAL,"{command}",,,STOP,{criteria},0,1,Cal,Calibrate'],
+            manager, limits_rows=limits_rows)
+        return run, lcd
+
+    def test_it_averages_the_samples_when_nothing_is_dropped(self):
+        run, lcd = self.run_cal("VAC_RMS,5,0,0", [10, 20, 30, 40, 50])
+
+        result = run.results[0]
+        self.assertEqual(result.response, "30")
+        self.assertEqual(result.measurement_items, ["VAC_RMS"])
+        self.assertEqual(result.result, "N/A", "no PassCriteria still records the value")
+        self.assertEqual(lcd.writes, [])
+        self.assertEqual(lcd.raw_writes, [], "the frames are only read, never answered")
+        self.assertEqual(lcd.chunks, [], "every sample comes from its own frame")
+
+    def test_the_tails_are_cut_before_the_mean(self):
+        """1 and 100 are the outliers: 0.1 of ten samples is one from each end."""
+        run, _ = self.run_cal("VAC_RMS,10,0,0.1", [1, 2, 3, 4, 5, 6, 7, 8, 9, 100])
+
+        self.assertEqual(run.results[0].response, "5.5")
+
+    def test_a_share_below_one_sample_still_drops_one_from_each_end(self):
+        """0.05 of six samples is a third of a sample, and must still trim."""
+        run, _ = self.run_cal("VAC_RMS,6,0,0.05", [10, 20, 30, 40, 50, 60])
+
+        self.assertEqual(run.results[0].response, "35")
+
+    def test_a_share_that_would_leave_no_samples_is_refused(self):
+        run, _ = self.run_cal("VAC_RMS,2,0,0.05", [10, 20])
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("would drop every sample", run.results[0].info)
+
+    def test_the_average_is_judged_by_a_named_limit(self):
+        passing, _ = self.run_cal("VAC_RMS,3,0,0", [230, 231, 232],
+                                  criteria="Mains", limits_rows=["Mains,220,240"])
+        failing, _ = self.run_cal("VAC_RMS,3,0,0", [200, 201, 202],
+                                  criteria="Mains", limits_rows=["Mains,220,240"])
+
+        self.assertEqual(passing.results[0].result, "PASS")
+        self.assertEqual(failing.results[0].result, "FAIL")
+
+    def test_a_field_that_is_not_a_number_is_refused(self):
+        lcd = FakeInstrument(chunks=[self.frame("steady")])
+        run = run_program(
+            ['1,1,LCD_DATA,LCD_QUERY_CAL,"VAC_RMS,2,0,0",,,STOP,,0,1,Cal,Calibrate'],
+            FakeManager(instruments={"LCD_DATA": lcd},
+                        types={"LCD_DATA": "LCD_DATA"}))
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("not a number", run.results[0].info)
+
+    def test_a_key_the_frame_does_not_carry_fails_and_names_the_fields(self):
+        run, _ = self.run_cal("NO_SUCH_FIELD,2,0,0", [230])
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("NO_SUCH_FIELD", run.results[0].info)
+        self.assertIn("TIME_DISPLAY", run.results[0].info)
+
+    def test_the_command_needs_four_parameters(self):
+        run, _ = self.run_cal("VAC_RMS,2,0", [230])
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("key,samples,interval,outlier", run.results[0].info)
+
+    def test_a_sample_count_below_one_is_refused(self):
+        run, _ = self.run_cal("VAC_RMS,0,0,0", [230])
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("at least 1", run.results[0].info)
+
+    def test_an_outlier_share_that_would_drop_everything_is_refused(self):
+        run, _ = self.run_cal("VAC_RMS,4,0,0.5", [1, 2, 3, 4])
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("< 0.5", run.results[0].info)
+
+    def test_it_refuses_a_device_that_is_not_the_data_channel(self):
+        run, _ = self.run_cal("VAC_RMS,2,0,0", [230], device="LCD",
+                              types={"LCD": "LCD"})
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("LCD_DATA", run.results[0].info)
 
 
 class WaitDeviceTests(unittest.TestCase):
@@ -847,6 +1059,48 @@ class WaitDeviceTests(unittest.TestCase):
 
         self.assertEqual(run.results[0].result, "FAIL")
         self.assertIn("vid", run.results[0].info.lower())
+
+
+class DeferredTokenTests(unittest.TestCase):
+    """A device the program waits for with WAIT_DEVICE is left out of the start gate."""
+
+    def tokens_for(self, rows):
+        steps_path, _limits = write_program(rows)
+        steps, _loaded, _missing = loader.load_program(steps_path, None)
+        return loader.device_tokens(steps), loader.deferred_tokens(steps)
+
+    def test_a_wait_device_names_a_deferred_token(self):
+        tokens, deferred = self.tokens_for([
+            "1,1,PSU1,WRITE,OUTPut ON,,,STOP,,0,1,Power,Power on",
+            "2,1,LCD_DATA,WAIT_DEVICE,Powering up|0483:5740;30,,,STOP,,0,1,Wait,Wait",
+        ])
+
+        self.assertEqual(tokens, ["PSU1", "LCD_DATA"])
+        self.assertEqual(deferred, ["LCD_DATA"])
+
+    def test_a_wait_device_without_a_device_defers_nothing(self):
+        """A plain 'is the board plugged in' gate names no device to leave out."""
+        tokens, deferred = self.tokens_for([
+            "1,1,,WAIT_DEVICE,Please plug the board in|1027:24577,,,RUN,,0,1,Wait,Wait",
+        ])
+
+        self.assertEqual(tokens, [])
+        self.assertEqual(deferred, [])
+
+    def test_a_disabled_wait_device_defers_nothing(self):
+        _tokens, deferred = self.tokens_for([
+            "1,0,LCD_DATA,WAIT_DEVICE,1027:24577,,,RUN,,0,1,Wait,Wait",
+        ])
+
+        self.assertEqual(deferred, [])
+
+    def test_the_token_is_deferred_once_however_often_it_is_waited_for(self):
+        _tokens, deferred = self.tokens_for([
+            "1,1,LCD_DATA,WAIT_DEVICE,1027:24577,,,RUN,,0,1,Wait,Wait",
+            "2,1,LCD_DATA,WAIT_DEVICE,1027:24577,,,RUN,,0,1,Wait,Wait again",
+        ])
+
+        self.assertEqual(deferred, ["LCD_DATA"])
 
 
 class ScriptingTests(unittest.TestCase):
