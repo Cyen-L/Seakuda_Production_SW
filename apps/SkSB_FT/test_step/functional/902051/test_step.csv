@@ -1,19 +1,59 @@
 Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription
-17,1,,VISUAL_CHECK,init,,,STOP,,0,1,Check initial screen,Make sure initial screen is displayed on LCD
-1,1,LCD,WRITE,red,,,STOP,,1,1,LCD: Display red screen,Set the LDC to display red screen
-2,1,,VISUAL_CHECK,red,,,STOP,,0,1,Check red screen,Make sure red screen is displayed on LCD
-3,1,LCD,WRITE,green,,,STOP,,1,1,LCD: Display green screen,Set the LDC to display green screen
-4,1,,VISUAL_CHECK,green,,,STOP,,0,1,Check green screen,Make sure green screen is displayed on LCD
-5,1,LCD,WRITE,blue,,,STOP,,1,1,LCD: Display blue screen,Set the LDC to display blue screen
-6,1,,VISUAL_CHECK,blue,,,STOP,,0,1,Check blue screen,Make sure blue screen is displayed on LCD
-16,1,LCD,WRITE,close,,,STOP,,0.1,1,LCD: Exit color test mode,Quit the color test mode on the LCD
-7,1,LCD,HEX2BYTE,FC 08 00 00 01 00 00 00 00 00 00 00 00 00 00 00 E8 03 00 00 01 00 0C 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 3C 00 00 00 00 00 00 00 00 00 00 00 A0 00,,,STOP,,0,1,Convert hex to bytes,Convert to LCD readable BYTES format
-8,1,LCD,WRITE,[7],,,STOP,,1,1,LCD: Display AC screen,Set the LDC to display AC screen
-9,1,,VISUAL_CHECK,ac,,,STOP,,0,1,Check AC screen,Make sure AC screen is displayed on LCD
-10,1,LCD,HEX2BYTE,00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 E8 03 00 00 01 00 0E 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 3C 00 00 00 00 00 00 00 00 00 00 00 A0 00,,,STOP,,0,1,Convert hex to bytes,Convert to LCD readable BYTES format
-11,1,LCD,WRITE,[10],,,STOP,,1,1,LCD: Display MB screen,Set the LDC to display MB screen
-12,1,,VISUAL_CHECK,mb,,,STOP,,0,1,Check MB screen,Make sure MC screen is displayed on LCD
-13,1,LCD,HEX2BYTE,00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 E8 03 00 00 00 00 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 A0 00,,,STOP,,0,1,Convert hex to bytes,Convert to LCD readable BYTES format
-14,1,LCD,WRITE,[13],,,STOP,,1,1,LCD: Display BUB screen,Set the LDC to display BUB screen
-15,1,,VISUAL_CHECK,bub,,,STOP,,0,1,Check BUB screen,Make sure BUB screen is displayed on LCD
-18,1,LCD,BUTTON_CHECK,Uy,,,STOP,,0,1,LCD: Check button functionality,Make sure the LCD button is functioning
+1,1,PSU1,WRITE,CURR 3,,,RUN,,0.1,1,Set PSU Current,Configures the PSU output current limit to 3 Amperes.
+2,1,PSU1,WRITE,VOLT 48,,,RUN,,0.1,1,Set PSU Voltage,Configures the PSU output voltage to 48 Volts.
+3,1,PSU1,WRITE,OUTPut ON,,,STOP,,10,1,PSU Output ON,Enables the power supply output
+4,1,LCD_DATA,WAIT_DEVICE,Powering up - waiting for the panel|0483:5740;30,,,STOP,,0.1,1,LCD: Power up the data channel,Waits for the panel to appear after the PSU output is switched on
+5,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,LCD_5V,0.1,1,Measure voltage,Measures the DC voltage on the load after enabling the PSU output.
+6,1,ELD1,QUERY,:MEASure:CURRent:DC?,Current:A,,STOP,LCD_No_Load_Current,0.1,1,Measure current,Measures the DC current on the load after enabling the PSU output.
+7,1,ELD1,WRITE,CURR 1,,,STOP,,0.1,1,ELD: Set Current to 1,Set the Current of ELD to 1 Amps
+8,1,ELD1,WRITE,INPut ON,,,STOP,,0.1,1,Enable ELD Load,Enables the electronic load input to begin drawing current.
+9,1,GSC,WRITE,5,,,STOP,,10,1,Set voltage to 5,"Sends control value ""5"" to the decoy module."
+10,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,LCD_5V,0.1,1,Measure voltage,Measures the DC voltage at the load input for control level 5.
+11,1,ELD1,QUERY,:MEASure:CURRent:DC?,Current:A,,STOP,LCD_Load_Current,0.1,1,Measure current,Measures the DC current at the load input for control level 5.
+12,1,LCD_DATA,LCD_QUERY,POWER_USB,,,STOP,,0.1,1,LCD: Measure Power,Measure the Power from LCD
+13,1,,CALCULATE,=0.1*[12]/[10],Current:A,,STOP,LCD_Load_Current,0.1,1,Convert to Current,Convert the Power from LCD to Current
+14,1,,CALCULATE,=([13]-[11])/[13],,,STOP,LCD_Curr_Diff,0.1,1,Calculate the differences,Calculate the current differences between ELD and LCD
+15,1,GSC,WRITE,9,,,STOP,,3,1,Set voltage to 9,"Sends control value ""9"" to the decoy module."
+16,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,LCD_9V,0.1,1,Measure voltage,Measures the DC voltage at the load input for control level 9.
+17,1,ELD1,QUERY,:MEASure:CURRent:DC?,Current:A,,STOP,LCD_Load_Current,0.1,1,Measure current,Measures the DC current at the load input for control level 9.
+18,1,LCD_DATA,LCD_QUERY,POWER_USB,,,STOP,,0.1,1,LCD: Measure Power,Measure the Power from LCD
+19,1,,CALCULATE,=0.1*[18]/[16],Current:A,,STOP,LCD_Load_Current,0.1,1,Convert to Current,Convert the Power from LCD to Current
+20,1,,CALCULATE,=([19]-[17])/[19],,,STOP,LCD_Curr_Diff,0.1,1,Calculate the differences,Calculate the current differences between ELD and LCD
+21,1,GSC,WRITE,12,,,STOP,,3,1,Set voltage to 12,"Sends control value ""12"" to the decoy module."
+22,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,LCD_12V,0.1,1,Measure voltage,Measures the DC voltage at the load input for control level 12.
+23,1,ELD1,QUERY,:MEASure:CURRent:DC?,Current:A,,STOP,LCD_Load_Current,0.1,1,Measure current,Measures the DC current at the load input for control level 12.
+24,1,LCD_DATA,LCD_QUERY,POWER_USB,,,STOP,,0.1,1,LCD: Measure Power,Measure the Power from LCD
+25,1,,CALCULATE,=0.1*[24]/[22],Current:A,,STOP,LCD_Load_Current,0.1,1,Convert to Current,Convert the Power from LCD to Current
+26,1,,CALCULATE,=([25]-[23])/[25],,,STOP,LCD_Curr_Diff,0.1,1,Calculate the differences,Calculate the current differences between ELD and LCD
+27,1,GSC,WRITE,15,,,STOP,,3,1,Set voltage to 15,"Sends control value ""15"" to the decoy module."
+28,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,LCD_15V,0.1,1,Measure voltage,Measures the DC voltage at the load input for control level 15.
+29,1,ELD1,QUERY,:MEASure:CURRent:DC?,Current:A,,STOP,LCD_Load_Current,0.1,1,Measure current,Measures the DC current at the load input for control level 15.
+30,1,LCD_DATA,LCD_QUERY,POWER_USB,,,STOP,,0.1,1,LCD: Measure Power,Measure the Power from LCD
+31,1,,CALCULATE,=0.1*[30]/[28],Current:A,,STOP,LCD_Load_Current,0.1,1,Convert to Current,Convert the Power from LCD to Current
+32,1,,CALCULATE,=([31]-[29])/[31],,,STOP,LCD_Curr_Diff,0.1,1,Calculate the differences,Calculate the current differences between ELD and LCD
+33,1,GSC,WRITE,20,,,STOP,,3,1,Set voltage to 20,"Sends control value ""20"" to the decoy module."
+34,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,LCD_20V,0.1,1,Measure voltage,Measures the DC voltage at the load input for control level 20.
+35,1,ELD1,QUERY,:MEASure:CURRent:DC?,Current:A,,STOP,LCD_Load_Current,0.1,1,Measure current,Measures the DC current at the load input for control level 20.
+36,1,ELD1,WRITE,INPut OFF,,,STOP,,0.1,1,Disable ELD Load,Disables the electronic load input from drawing current.
+37,1,GSC,WRITE,5,,,STOP,,0.1,1,Set voltage to 5,"Sends control value ""5"" to the decoy module."
+38,1,,VISUAL_CHECK,init,,,STOP,,0,1,Check initial screen,Make sure initial screen is displayed on LCD
+39,1,LCD,WRITE,red,,,STOP,,1,1,LCD: Display red screen,Set the LDC to display red screen
+40,1,,VISUAL_CHECK,red,,,STOP,,0,1,Check red screen,Make sure red screen is displayed on LCD
+41,1,LCD,WRITE,green,,,STOP,,1,1,LCD: Display green screen,Set the LDC to display green screen
+42,1,,VISUAL_CHECK,green,,,STOP,,0,1,Check green screen,Make sure green screen is displayed on LCD
+43,1,LCD,WRITE,blue,,,STOP,,1,1,LCD: Display blue screen,Set the LDC to display blue screen
+44,1,,VISUAL_CHECK,blue,,,STOP,,0,1,Check blue screen,Make sure blue screen is displayed on LCD
+45,1,LCD,WRITE,close,,,STOP,,0.1,1,LCD: Exit color test mode,Quit the color test mode on the LCD
+46,1,LCD,BUTTON_CHECK,x01U,,,STOP,,5,1,LCD: Check button functionality,Make sure the LCD button is functioning
+47,1,LCD,HEX2BYTE,FC 08 00 00 01 00 00 00 00 00 00 00 00 00 00 00 E8 03 00 00 01 00 0C 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 3C 00 00 00 00 00 00 00 00 00 3C 00 A0 00,,,STOP,,0,1,Convert hex to bytes,Convert to LCD readable BYTES format
+48,1,LCD,WRITE,[47],,,STOP,,1,1,LCD: Display AC screen,Set the LDC to display AC screen
+49,1,,VISUAL_CHECK,ac,,,STOP,,0,1,Check AC screen,Make sure AC screen is displayed on LCD
+50,1,LCD,HEX2BYTE,00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 E8 03 00 00 01 00 0E 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 3C 00 00 00 00 00 00 00 00 00 3C 00 A0 00,,,STOP,,0,1,Convert hex to bytes,Convert to LCD readable BYTES format
+51,1,LCD,WRITE,[50],,,STOP,,1,1,LCD: Display MB screen,Set the LDC to display MB screen
+52,1,,VISUAL_CHECK,mb,,,STOP,,0,1,Check MB screen,Make sure MC screen is displayed on LCD
+53,1,LCD,HEX2BYTE,00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 E8 03 00 00 00 00 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 3C 00 A0 00,,,STOP,,0,1,Convert hex to bytes,Convert to LCD readable BYTES format
+54,1,LCD,WRITE,[53],,,STOP,,1,1,LCD: Display BUB screen,Set the LDC to display BUB screen
+55,1,,VISUAL_CHECK,bub,,,STOP,,0,1,Check BUB screen,Make sure BUB screen is displayed on LCD
+56,1,PSU1,WRITE,OUTPut OFF,,,FINAL,,0.1,1,PSU Output OFF,Disables the power supply output to provide power to the circuit.
+57,1,ELD1,WRITE,INPut OFF,,,FINAL,,0.1,1,Disable ELD Load,Disables the electronic load input to begin drawing current.
+58,1,GSC,WRITE,5,,,FINAL,,0.1,1,Set voltage to 5,"Sends control value ""5"" to the decoy module."
