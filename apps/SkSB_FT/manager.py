@@ -30,8 +30,10 @@ except Exception:  # pragma: no cover
 # Instrument types the station can connect, and the prefix their auto-numbered
 # name carries (DMM1, PSU1, ...). The step table's Device column names them.
 # GSC is a general serial controller: it takes commands and answers none, so it is
-# known from its port (USB ids) or its name, never by asking it who it is.
-DEVICE_TYPES = ("DMM", "UPS", "PSU", "ELD", "LCD", "RLB", "GSC")
+# known from its port (USB ids) or its name, never by asking it who it is. LCD_DATA
+# is the LCD module's own data channel: the same shape of silent board, on a port
+# of its own.
+DEVICE_TYPES = ("DMM", "UPS", "PSU", "ELD", "LCD", "LCD_DATA", "RLB", "GSC")
 
 # (manufacturer, model, device type) recognised on a port that identifies itself.
 # The USB relay boards are a special case: they have no port and do not answer
@@ -47,28 +49,34 @@ AUTO_CONNECT_RULES = (
     ("ITECH Ltd.", "IT8512G+", "ELD"),
 )
 
-# (usb VID, usb PID) -> device type, for a device whose adapter chip is the only
-# thing that identifies it. The LCD module sits behind an FTDI FT232R
-# (1027:24577 = 0x0403:0x6001) and answers nothing, so the descriptor is all there is.
-# Every FTDI cable looks like this, which is why a station with more than one should
-# pin the real one in [devices] ("LCD = LCD,COM7").
+# (usb VID, usb PID) -> the device types that id can be. A board that answers
+# nothing is identified by its adapter chip alone, and some chips are shared:
+#   - the LCD module wears an FTDI FT232R (1027:24577 = 0x0403:0x6001) or a CH343
+#     USB-serial (1A86:55D3);
+#   - LCD_DATA is the LCD's own data channel, an STM32 virtual COM port
+#     (0483:5740, "USB Serial Device").
+# 1A86:55D3 names two devices - the LCD on a Functional rig and the relay board on
+# the PCBA one - so the tuple lists both and the token's own type picks which one
+# this port serves (a program never needs both on the same port). The ids are
+# generic to the chip, so a rig with more than one should pin the real one in
+# [devices] ("LCD = LCD,COM7").
 AUTO_CONNECT_VID_PID = {
-    (0x0403, 0x6001): "LCD",
+    (0x0403, 0x6001): ("LCD",),
+    (0x1A86, 0x55D3): ("LCD", "RLB"),
+    (0x0483, 0x5740): ("LCD_DATA",),
     # The voltage controller behind OTH1 is an ESP32-S3 on its own USB CDC
     # (303A:1001, "USB Serial Device"): a general serial controller, which only takes
     # commands. Found by its ids, it still needs [devices] to say which token it is.
-    (0x303A, 0x1001): "GSC",
-    # The relay box is a CH343 USB-serial (1A86:55D3, "USB-Enhanced-SERIAL CH343")
-    # spoken to with Modbus RTU on its COM port - see relay_board.py.
-    (0x1A86, 0x55D3): "RLB",
+    (0x303A, 0x1001): ("GSC",),
 }
 
 # Devices that must never be sent *IDN?: it is not an instrument, and an unknown
 # line through its serial port is a command it may try to obey. They are recognised
 # from the port descriptor instead, and the health check only touches the port.
 # GSC is the same shape of device pinned outright in [devices]: a voltage controller
-# or the like, which only ever needs the port to be there.
-NO_IDENTIFICATION_TYPES = frozenset({"LCD", "GSC"})
+# or the like, which only ever needs the port to be there. LCD_DATA is the LCD's data
+# channel: the same board, so the same rule.
+NO_IDENTIFICATION_TYPES = frozenset({"LCD", "LCD_DATA", "GSC"})
 
 # Baud rates tried while identifying a serial port. Only the two rates this station's
 # instruments speak: every rate costs a timeout on a port that stays silent, and a
@@ -81,6 +89,7 @@ DEFAULT_PARAMS = {
     "PSU": {"baudrate": 9600, "timeout": 1.0},
     "ELD": {"baudrate": 9600, "timeout": 1.0},
     "LCD": {"baudrate": 9600, "timeout": 1.0},
+    "LCD_DATA": {"baudrate": 9600, "timeout": 1.0},
     "GSC": {"baudrate": 9600, "timeout": 1.0},
     "MCP": {"i2c_speed": 100000},
     "RLB": {"channels": 8},
@@ -99,6 +108,10 @@ def token_type(token: str):
     normalized = re.sub(r'[^a-z0-9]', '', (token or '').lower())
     if normalized.startswith('mcp'):
         return "MCP"
+    # LCD_DATA has to be asked before the loop: its name contains 'lcd', and the
+    # generic test would answer LCD for it.
+    if normalized.startswith(('lcdata', 'lcddata')):
+        return "LCD_DATA"
     for key, device_type in (("dmm", "DMM"), ("ups", "UPS"), ("psu", "PSU"),
                              ("eld", "ELD"), ("pwa", "PWA"), ("lcd", "LCD"),
                              ("rlb", "RLB"), ("gsc", "GSC")):
@@ -617,8 +630,15 @@ class DeviceManager:
         return missing
 
     def _find_port_for_type(self, device_type: str):
-        """A free port whose instrument identifies as the wanted type."""
+        """A free port that can serve the wanted type.
+
+        A port is a candidate for every type its USB ids name (1A86:55D3 is the LCD
+        on one rig and the relay board on another), so the token's own type decides
+        which of them this port is taken to be.
+        """
         for port, info in sorted(self.available_ports.items()):
+            if device_type in self._types_from_vid_pid(info):
+                return port
             if self._type_for_port(info) == device_type:
                 return port
         return None
@@ -640,13 +660,19 @@ class DeviceManager:
     @staticmethod
     def _type_from_vid_pid(info: dict):
         """The device type a port's USB VID:PID names, or None when it names nothing."""
+        types = DeviceManager._types_from_vid_pid(info)
+        return types[0] if types else None
+
+    @staticmethod
+    def _types_from_vid_pid(info: dict) -> tuple:
+        """Every device type a port's USB VID:PID names; () when it names nothing."""
         vid, pid = info.get('vid'), info.get('pid')
         if vid is None or pid is None:
-            return None
+            return ()
         try:
-            return AUTO_CONNECT_VID_PID.get((int(vid), int(pid)))
+            return AUTO_CONNECT_VID_PID.get((int(vid), int(pid)), ())
         except (TypeError, ValueError):
-            return None
+            return ()
 
     def _check_mcp_token(self, token):
         if not self.mcp.is_enabled():

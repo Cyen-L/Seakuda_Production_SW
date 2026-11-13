@@ -46,19 +46,21 @@ test_type = Functional
 # Optional: pin a device to a port when it cannot be found automatically. One line
 # per device:
 #   <name from the step table> = <type>,<port>[,<baud>]
-# Type is one of DMM/PSU/ELD/UPS/LCD/RLB - or GSC (general serial controller) for a
-# plain board that only takes commands and is never sent *IDN? (the voltage
-# controller is one: GSC = GSC,303A:1001).
+# Type is one of DMM/PSU/ELD/UPS/LCD/LCD_DATA/RLB - or GSC (general serial
+# controller) for a plain board that only takes commands and is never sent *IDN?
+# (the voltage controller is one: GSC = GSC,303A:1001).
 # An RLB on a COM port is the Modbus RTU board (CH343 USB-serial, slave 1, 9600);
 # one given as a serial number (SkdR1) is the USB HID board. A line written as RLB
 # covers RLB and RLB1 in the step tables. The
 # baud rate is optional and only needed when the default is wrong: the LCD module
-# speaks 9600 8-N-1 and never answers *IDN?, so if it cannot be identified by its
-# USB ids (1027:24577) on a rig with more than one FTDI cable, pin it here.
+# and its data channel speak 9600 8-N-1 and never answer *IDN?, so if the board
+# cannot be identified by its USB ids (0403:6001 or 1A86:55D3 for the LCD,
+# 0483:5740 for LCD_DATA) on a rig with more than one such cable, pin it here.
 # The MCP2221 and the USB relay boards are otherwise found automatically.
 # A program's own devices.csv beside its step table wins over this section, and this
 # section wins over auto-connect, so a rig is fixed here without editing the program.
-# The ESP32 voltage controller (303A:1001) and the CH343 relay board (1A86:55D3) are
+# The ESP32 voltage controller (303A:1001), the CH343 board (1A86:55D3, the LCD on
+# a Functional rig and the relay on a PCBA one) are
 # recognised by their USB ids too, so a line here is an override, not a requirement.
 # [devices]
 # PSU1 = PSU,COM7

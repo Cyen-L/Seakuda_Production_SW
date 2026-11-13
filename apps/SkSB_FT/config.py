@@ -327,10 +327,11 @@ def load_device_bindings():
     Auto connect identifies instruments that answer ``*IDN?``; a rig whose
     instrument cannot be identified is pinned here instead, one line per
     device, ``<name> = <type>,<port>[,<baud>]`` (for example ``PSU1 = PSU,COM7``).
-    The type is one of DMM/PSU/ELD/UPS/LCD/RLB; RLB takes the serial number
-    programmed into the relay board instead of a port. The optional third field
-    pins the baud rate for a device that cannot be interviewed about it - the
-    LCD module speaks 9600 8-N-1 unless this says otherwise.
+    The type is one of DMM/PSU/ELD/UPS/LCD/LCD_DATA/RLB; RLB takes the serial
+    number programmed into the relay board instead of a port. The optional third
+    field pins the baud rate for a device that cannot be interviewed about it -
+    the LCD module and its data channel speak 9600 8-N-1 unless this says
+    otherwise.
     MCP2221 boards are found, never bound.
     """
     config = _read_config(preserve_case=True)

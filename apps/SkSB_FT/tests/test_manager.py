@@ -254,6 +254,18 @@ def test_the_lcd_module_is_recognised_from_its_usb_ids():
         assert patched.probes == 0, "the LCD must never be asked *IDN?"
 
 
+def test_the_lcd_data_channel_is_recognised_from_its_usb_ids():
+    """0483:5740 is the LCD's data channel, an STM32 virtual COM port; also silent."""
+    port = _PortInfo("COM41", description="USB Serial Device (COM41)",
+                     vid=0x0483, pid=0x5740)
+    with _Patched([port]) as patched:
+        devices = _manager()
+        ports = devices.refresh_ports()
+
+        assert devices._type_for_port(ports["COM41"]) == "LCD_DATA"
+        assert patched.probes == 0, "LCD_DATA must never be asked *IDN?"
+
+
 def test_an_unknown_usb_id_is_still_interviewed():
     """Only the known VID:PID skips the probe; everything else is asked as before."""
     with _Patched([_PortInfo("COM10")]) as patched:
@@ -442,6 +454,15 @@ def test_the_lcd_token_names_the_lcd_device_type():
     assert "LCD" in manager.NO_IDENTIFICATION_TYPES
 
 
+def test_the_lcd_data_token_names_the_data_channel():
+    """'LCD_DATA' contains 'lcd'; the generic test must not swallow it."""
+    assert manager.token_type("LCD_DATA") == "LCD_DATA"
+    assert manager.token_type("LCD_DATA1") == "LCD_DATA"
+    assert manager.token_type("LCDDATA") == "LCD_DATA"
+    assert "LCD_DATA" in manager.DEVICE_TYPES
+    assert "LCD_DATA" in manager.NO_IDENTIFICATION_TYPES
+
+
 def test_the_general_serial_controller_is_a_known_type():
     assert manager.token_type("GSC") == "GSC"
     assert manager.token_type("GSC1") == "GSC"
@@ -450,15 +471,34 @@ def test_the_general_serial_controller_is_a_known_type():
 
 
 def test_the_voltage_controller_is_recognised_by_its_usb_ids():
-    assert manager.AUTO_CONNECT_VID_PID[(0x303A, 0x1001)] == "GSC"
+    assert manager.AUTO_CONNECT_VID_PID[(0x303A, 0x1001)] == ("GSC",)
 
 
 def test_both_usb_boards_are_recognised_by_their_ids():
-    """The ESP32 controller and the CH343 relay board need no [devices] line."""
+    """The ESP32 controller and the CH343 board need no [devices] line."""
     devices = _manager()
 
     assert devices._type_for_port({'vid': 0x303A, 'pid': 0x1001}) == "GSC"
-    assert devices._type_for_port({'vid': 0x1A86, 'pid': 0x55D3}) == "RLB"
+    assert devices._type_for_port({'vid': 0x1A86, 'pid': 0x55D3}) == "LCD"
+
+
+def test_a_ch343_port_can_serve_the_lcd_or_the_relay_board():
+    """One id, two rigs: the CH343 is the LCD on a Functional rig, the relay on PCBA."""
+    devices = _manager()
+    devices.available_ports = {'COM40': {'vid': 0x1A86, 'pid': 0x55D3}}
+
+    assert devices._types_from_vid_pid({'vid': 0x1A86, 'pid': 0x55D3}) == ("LCD", "RLB")
+    assert devices._find_port_for_type("LCD") == "COM40"
+    assert devices._find_port_for_type("RLB") == "COM40"
+
+
+def test_a_port_serves_only_the_types_its_ids_name():
+    """The STM32 data channel is not a relay board, and never becomes one."""
+    devices = _manager()
+    devices.available_ports = {'COM41': {'vid': 0x0483, 'pid': 0x5740}}
+
+    assert devices._find_port_for_type("LCD_DATA") == "COM41"
+    assert devices._find_port_for_type("RLB") is None
 
 
 def test_a_devices_line_declares_a_type_the_name_cannot():
@@ -578,11 +618,15 @@ if __name__ == '__main__':
     test_a_pinned_binding_that_fails_is_not_replaced_by_discovery()
     test_describe_reports_where_each_part_came_from()
     test_the_lcd_module_is_recognised_from_its_usb_ids()
+    test_the_lcd_data_channel_is_recognised_from_its_usb_ids()
     test_an_unknown_usb_id_is_still_interviewed()
     test_the_lcd_token_names_the_lcd_device_type()
+    test_the_lcd_data_token_names_the_data_channel()
     test_the_general_serial_controller_is_a_known_type()
     test_the_voltage_controller_is_recognised_by_its_usb_ids()
     test_both_usb_boards_are_recognised_by_their_ids()
+    test_a_ch343_port_can_serve_the_lcd_or_the_relay_board()
+    test_a_port_serves_only_the_types_its_ids_name()
     test_a_devices_line_declares_a_type_the_name_cannot()
     test_a_bound_token_is_connected_on_its_own_port()
     test_a_serial_controller_is_never_asked_who_it_is()
