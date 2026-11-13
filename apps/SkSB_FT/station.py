@@ -88,6 +88,7 @@ class Station(QObject):
         self.steps = []
         self.limits = {}
         self.device_tokens = []
+        self.deferred_tokens = []
         self.program_name = ""
         self.program_changed = False
         self.test_type = ""
@@ -235,6 +236,7 @@ class Station(QObject):
         the program itself - the caller then has to let the panel settle first.
         """
         previous_tokens = list(self.device_tokens)
+        previous_deferred = list(self.deferred_tokens)
         previous_program = self.program_name
         previous_declared = dict(self.manager.declared)
         previous_bindings = list(self.manager.bindings)
@@ -268,12 +270,17 @@ class Station(QObject):
         self.steps = steps
         self.limits = limits
         self.device_tokens = loader.device_tokens(steps)
+        # Devices the program waits for with WAIT_DEVICE: they cannot be up before the
+        # run powers them, so Start does not wait for them (see loader.deferred_tokens).
+        self.deferred_tokens = loader.deferred_tokens(steps)
         self.program_name = test_config['steps_csv']
         self.test_type = test_config['test_type']
         self.expected_model = test_config['model']
 
         self.program_changed = bool(
             reload and (sorted(previous_tokens) != sorted(self.device_tokens)
+                        or sorted(previous_deferred, key=str.lower)
+                        != sorted(self.deferred_tokens, key=str.lower)
                         or previous_program != self.program_name
                         or declared != previous_declared
                         or bindings != previous_bindings))
@@ -309,6 +316,7 @@ class Station(QObject):
             'name': self.program_name,
             'steps': steps,
             'tokens': self.device_tokens,
+            'deferred_tokens': self.deferred_tokens,
             'missing_limits': missing_limits,
         })
         return True

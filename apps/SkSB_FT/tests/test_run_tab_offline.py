@@ -127,6 +127,34 @@ class RunTabModeTests(unittest.TestCase):
         self.assertEqual(tab._idle_hint(),
                          "Checked every 2.5 s - all devices must be green to start")
 
+    def test_a_deferred_device_does_not_hold_start_back(self):
+        """LCD_DATA is powered by the run itself, so it cannot be up before Start."""
+        station = StubStation(offline=True)
+        station.check_connections = True
+        tab = RunTab(station)
+        station.program_ready.emit(dict(PROGRAM, tokens=["PSU1", "LCD_DATA"],
+                                        deferred_tokens=["LCD_DATA"]))
+
+        station.connection_changed.emit({"PSU1": (True, "ok"),
+                                         "LCD_DATA": (False, "not connected")})
+
+        self.assertTrue(tab.start_button.isEnabled())
+        row = tab._row_for("LCD_DATA")
+        self.assertEqual(tab.connection_table.item(row, 1).text(), "Waiting for power")
+
+    def test_a_missing_device_that_is_not_deferred_still_holds_start_back(self):
+        station = StubStation(offline=True)
+        station.check_connections = True
+        tab = RunTab(station)
+        station.program_ready.emit(dict(PROGRAM, tokens=["PSU1", "LCD_DATA"],
+                                        deferred_tokens=["LCD_DATA"]))
+
+        station.connection_changed.emit({"PSU1": (False, "not connected"),
+                                         "LCD_DATA": (False, "not connected")})
+
+        self.assertFalse(tab.start_button.isEnabled())
+        self.assertEqual(tab._blocking_reason(), "Not every device is connected")
+
     def test_a_run_names_the_scanned_serial_and_no_operator(self):
         station, tab = self.build(offline=True)
         station.unit_resolved.emit(BOARD, "")

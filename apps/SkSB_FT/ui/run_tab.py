@@ -41,6 +41,8 @@ _BUTTON_MIN_HEIGHT = 44
 
 CONNECTED_COLOUR = QColor("#d2f0d2")
 MISSING_COLOUR = QColor("#f8d2d2")
+# A device the program powers up itself: not missing, just not there yet.
+DEFERRED_COLOUR = QColor("#eaeaea")
 
 CONNECTION_COLUMNS = ("Device", "Status")
 
@@ -54,6 +56,9 @@ class RunTab(QWidget):
         self.station = station
         self._program_loaded = False
         self._connections_ok = False
+        # Tokens the program brings up itself with WAIT_DEVICE (see
+        # loader.deferred_tokens): their being absent does not hold Start back.
+        self._deferred_tokens = []
         self._unit = None
         self._employee_id = None
         self._run_active = False
@@ -222,6 +227,7 @@ class RunTab(QWidget):
 
     def on_program_ready(self, program):
         self._program_loaded = True
+        self._deferred_tokens = list(program.get('deferred_tokens') or [])
         self._steps_group.setTitle(f"Test Steps - {program['name']}")
         self._build_connection_rows(program['tokens'])
         # What the station is waiting for next. Start stays disabled until a unit is
@@ -262,9 +268,12 @@ class RunTab(QWidget):
             detail = outcome[1] if isinstance(outcome, (tuple, list)) and len(outcome) > 1 else ""
             self._paint_row(row, connected, detail)
 
+        # A device the program powers up itself is not "missing" - Start waits only
+        # for the ones that have to be there before the run can begin.
         self._connections_ok = bool(results) and all(
             (bool(value[0]) if isinstance(value, (tuple, list)) else bool(value))
-            for value in results.values())
+            for token, value in results.items()
+            if not self._is_deferred(token))
         self.connection_hint.setText(
             RUNNING_HINT if self._run_active else self._idle_hint())
         self._refresh_fields()
@@ -405,15 +414,29 @@ class RunTab(QWidget):
                 return row
         return None
 
+    def _is_deferred(self, token):
+        """True for a device the program powers up and waits for itself."""
+        wanted = (token or "").strip().lower()
+        return any(wanted == name.strip().lower() for name in self._deferred_tokens)
+
     def _paint_row(self, row, connected, detail):
-        colour = CONNECTED_COLOUR if connected else MISSING_COLOUR
+        deferred = self._is_deferred(self.connection_table.item(row, 0).text())
+        if connected:
+            colour = CONNECTED_COLOUR
+        else:
+            colour = DEFERRED_COLOUR if deferred else MISSING_COLOUR
         for column in range(len(CONNECTION_COLUMNS)):
             item = self.connection_table.item(row, column)
             if item is not None:
                 item.setBackground(colour)
         status_item = self.connection_table.item(row, 1)
         if status_item is not None:
-            status_item.setText("Connected" if connected else "Not connected")
+            if connected:
+                status_item.setText("Connected")
+            elif deferred:
+                status_item.setText("Waiting for power")
+            else:
+                status_item.setText("Not connected")
             status_item.setToolTip(detail or "")
 
     def _refresh_fields(self):
