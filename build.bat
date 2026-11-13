@@ -4,8 +4,13 @@ setlocal
 rem ===========================================================================
 rem  Seakuda production line - build the workstation apps.
 rem
-rem    build.bat                      build all eight apps
+rem    build.bat                      build all eight apps + the DB bundle
 rem    build.bat main|bs|pc|wd|bc|hp|ft|bts   build a single app
+rem    build.bat db                 build only the DB deployment bundle
+rem
+rem  The DB bundle is not an application: release\DB holds Server\ (Linux scripts,
+rem  SQL and ops docs for the database server) and Jumpbox\ (Grafana provisioning,
+rem  the station probe and the Metabase files). It is written by :build_db.
 
 rem  Each app is packaged from its own folder with the repository's env\ interpreter,
 rem  so all eight bundles carry the same library versions (see requirements.txt).
@@ -57,8 +62,10 @@ if /i "%WHICH%"=="all" (
     call :build SkSB_FT   "Seakuda Functional Test"
 ) else if /i "%WHICH%"=="bts" (
     call :build BTS       "Battery Testing Software"
+) else if /i "%WHICH%"=="db" (
+    call :build_db
 ) else (
-    echo Unknown app "%WHICH%". Use: build.bat [main^|bs^|pc^|wd^|bc^|hp^|ft^|bts]
+    echo Unknown app "%WHICH%". Use: build.bat [all^|main^|bs^|pc^|wd^|bc^|hp^|ft^|bts^|db]
     exit /b 1
 )
 
@@ -67,6 +74,11 @@ rem checkout that does not carry apps\BTS still builds the other seven instead o
 rem stopping on a folder that is not there.
 if /i "%WHICH%"=="all" if exist "apps\BTS" call :build BTS "Battery Testing Software"
 if /i "%WHICH%"=="all" if not exist "apps\BTS" echo Skipping BTS - no apps\BTS folder.
+
+rem The deployment bundle for the two machines that are not stations. It has no
+rem packaging step of its own - it is a copy of scripts, SQL and provisioning
+rem files - so it runs after the apps and does not touch env\ or PyInstaller.
+if /i "%WHICH%"=="all" call :build_db
 
 rem A subroutine can fail without stopping the run - the FT debug guard does, and so
 rem does anything that goes wrong before packaging. Report it and leave with a non-zero
@@ -412,4 +424,202 @@ if exist "scripts" (
 echo Creating an empty results folder...
 mkdir "%RELEASE_DIR%\results" 2>nul
 if not exist "%RELEASE_DIR%\results" exit /b 1
+exit /b 0
+
+
+rem ===========================================================================
+rem  :build_db - the deployment bundle for the database server and the jump box
+rem
+rem  Neither machine runs a PyInstaller app: the server runs shell scripts under
+rem  cron and SQL in psql, the jump box runs Grafana/Metabase plus a scheduled
+rem  PowerShell probe. So this is a copy job, split by target machine:
+rem
+rem    Server\   -> 192.168.100.2 (Linux, PostgreSQL 18)
+rem    Jumpbox\  -> 192.168.100.99 (Windows: Grafana provisioning, probe, Metabase)
+rem
+rem  The ~1.3 GB Grafana/Metabase installers are NOT bundled; they live outside git
+rem  in db\dashboards\jumpbox\packages\.
+rem ===========================================================================
+:build_db
+setlocal
+set "DB_RELEASE=%ROOT%\release\DB"
+set "DB_SERVER=%DB_RELEASE%\Server"
+set "DB_JUMPBOX=%DB_RELEASE%\Jumpbox"
+
+echo.
+echo ===== DB deployment bundle =====
+if exist "%DB_RELEASE%" (
+    echo Removing the previous bundle...
+    rmdir /s /q "%DB_RELEASE%" 2>nul
+    if exist "%DB_RELEASE%" (
+        echo ERROR: could not delete "%DB_RELEASE%" - close any Explorer or terminal open inside it, then retry.
+        exit /b 1
+    )
+)
+
+mkdir "%DB_SERVER%\ops" 2>nul
+mkdir "%DB_SERVER%\sql\migrations" 2>nul
+mkdir "%DB_SERVER%\docs" 2>nul
+mkdir "%DB_JUMPBOX%\provisioning\datasources" 2>nul
+mkdir "%DB_JUMPBOX%\provisioning\dashboards" 2>nul
+mkdir "%DB_JUMPBOX%\provisioning\alerting" 2>nul
+mkdir "%DB_JUMPBOX%\probe" 2>nul
+mkdir "%DB_JUMPBOX%\metabase" 2>nul
+
+rem Scripts installed to /usr/local/bin on the database server. Listed one by one on
+rem purpose: copying db\ops\*.sh would also ship collect_station_health.sh and
+rem install_station_health.sh - they belong on a Linux probe host, and this project's
+rem probe runs on the jump box - plus the three Python tools that stay on the machine
+rem that develops and registers releases.
+for %%f in (
+    backup_production_db.sh
+    base_backup_if_due.sh
+    check_backup_health.sh
+    restore_drill.sh
+    sync_backup_offsite.sh
+    collect_ops_metrics.sh
+    collect_os_metrics.sh
+    collect_query_calls.sh
+    install_backup_checks.sh
+    install_ops_metrics.sh
+    install_ops_dashboard.sh
+    deploy_ops.sh
+    chrony-seakuda-lan.conf
+) do (
+    copy /y "db\ops\%%f" "%DB_SERVER%\ops\" >nul
+    if errorlevel 1 (
+        echo ERROR: could not copy "db\ops\%%f".
+        exit /b 1
+    )
+)
+
+rem SQL a fresh server needs, plus the migration history for reference. schema.sql is
+rem a snapshot of the live database, not something this bundle runs, so it stays out.
+for %%f in (
+    station_roles.sql
+    dashboard_readonly_role.sql
+    ops_metrics.sql
+    ops_dashboard_tables.sql
+    preflight_checks.sql
+) do (
+    copy /y "db\sql\%%f" "%DB_SERVER%\sql\" >nul
+    if errorlevel 1 (
+        echo ERROR: could not copy "db\sql\%%f".
+        exit /b 1
+    )
+)
+copy /y "db\ops\harden_roles.sql" "%DB_SERVER%\sql\" >nul
+if errorlevel 1 (
+    echo ERROR: could not copy "db\ops\harden_roles.sql".
+    exit /b 1
+)
+robocopy "db\sql\migrations" "%DB_SERVER%\sql\migrations" /E /NFL /NDL /NJH /NJS /NP >nul
+if errorlevel 8 (
+    echo ERROR: could not copy "db\sql\migrations".
+    exit /b 1
+)
+
+rem Only the documents that describe this machine. The rest of db\docs\ is about the
+rem product and the stations, and the repo already carries them.
+for %%f in (
+    ops_setup.md
+    PostgreSQL.txt
+) do (
+    copy /y "db\docs\%%f" "%DB_SERVER%\docs\" >nul
+    if errorlevel 1 (
+        echo ERROR: could not copy "db\docs\%%f".
+        exit /b 1
+    )
+)
+
+rem The datasource file holding the real dash_ro password sits in jumpbox\packages\,
+rem which is not in git. Fall back to the template so the bundle always has one.
+if exist "db\dashboards\jumpbox\packages\production_db.yaml" (
+    copy /y "db\dashboards\jumpbox\packages\production_db.yaml" "%DB_JUMPBOX%\provisioning\datasources\" >nul
+) else (
+    echo WARNING: no packages\production_db.yaml - shipping the template, fill in the dash_ro password.
+    copy /y "db\dashboards\jumpbox\production_db.yaml.example" "%DB_JUMPBOX%\provisioning\datasources\" >nul
+)
+if errorlevel 1 (
+    echo ERROR: could not copy the Grafana datasource file.
+    exit /b 1
+)
+
+rem dashboards.yaml sits beside the jump box README, while the two dashboard JSONs
+rem are generated into db\dashboards\ by build_ops_dashboard.py - hence two folders.
+copy /y "db\dashboards\jumpbox\dashboards.yaml" "%DB_JUMPBOX%\provisioning\dashboards\" >nul
+if errorlevel 1 (
+    echo ERROR: could not copy "db\dashboards\jumpbox\dashboards.yaml".
+    exit /b 1
+)
+for %%f in (
+    grafana_ops_dashboard.json
+    grafana_production_overview.json
+) do (
+    copy /y "db\dashboards\%%f" "%DB_JUMPBOX%\provisioning\dashboards\" >nul
+    if errorlevel 1 (
+        echo ERROR: could not copy "db\dashboards\%%f".
+        exit /b 1
+    )
+)
+
+copy /y "db\dashboards\jumpbox\alerting\backup_alerts.yaml" "%DB_JUMPBOX%\provisioning\alerting\" >nul
+if errorlevel 1 (
+    echo ERROR: could not copy the Grafana alerting file.
+    exit /b 1
+)
+
+rem The station probe is the jump box's job: it is the only machine on this network
+rem that can reach the station PCs, so the Windows variant travels with this bundle.
+for %%f in (
+    collect_station_health.ps1
+    install_station_health.ps1
+) do (
+    copy /y "db\ops\%%f" "%DB_JUMPBOX%\probe\" >nul
+    if errorlevel 1 (
+        echo ERROR: could not copy "db\ops\%%f".
+        exit /b 1
+    )
+)
+
+for %%f in (
+    Metabase.xml
+    start-metabase.bat
+) do (
+    copy /y "db\dashboards\jumpbox\%%f" "%DB_JUMPBOX%\metabase\" >nul
+    if errorlevel 1 (
+        echo ERROR: could not copy "db\dashboards\jumpbox\%%f".
+        exit /b 1
+    )
+)
+rem The saved questions live with the other generated dashboard material, not in
+rem jumpbox\ - that folder only holds what is copied to C:\dashboards by hand.
+copy /y "db\dashboards\metabase_queries.sql" "%DB_JUMPBOX%\metabase\" >nul
+if errorlevel 1 (
+    echo ERROR: could not copy "db\dashboards\metabase_queries.sql".
+    exit /b 1
+)
+copy /y "db\dashboards\jumpbox\README.md" "%DB_JUMPBOX%\README.md" >nul
+if errorlevel 1 (
+    echo ERROR: could not copy the jump box README.
+    exit /b 1
+)
+
+rem Say what the bundle is and where each half goes, so a folder copied to the wrong
+rem machine is spotted before anything is installed.
+> "%DB_RELEASE%\version.txt" (
+    echo Seakuda Production DB deployment
+    echo Built %BUILD_DATE%
+)
+> "%DB_RELEASE%\README.txt" (
+    echo Seakuda Production DB deployment - built %BUILD_DATE%
+    echo.
+    echo Server\   database server 192.168.100.2 - scripts for /usr/local/bin, SQL, ops docs
+    echo Jumpbox\  jump box 192.168.100.99 - Grafana provisioning, station probe, Metabase files
+    echo.
+    echo Grafana and Metabase installers are not bundled: see db\dashboards\jumpbox\packages\.
+    echo Step by step: Server\docs\ops_setup.md and Jumpbox\README.md
+)
+
+echo Bundle ready: release\DB
 exit /b 0
