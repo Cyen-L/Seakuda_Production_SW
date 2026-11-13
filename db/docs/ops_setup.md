@@ -41,6 +41,18 @@ sudo mkdir -p /var/backups/postgresql/base
 sudo -u postgres pg_basebackup -D /var/backups/postgresql/base/$(date +%F) -Ft -z -P
 ```
 
+周日 23:59 那次只有在服务器开机时才会跑。2026-11-08 整机停了两天（11-08 06:20 → 11-10 06:17 UTC），
+那周的物理备份被整周跳过，看板 `Base Backup Age` 因此涨到 12 天（1.71 weeks）。
+`db/ops/base_backup_if_due.sh` 是每日 23:30 的补跑守卫：最新 base backup 达到 8 天
+（与 `check_backup_health.sh` 的 `MAX_BASE_AGE_D` 同阈值）才真正跑一次，正常周里一直跳过，
+所以不会与周日那条重复：
+
+```
+30 23 * * * /usr/local/bin/base_backup_if_due.sh >> /var/log/pg_basebackup.log 2>&1
+```
+
+`sudo bash db/ops/install_backup_checks.sh` 会把它和 1.4 的健康检查一起装上（幂等、不重启 PostgreSQL）。
+
 ### 1.3 WAL 归档（做到"任意时间点恢复"）
 
 编辑 `/etc/postgresql/18/main/postgresql.conf`：

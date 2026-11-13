@@ -67,7 +67,10 @@ add_cron() {  # $1 = full cron line, $2 = unique marker used to replace any old 
   { crontab -l 2>/dev/null | grep -Fv "$marker" || true; echo "$line"; } | crontab -
 }
 add_cron "59 23 * * * /usr/local/bin/backup_production_db.sh >> /var/log/pg_backup.log 2>&1" "backup_production_db.sh"
-add_cron "59 23 * * 0 sudo -u postgres pg_basebackup -D $BASE_DIR/\$(date +\%F) -Ft -z -P >> /var/log/pg_basebackup.log 2>&1" "pg_basebackup"
+# marker must not be plain "pg_basebackup": the catch-up guard installed by
+# install_backup_checks.sh logs to /var/log/pg_basebackup.log and would be
+# deleted by this de-duplication.
+add_cron "59 23 * * 0 sudo -u postgres pg_basebackup -D $BASE_DIR/\$(date +\%F) -Ft -z -P >> /var/log/pg_basebackup.log 2>&1" "pg_basebackup -D"
 
 echo "== 4/7 detect pg_stat_statements library =="
 MON=0

@@ -9,7 +9,7 @@
 #   sudo install -m 0755 check_backup_health.sh /usr/local/bin/
 #
 # Cron (root):
-#   20 1,7,13,19 * * * /usr/local/bin/check_backup_health.sh >> /var/log/pg_backup_health.log 2>&1
+#   20 * * * * /usr/local/bin/check_backup_health.sh >> /var/log/pg_backup_health.log 2>&1
 #
 # Exit codes: 0 = ok, 1 = warning, 2 = critical.
 # Warnings/criticals also go to syslog (tag: pg_backup_health).
@@ -119,7 +119,23 @@ for extra_db in $EXTRA_DBS; do
 done
 
 # --- 3. weekly base backup ---------------------------------------------------
-latest_base=$(find "$BASE_DIR" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort | tail -1)
+# pg_basebackup writes backup_manifest last, so a run that died halfway leaves a
+# dated directory that is not a usable backup. Skip those when picking the newest
+# one, and report the newest incomplete directory separately.
+latest_base=""
+incomplete_base=""
+for d in $(find "$BASE_DIR" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort -r); do
+  if [ -f "$BASE_DIR/$d/backup_manifest" ]; then
+    latest_base="$d"
+    break
+  fi
+  [ -n "$incomplete_base" ] || incomplete_base="$d"
+done
+
+if [ -n "$incomplete_base" ]; then
+  crit "base backup $incomplete_base has no backup_manifest (incomplete)"
+fi
+
 if [ -z "$latest_base" ]; then
   crit "no base backup in $BASE_DIR"
 else
