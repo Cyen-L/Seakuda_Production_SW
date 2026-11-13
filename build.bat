@@ -621,5 +621,58 @@ rem machine is spotted before anything is installed.
     echo Step by step: Server\docs\ops_setup.md and Jumpbox\README.md
 )
 
+rem ---------------------------------------------------------------- upload ---
+rem Two halves, two transports: the database server is Linux and takes scp over
+rem SSH, the jump box is Windows and only answers SMB (22 is closed there).
+rem Neither step fails the build - release\DB is already on disk - and each one
+rem is guarded so a missing network/key/share just skips it.
+rem
+rem Server: ping decides whether this machine is on the production network at all.
+rem -o BatchMode=yes is what keeps a build from stopping dead on a password prompt
+rem (ssh asks on the terminal, so redirecting stdin does not help): without a key
+rem the copy fails at once and the build carries on. Set the key up once:
+rem   ssh-keygen -t ed25519            (press Enter three times)
+rem   type %USERPROFILE%\.ssh\id_ed25519.pub | ssh seakuda@192.168.100.2 "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+ping -n 1 -w 1000 192.168.100.2 >nul
+if errorlevel 1 (
+    echo 192.168.100.2 does not answer ping - the server half stays in release\DB.
+    goto :db_upload_jumpbox
+)
+
+echo 192.168.100.2 answers ping - copying Server\ to seakuda@192.168.100.2:db-bundle\
+ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new seakuda@192.168.100.2 "mkdir -p db-bundle"
+if errorlevel 1 (
+    echo WARNING: cannot log in to seakuda@192.168.100.2 without a password prompt.
+    echo          Set up a key once, then builds copy by themselves:
+    echo            ssh-keygen -t ed25519
+    echo            type %%USERPROFILE%%\.ssh\id_ed25519.pub ^| ssh seakuda@192.168.100.2 "mkdir -p ~/.ssh ^&^& cat ^>^> ~/.ssh/authorized_keys ^&^& chmod 600 ~/.ssh/authorized_keys"
+    goto :db_upload_jumpbox
+)
+scp -o BatchMode=yes -o ConnectTimeout=5 -r "%DB_SERVER%" "seakuda@192.168.100.2:db-bundle/"
+if errorlevel 1 (
+    echo WARNING: scp to 192.168.100.2 failed - release\DB\Server was not copied.
+    goto :db_upload_jumpbox
+)
+echo Copied to the database server: /home/seakuda/db-bundle/Server
+
+:db_upload_jumpbox
+rem The share is tested by existence rather than by ping: until it is created,
+rem this step stays dormant. /MIR mirrors that one folder and touches nothing
+rem else in the share. Credentials come from a 'net use' done once, not from here.
+if not exist "\\192.168.100.99\db\" (
+    echo \\192.168.100.99\db is not reachable - the jump box half stays in release\DB.
+    goto :db_upload_done
+)
+
+echo Copying Jumpbox\ to \\192.168.100.99\db\DB\Jumpbox ...
+robocopy "%DB_JUMPBOX%" "\\192.168.100.99\db\DB\Jumpbox" /MIR /NFL /NDL /NJH /NJS /NP >nul
+rem Robocopy calls 0-7 success; 8 and up are errors.
+if errorlevel 8 (
+    echo WARNING: robocopy to the jump box failed - release\DB\Jumpbox was not copied.
+    goto :db_upload_done
+)
+echo Copied to the jump box: \\192.168.100.99\db\DB\Jumpbox
+
+:db_upload_done
 echo Bundle ready: release\DB
 exit /b 0
