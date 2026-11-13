@@ -667,6 +667,19 @@ CREATE TABLE public.ops_query_calls (
 
 
 --
+-- Name: ops_station_state; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ops_station_state (
+    station_id text NOT NULL,
+    ip inet NOT NULL,
+    ping_ok boolean NOT NULL,
+    rtt_ms integer,
+    checked_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: pc_image; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1083,6 +1096,14 @@ ALTER TABLE ONLY public.ops_os_metrics
 
 ALTER TABLE ONLY public.ops_query_calls
     ADD CONSTRAINT ops_query_calls_pkey PRIMARY KEY (ts, station_id);
+
+
+--
+-- Name: ops_station_state ops_station_state_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ops_station_state
+    ADD CONSTRAINT ops_station_state_pkey PRIMARY KEY (station_id, ip);
 
 
 --

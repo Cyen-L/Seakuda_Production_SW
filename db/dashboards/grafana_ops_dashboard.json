@@ -808,6 +808,111 @@
           "sort": "none"
         }
       }
+    },
+    {
+      "id": 18,
+      "type": "row",
+      "title": "Stations online",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 42
+      },
+      "panels": []
+    },
+    {
+      "id": 19,
+      "type": "stat",
+      "title": "Probe age",
+      "description": "Seconds since the station probe last wrote a row. Red means the collector stopped, not that the stations are down.",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 43
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "prod-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT round(extract(epoch FROM (now() - max(checked_at)))) AS value FROM ops_station_state"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 180
+              },
+              {
+                "color": "red",
+                "value": 600
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 20,
+      "type": "table",
+      "title": "Station machines",
+      "description": "One row per machine (FT and HP each have more than one). ICMP only: up means the PC answers ping, not that its app is running.",
+      "gridPos": {
+        "h": 9,
+        "w": 20,
+        "x": 4,
+        "y": 43
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "prod-db"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT station_id AS station, host(ip) AS ip, CASE WHEN ping_ok THEN 'up' ELSE 'DOWN' END AS state, rtt_ms, round(extract(epoch FROM (now() - checked_at))) AS age_s FROM ops_station_state ORDER BY station_id, ip"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": []
+      }
     }
   ],
   "refresh": "1m",
