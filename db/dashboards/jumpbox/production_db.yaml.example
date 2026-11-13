@@ -12,11 +12,14 @@ datasources:
     type: postgres
     access: proxy
     url: 192.168.100.2:5432
-    database: production_db
     user: dash_ro
     secureJsonData:
       password: CHANGE_ME_strong_password
     jsonData:
+      # The PostgreSQL plugin reads the database name from jsonData, not from the
+      # top-level "database" key - with it in the wrong place every panel fails
+      # with "You do not currently have a default database configured".
+      database: production_db
       sslmode: disable
       postgresVersion: 1800
       timescaledb: false
