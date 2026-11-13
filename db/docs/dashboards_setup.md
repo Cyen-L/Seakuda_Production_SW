@@ -87,6 +87,12 @@
        - production_db - Production Overview（uid=prod-db-overview）
   5) 若数据源报错，先检查 production_db.yaml 里的 dash_ro 口令；
      若 Grafana 不认 postgresVersion: 1800，改成 1600 再重启。
+  6) 备份告警（2026-11-13 加）：把 C:\dashboards\alerting\backup_alerts.yaml 拷到
+     ...\conf\provisioning\alerting\，把 addresses 改成收件邮箱、在 grafana.ini 里配好
+     [smtp]（enabled / host / from_address），再 Restart-Service Grafana。
+     规则每小时查一次 ops_backup_health.base_age_d，> 8 且持续 2 小时才发信，
+     与 check_backup_health.sh 的 MAX_BASE_AGE_D 同阈值。
+     注意：Grafana 11 起看板 JSON 里的 legacy alert 已不支持，只能走 provisioning 文件。
 
   自建的运维面板都查 production_db 数据源；趋势曲线（连接数/表增长）查 ops_metrics 表。
 

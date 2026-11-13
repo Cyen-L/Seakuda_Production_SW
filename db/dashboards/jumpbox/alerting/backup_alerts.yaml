@@ -1,0 +1,110 @@
+# backup_alerts.yaml
+# Grafana alert rule for the physical backup chain.
+#
+# Place at: <GRAFANA_HOME>\conf\provisioning\alerting\backup_alerts.yaml
+# (GRAFANA_HOME = C:\Program Files\GrafanaLabs\grafana on the jump box)
+#
+# The rule reads the same row as the "Base backup age" panel, so the threshold
+# matches MAX_BASE_AGE_D in db/ops/check_backup_health.sh: the newest
+# pg_basebackup being older than 8 days means a weekly run was missed.
+#
+# Two things must be filled in before this can reach anyone:
+#   1. `addresses` below -> the mailbox that should receive the alert.
+#   2. grafana.ini -> an [smtp] section (enabled = true, host, from_address).
+# If mail is not available on the jump box, change the receiver type to
+# webhook / teams / slack instead of email.
+#
+# Note: provisioning owns the whole notification policy tree. Rules created in
+# the UI later will still be delivered, but their routing is replaced by the
+# policy below on every start.
+
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: seakuda-ops
+    receivers:
+      - uid: seakuda-ops-email
+        type: email
+        settings:
+          addresses: CHANGE_ME_ops_mailbox
+        disableResolveMessage: false
+
+policies:
+  - orgId: 1
+    receiver: seakuda-ops
+    group_by:
+      - grafana_folder
+      - alertname
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 12h
+
+groups:
+  - orgId: 1
+    name: backup
+    folder: Production
+    interval: 1h
+    rules:
+      - uid: base-backup-age
+        title: Base backup age
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 3600
+              to: 0
+            datasourceUid: prod-db
+            model:
+              editorMode: code
+              format: table
+              rawQuery: true
+              rawSql: >-
+                SELECT base_age_d AS value FROM ops_backup_health
+                WHERE base_age_d IS NOT NULL ORDER BY ts DESC LIMIT 1
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              reducer: last
+              refId: B
+              type: reduce
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 8
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: []
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              refId: C
+              type: threshold
+        noDataState: NoData
+        execErrState: Error
+        for: 2h
+        labels:
+          severity: critical
+        annotations:
+          summary: Newest pg_basebackup is older than 8 days
+          description: >-
+            ops_backup_health.base_age_d has stayed above 8 for 2 hours.
+            Check /var/backups/postgresql/base and /var/log/pg_basebackup.log
+            on 192.168.100.2, then run /usr/local/bin/base_backup_if_due.sh to
+            catch up.
+        isPaused: false
