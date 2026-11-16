@@ -35,7 +35,7 @@ Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,Pass
 34,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,LCD_20V,0.1,1,Measure voltage,Measures the DC voltage at the load input for control level 20.
 35,1,ELD1,QUERY,:MEASure:CURRent:DC?,Current:A,,STOP,LCD_Load_Current,0.1,1,Measure current,Measures the DC current at the load input for control level 20.
 36,1,LCD_DATA,LCD_QUERY_CAL,"POWER_USB,10,0.1,0.05",,,STOP,,0.1,1,LCD: Measure Power,Average the Power from LCD
-37,1,,CALCULATE,=0.1*[36]/[34],Current:A,,STOP,LCD_Load_Current,0.1,1,Convert to Current,Convert the Power from LCD to Current
+37,1,,CALCULATE,=0.1*[36]/[34],Current:A,,STOP,LCD_Load_Current_20V,0.1,1,Convert to Current,Convert the Power from LCD to Current
 38,1,,CALCULATE,=([37]-[35])/[37],,,STOP,LCD_Curr_Diff,0.1,1,Calculate the differences,Calculate the current differences between ELD and LCD
 39,1,ELD1,WRITE,INPut OFF,,,STOP,,0.1,1,Disable ELD Load,Disables the electronic load input from drawing current.
 40,1,GSC,WRITE,5,,,STOP,,0.1,1,Set voltage to 5,"Sends control value ""5"" to the decoy module."
@@ -57,6 +57,8 @@ Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,Pass
 56,1,LCD,HEX2BYTE,00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 E8 03 00 00 00 00 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 3C 00 A0 00,,,STOP,,0,1,Convert hex to bytes,Convert to LCD readable BYTES format
 57,1,LCD,WRITE,[56],,,STOP,,1,1,LCD: Display BUB screen,Set the LDC to display BUB screen
 58,1,,VISUAL_CHECK,bub,,,STOP,,0,1,Check BUB screen,Make sure BUB screen is displayed on LCD
-59,1,PSU1,WRITE,OUTPut OFF,,,FINAL,,0.1,1,PSU Output OFF,Disables the power supply output to provide power to the circuit.
-60,1,ELD1,WRITE,INPut OFF,,,FINAL,,0.1,1,Disable ELD Load,Disables the electronic load input to begin drawing current.
-61,1,GSC,WRITE,5,,,FINAL,,0.1,1,Set voltage to 5,"Sends control value ""5"" to the decoy module."
+59,1,LCD,WRITE,SN:{ProductSerial},,,STOP,,0.5,1,Write Serial,Write Serial Number into LCD
+60,1,LCD,QUERY,READ_SN,,,STOP,*={ProductSerial},0.5,1,Read Serial,Read Serial from LCD
+61,1,PSU1,WRITE,OUTPut OFF,,,FINAL,,0.1,1,PSU Output OFF,Disables the power supply output to provide power to the circuit.
+62,1,ELD1,WRITE,INPut OFF,,,FINAL,,0.1,1,Disable ELD Load,Disables the electronic load input to begin drawing current.
+63,1,GSC,WRITE,5,,,FINAL,,0.1,1,Set voltage to 5,"Sends control value ""5"" to the decoy module."
