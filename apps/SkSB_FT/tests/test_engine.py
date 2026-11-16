@@ -292,6 +292,14 @@ class LoaderTests(unittest.TestCase):
         _steps, _limits, missing = loader.load_program(steps_path, limits_path)
         self.assertEqual(missing, ["Cell_V"])
 
+    def test_a_contains_criterion_is_not_a_missing_limit(self):
+        """'*={ProductSerial}' is a text criterion, not a limit name to look up."""
+        steps_path, limits_path = write_program(
+            ["1,1,LCD,QUERY,READ_SN,,,STOP,*={ProductSerial},0.1,1,Read,Read"],
+            limits_rows=["Cell_V,1,2"])
+        _steps, _limits, missing = loader.load_program(steps_path, limits_path)
+        self.assertEqual(missing, [])
+
     def test_device_tokens_keep_first_appearance_order(self):
         steps_path, _ = write_program([
             "1,1,MCP:0x08,MCP_READ,\"0x14,2,little\",,,RUN,,0.1,1,,",
@@ -617,6 +625,102 @@ class HexFrameTests(unittest.TestCase):
             metadata={"ProductSerial": "ABC"})
         self.assertEqual(run.results[1].result, "FAIL")
         self.assertIn("not a byte-producing", run.results[1].info)
+
+
+class RunPlaceholderTests(unittest.TestCase):
+    """A WRITE command carries the run's own fields: 'SN:{ProductSerial}'."""
+
+    def test_the_scanned_serial_goes_out_inside_the_command(self):
+        lcd = FakeInstrument()
+        run = run_program(
+            ["1,1,LCD,WRITE,SN:{ProductSerial},,,STOP,,0,1,Send serial,Write"],
+            FakeManager(instruments={"LCD": lcd}),
+            metadata={"ProductSerial": "123456789"})
+
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(lcd.writes, ["SN:123456789"])
+        self.assertEqual(lcd.raw_writes, [])
+        self.assertIn("SN:123456789", run.results[0].info)
+
+    def test_the_name_is_matched_like_get_info(self):
+        lcd = FakeInstrument()
+        run_program(
+            ["1,1,LCD,WRITE,SN:{Product Serial},,,STOP,,0,1,Send serial,Write"],
+            FakeManager(instruments={"LCD": lcd}),
+            metadata={"ProductSerial": "123456789"})
+
+        self.assertEqual(lcd.writes, ["SN:123456789"])
+
+    def test_an_unknown_name_is_sent_as_written(self):
+        lcd = FakeInstrument()
+        run_program(
+            ["1,1,LCD,WRITE,SN:{NotAField},,,STOP,,0,1,Send serial,Write"],
+            FakeManager(instruments={"LCD": lcd}),
+            metadata={"ProductSerial": "123456789"})
+
+        self.assertEqual(lcd.writes, ["SN:{NotAField}"])
+
+    def test_an_empty_field_leaves_the_placeholder_alone(self):
+        lcd = FakeInstrument()
+        run_program(
+            ["1,1,LCD,WRITE,SN:{ProductSerial},,,STOP,,0,1,Send serial,Write"],
+            FakeManager(instruments={"LCD": lcd}))
+
+        self.assertEqual(lcd.writes, ["SN:{ProductSerial}"])
+
+
+class PassCriteriaStringTests(unittest.TestCase):
+    """READ/QUERY responses judged by text: '==' equals, '*=' contains."""
+
+    def test_contains_accepts_the_scanned_serial(self):
+        lcd = FakeInstrument(responses=["SN:123456789"])
+        run = run_program(
+            ["1,1,LCD,QUERY,READ_SN,,,STOP,*={ProductSerial},0,1,Read serial,Read"],
+            FakeManager(instruments={"LCD": lcd}),
+            metadata={"ProductSerial": "123456789"})
+
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(run.results[0].response, "SN:123456789")
+        self.assertIn("contains '123456789'", run.results[0].info)
+
+    def test_contains_rejects_a_different_serial(self):
+        lcd = FakeInstrument(responses=["SN:999999999"])
+        run = run_program(
+            ["1,1,LCD,QUERY,READ_SN,,,STOP,*={ProductSerial},0,1,Read serial,Read"],
+            FakeManager(instruments={"LCD": lcd}),
+            metadata={"ProductSerial": "123456789"})
+
+        self.assertEqual(run.results[0].result, "FAIL")
+
+    def test_equals_still_needs_the_whole_field(self):
+        lcd = FakeInstrument(responses=["SN:123456789", "SN:123456789"])
+        run = run_program([
+            "1,1,LCD,QUERY,READ_SN,,,STOP,==SN:{ProductSerial},0,1,Read serial,Read",
+            "2,1,LCD,QUERY,READ_SN,,,STOP,=={ProductSerial},0,1,Read serial,Read",
+        ], FakeManager(instruments={"LCD": lcd}),
+            metadata={"ProductSerial": "123456789"})
+
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(run.results[1].result, "FAIL")
+
+    def test_the_two_operators_can_share_a_response(self):
+        lcd = FakeInstrument(responses=["SN:123456789,OK"])
+        run = run_program(
+            ['1,1,LCD,QUERY,READ_SN,,,STOP,"*={ProductSerial},==OK",0,1,Read serial,Read'],
+            FakeManager(instruments={"LCD": lcd}),
+            metadata={"ProductSerial": "123456789"})
+
+        self.assertEqual(run.results[0].result, "PASS")
+
+    def test_an_unknown_placeholder_is_compared_as_written(self):
+        lcd = FakeInstrument(responses=["SN:123456789"])
+        run = run_program(
+            ["1,1,LCD,QUERY,READ_SN,,,STOP,*={NotAField},0,1,Read serial,Read"],
+            FakeManager(instruments={"LCD": lcd}),
+            metadata={"ProductSerial": "123456789"})
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("contains '{NotAField}'", run.results[0].info)
 
 
 class ButtonCheckTests(unittest.TestCase):

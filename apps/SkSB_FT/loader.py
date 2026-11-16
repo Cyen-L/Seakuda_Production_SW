@@ -258,7 +258,8 @@ def named_limits_used(steps: List[TestStep]) -> List[str]:
             continue
         for criteria in step.pass_criteria:
             text = criteria.strip()
-            if text and not text.startswith('==') and not is_expression(text):
+            # '==text' and '*=text' are string criteria, not limit names.
+            if text and not text.startswith(('==', '*=')) and not is_expression(text):
                 if text not in names:
                     names.append(text)
     return names

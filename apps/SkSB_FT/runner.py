@@ -52,6 +52,10 @@ LCD_QUERY_TIMEOUT_SEC = 10.0
 # Enough for a few frames of a stream that is never cleared, and no more.
 LCD_QUERY_BUFFER_LIMIT = 65536
 
+# A WRITE command may carry one of the run's own fields: 'SN:{ProductSerial}' goes
+# out as 'SN:123456789'. The names are GET_INFO's, matched the same way.
+RUN_PLACEHOLDER_PATTERN = re.compile(r'\{([^{}]+)\}')
+
 
 class OperatorPrompter:
     """What the runner needs to be able to ask the operator.
@@ -370,6 +374,11 @@ class TestRunner:
         result.upper_limits = [m.get('higher_limit') for m in measurements]
         result.metadata['all_measurements'] = measurements
 
+    def _evaluate_step(self, step: TestStep, response: str, limits: dict):
+        """Evaluate a response with this run's fields already in the criteria."""
+        criteria = [self._resolve_run_placeholders(c) for c in step.pass_criteria]
+        return step.evaluate(response, limits, criteria)
+
     # -- MCP slave preload ----------------------------------------------
 
     def _prepare_mcp_slaves(self, test_run: TestRun):
@@ -484,7 +493,7 @@ class TestRunner:
                                f"reg_bytes={reg_bytes}, reg_byte_order={reg_byte_order}")
                 return
             result.response = str(value)
-            self._apply_evaluation(result, step.evaluate(result.response, limits))
+            self._apply_evaluation(result, self._evaluate_step(step, result.response, limits))
             return
 
         # MCP_WRITE
@@ -560,7 +569,7 @@ class TestRunner:
                 return
             raise Exception("READ_UPS did not return a value")
         result.response = str(value)
-        self._apply_evaluation(result, step.evaluate(result.response, limits))
+        self._apply_evaluation(result, self._evaluate_step(step, result.response, limits))
 
     def _run_wait_ups_step(self, step, result, limits):
         adapter = self._ups_adapter(step)
@@ -604,9 +613,10 @@ class TestRunner:
                 result.info = (f"Sent {len(payload)} byte(s) to {resolved} from step "
                                f"{cmd.strip()}: {result.response}")
                 return
-            adapter.write(cmd)
+            text = self._resolve_run_placeholders(cmd)
+            adapter.write(text)
             result.result = "PASS"
-            result.info = f"Command sent: {cmd}"
+            result.info = f"Command sent: {text}"
             return
 
         if action == "WAIT":
@@ -621,7 +631,7 @@ class TestRunner:
 
         response = adapter.query(cmd) if action == "QUERY" else adapter.read()
         result.response = response
-        self._apply_evaluation(result, step.evaluate(response, limits))
+        self._apply_evaluation(result, self._evaluate_step(step, response, limits))
 
     def _run_calculate_step(self, step, result, limits):
         expression = (step.command or "").strip()
@@ -646,7 +656,7 @@ class TestRunner:
         measurement_name, measurement_unit = expr.resolve_output_measurement_format(
             step, default_name="Calculated")
         result.response = str(calculated)
-        self._apply_evaluation(result, step.evaluate(result.response, limits))
+        self._apply_evaluation(result, self._evaluate_step(step, result.response, limits))
         prefix = f"CALCULATE {expression} = {calculated}"
         result.info = f"{prefix}; {result.info}" if result.info else prefix
         result.measurement_items = result.measurement_items or [measurement_name]
@@ -824,7 +834,7 @@ class TestRunner:
              "lower_limit": None, "higher_limit": None}
         ]
         if step.pass_criteria and any(c.strip() for c in step.pass_criteria):
-            eval_data = step.evaluate(value, limits)
+            eval_data = self._evaluate_step(step, value, limits)
             result.result = eval_data["result"]
             result.info = eval_data["info"]
         else:
@@ -832,6 +842,15 @@ class TestRunner:
             result.info = f"{field_label} = {value}"
 
     def _get_info_value(self, field_name):
+        value = self._lookup_run_field(field_name)
+        if value is None:
+            raise Exception(
+                f"Unknown GET_INFO field: '{field_name}'. Supported: ProductID, WorkOrder, "
+                "EmployeeID, ProductSerial, StartingTimestamp, TestStepFile")
+        return value
+
+    def _lookup_run_field(self, field_name):
+        """A Run-page value by the same names GET_INFO takes, or None if unknown."""
         key = re.sub(r'[^a-z0-9]', '', (field_name or "").strip().lower())
         active_run = self._active_run
         metadata = active_run.metadata if active_run else {}
@@ -847,9 +866,24 @@ class TestRunner:
             return str(metadata_fields[key])
         if key in ("teststepfile", "config", "configfile"):
             return str(metadata.get("TestStepFile", ""))
-        raise Exception(
-            f"Unknown GET_INFO field: '{field_name}'. Supported: ProductID, WorkOrder, "
-            "EmployeeID, ProductSerial, StartingTimestamp, TestStepFile")
+        return None
+
+    def _resolve_run_placeholders(self, text):
+        """Put the run's own fields into a WRITE command: 'SN:{ProductSerial}'.
+
+        The names are the ones GET_INFO takes, matched the same way, so
+        '{Product Serial}' works as well as '{ProductSerial}'. A name that resolves
+        to nothing - or to an empty field - is left exactly as written: the log then
+        shows what the step asked for instead of an empty command going out.
+        """
+        if not text or '{' not in text:
+            return text
+
+        def replace(match):
+            value = self._lookup_run_field(match.group(1))
+            return match.group(0) if not value else value
+
+        return RUN_PLACEHOLDER_PATTERN.sub(replace, text)
 
     def _run_write_serial_step(self, step, result, limits=None):
         """Write a serial number into the BQ chip named by the Device column."""
@@ -1224,7 +1258,7 @@ class TestRunner:
 
         value = values[key]
         result.response = value
-        self._apply_evaluation(result, step.evaluate(value, limits))
+        self._apply_evaluation(result, self._evaluate_step(step, value, limits))
         if not step.response_format:
             # Nothing named the measurement, so name it after the field that was read.
             result.measurement_items = [key]
@@ -1337,7 +1371,7 @@ class TestRunner:
                   f"average={value}, dropped {dropped} from each end", "INFO")
 
         result.response = value
-        self._apply_evaluation(result, step.evaluate(value, limits))
+        self._apply_evaluation(result, self._evaluate_step(step, value, limits))
         if not step.response_format:
             result.measurement_items = [key]
             result.measurement_units = ['']
@@ -1511,7 +1545,7 @@ class TestRunner:
 
         raw = raw.strip()
         result.response = raw
-        self._apply_evaluation(result, step.evaluate(raw, limits))
+        self._apply_evaluation(result, self._evaluate_step(step, raw, limits))
 
     def _run_visual_check_step(self, step, result, limits=None):
         """Show the picture the Command names and take the operator's verdict."""
@@ -1701,7 +1735,7 @@ class TestRunner:
                 self._on_wait(f"{action_name} waiting for {criteria} - "
                               f"current value: {response or '(no response yet)'}")
 
-                eval_data = step.evaluate(response, limits)
+                eval_data = self._evaluate_step(step, response, limits)
                 last_eval = eval_data
                 if eval_data.get('result') == 'PASS':
                     self._apply_evaluation(result, eval_data)

@@ -117,8 +117,13 @@ class TestStep:
     test_item: str
     test_description: str
 
-    def evaluate(self, response: str, limits: Dict[str, Limit]) -> dict:
-        """Evaluate response and always attempt to extract measurement values."""
+    def evaluate(self, response: str, limits: Dict[str, Limit], criteria=None) -> dict:
+        """Evaluate response and always attempt to extract measurement values.
+
+        `criteria` overrides the step's own PassCriteria for this one call; the
+        runner uses it to put the run's fields into the criteria first.
+        """
+        criteria = list(self.pass_criteria) if criteria is None else list(criteria)
         if self.response_format and any(not isinstance(fmt, dict) for fmt in self.response_format):
             return {
                 'result': 'FAIL',
@@ -174,30 +179,34 @@ class TestStep:
 
         # 3) Apply decision logic.
         # 3.1 If pass_criteria is empty, return N/A while preserving measurements.
-        if not self.pass_criteria or all(not c.strip() for c in self.pass_criteria):
+        if not criteria or all(not c.strip() for c in criteria):
             return {
                 'result': 'N/A',
                 'info': 'No pass criteria',
                 'measurements': measurements
             }
 
-        # 3.2 String comparison mode when all criteria use '=='.
-        is_string_compare = all(c.strip().startswith('==') for c in self.pass_criteria)
+        # 3.2 String comparison mode when every criterion starts with '=='
+        # (the field must equal the text) or '*=' (the field must contain it).
+        string_operators = ('==', '*=')
+        is_string_compare = all(c.strip().startswith(string_operators) for c in criteria)
         if is_string_compare:
-            if len(raw_parts) != len(self.pass_criteria):
+            if len(raw_parts) != len(criteria):
                 return {
                     'result': 'FAIL',
-                    'info': f"Response has {len(raw_parts)} fields, but pass_criteria has {len(self.pass_criteria)}",
+                    'info': f"Response has {len(raw_parts)} fields, but pass_criteria has {len(criteria)}",
                     'measurements': measurements
                 }
             all_pass = True
             info_parts = []
-            for i, (part, crit) in enumerate(zip(raw_parts, self.pass_criteria)):
-                expected = crit[2:].strip()
-                passed = (part == expected)
+            for i, (part, crit) in enumerate(zip(raw_parts, criteria)):
+                crit = crit.strip()
+                operator, expected = crit[:2], crit[2:].strip()
+                passed = (part == expected) if operator == '==' else (expected in part)
                 if not passed:
                     all_pass = False
-                info_parts.append(f"{item_names[i]}: '{part}' == '{expected}' {'OK' if passed else 'FAIL'}")
+                relation = '==' if operator == '==' else 'contains'
+                info_parts.append(f"{item_names[i]}: '{part}' {relation} '{expected}' {'OK' if passed else 'FAIL'}")
             return {
                 'result': 'PASS' if all_pass else 'FAIL',
                 'info': '; '.join(info_parts),
@@ -212,16 +221,16 @@ class TestStep:
                 'measurements': measurements
             }
 
-        if len(numeric_values) != len(self.pass_criteria):
+        if len(numeric_values) != len(criteria):
             return {
                 'result': 'FAIL',
-                'info': f"Response has {len(numeric_values)} values, but pass_criteria has {len(self.pass_criteria)}",
+                'info': f"Response has {len(numeric_values)} values, but pass_criteria has {len(criteria)}",
                 'measurements': measurements
             }
 
         all_pass = True
         info_parts = []
-        for i, (val, crit) in enumerate(zip(numeric_values, self.pass_criteria)):
+        for i, (val, crit) in enumerate(zip(numeric_values, criteria)):
             crit = crit.strip()
             # Criteria can be either a named limit or an interval expression.
             if is_expression(crit):
