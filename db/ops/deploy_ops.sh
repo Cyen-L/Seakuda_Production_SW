@@ -84,7 +84,9 @@ fi
 echo "== 5/7 apply settings (ALTER SYSTEM) =="
 pgq "ALTER SYSTEM SET archive_mode = 'on';"
 pgq "ALTER SYSTEM SET archive_command = 'test ! -f $WAL_DIR/%f && cp %p $WAL_DIR/%f';"
-pgq "ALTER SYSTEM SET archive_timeout = '300s';"
+# 300s archived a 16MB segment every 5 min for ~40KB of real WAL and filled the
+# disk in 6 weeks (2026-11-18); 1800s keeps RPO at 30 min for 1/6 the space.
+pgq "ALTER SYSTEM SET archive_timeout = '1800s';"
 pgq "ALTER SYSTEM SET log_min_duration_statement = '500ms';"
 if [[ $MON -eq 1 ]]; then
   pgq "ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements';"

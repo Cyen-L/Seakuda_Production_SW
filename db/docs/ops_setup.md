@@ -61,7 +61,7 @@ sudo -u postgres pg_basebackup -D /var/backups/postgresql/base/$(date +%F) -Ft -
 wal_level = replica
 archive_mode = on
 archive_command = 'test ! -f /var/backups/postgresql/wal/%f && cp %p /var/backups/postgresql/wal/%f'
-archive_timeout = 300
+archive_timeout = 1800
 ```
 
 ```bash
@@ -70,6 +70,30 @@ sudo systemctl restart postgresql          # archive_mode 需要重启
 ```
 
 > 只做 1.1（pg_dump）也能恢复，但会丢最近一天的数据；1.2 + 1.3 才能恢复到最后一次提交。
+>
+> `archive_timeout` 原来是 300（5 分钟），2026-11-18 改成 1800（30 分钟）：它每到一个周期就
+> **强制切一个 16MB 段**归档，库里没写满时那段几乎全是零填充。实测 300 时每天 288 段
+> = 4.6GB/天，而真实 WAL 只有 29MB/天，六周就把 233G 的盘吃掉 130G。1800 把 RPO 放到 30 分钟，
+> 生成量降到约 0.77GB/天。想再省可以继续放大，但不要设 0——库闲时一个段可能要十几小时才写满，
+> RPO 会跟着变成"半天"。
+
+### 1.3.1 WAL / base backup 的保留（2026-11-18 新增）
+
+`db/ops/prune_wal_archive.sh` → `/usr/local/bin/prune_wal_archive.sh`，每天 23:40 跑：
+
+```
+40 23 * * * /usr/local/bin/prune_wal_archive.sh >> /var/log/pg_prune_wal.log 2>&1
+```
+
+- `KEEP_DAYS=14`（与 dump 的保留对齐）、`KEEP_BASE=2`（留最近两份完整 base backup）。
+- 真正能删到哪一天，取 **"14 天前"** 与 **"最老那份 base backup 的前一天"** 中较早的那个：
+  WAL 只有用来前滚还留着的 base backup 才有意义，早于这个下限的段永远放不出来，直接删。
+- 没有一份完整 base backup（缺 `backup_manifest`）时**拒绝删除**，要 `FORCE=1` 才强删。
+- 手动看一眼会删什么：`sudo /usr/local/bin/prune_wal_archive.sh --dry-run`。
+
+> 2026-11-18 就是这个缺口：dump 有 14 天保留、base 留 6 份，但 WAL 从来没人删，
+> 从 2026-10-05 堆到 8325 段（130G）。当天手工删了 11-13 之前的 6771 段 + 4 份旧 base
+> backup，盘从 139G used / 82G free 回到 34G / 188G free。
 
 ### 1.4 备份健康检查（2026-10-19 已部署）
 
@@ -79,9 +103,9 @@ sudo systemctl restart postgresql          # archive_mode 需要重启
 
 - 最新 dump 的年龄、大小、能否被 `pg_restore -l` 读出
 - dump 保留份数（≥ 7）、最新 base backup 年龄（≤ 8 天）
-- `archive_mode`、WAL 归档数量与最近归档时间
+- `archive_mode`、WAL 归档数量与最近归档时间、归档体积（> `MAX_WAL_GB`=40G 警告）
 - `pg_stat_archiver.failed_count` 是否较上次增长
-- 备份盘剩余空间（≥ 10%）
+- 备份盘剩余空间（≤ 20% 警告、≤ 10% 严重；`MIN_FREE_WARN_PCT` / `MIN_FREE_PCT`）
 
 结果写 `/var/log/pg_backup_health.log`，异常同时进 syslog（tag `pg_backup_health`）；
 退出码 0/1/2 = OK/WARN/CRIT。

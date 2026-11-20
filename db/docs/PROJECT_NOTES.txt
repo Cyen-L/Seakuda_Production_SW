@@ -668,4 +668,26 @@ FT 上线还缺什么（三件，缺一不可）
 
 ================================================================================
 
+(12) WAL 归档撑满磁盘（2026-11-18 查明并处置）
+    现象：/dev/sda2 233G 用掉 139G（只剩 37% free），其中
+    /var/backups/postgresql/wal 占 130G（8325 个 16MB 段），真实库只有 138M。
+    真因两层：
+      - archive_timeout=300s 让 PostgreSQL 每 5 分钟强制切一个 WAL 段，段里只有
+        39–50KB 真实内容（pg_stat_wal：8 天真实 WAL 仅 229MB；checkpoint 2336 次
+        全是超时触发、num_requested 只有 4）→ 288 段/天 = 4.6GB/天，99.7% 零填充。
+      - WAL 归档从来没设保留：dump 有 14 天、base backup 留 6 份，但 db/ops 里没有
+        任何一处删 WAL，自 2026-10-05 建库一路堆到 8325 段。
+    已处置（2026-11-18，实测）：
+      - 删 2026-11-13 之前的归档 WAL（6771 段）与同期 4 份旧 base backup；
+        盘 139G used / 82G free → 34G / 188G free；保留 11-13、11-15 两份可前滚的备份。
+      - ALTER SYSTEM archive_timeout='1800s' + pg_reload_conf（RPO 5min → 30min，
+        生成量 4.6GB/天 → 0.77GB/天，不需要重启）。
+      - 新增 db/ops/prune_wal_archive.sh：KEEP_DAYS=14、KEEP_BASE=2；删除下限取
+        "14 天前" 与 "最老 base backup 前一天" 中较早者；没有完整 base backup 时
+        拒绝删除（FORCE=1 才强删）。
+      - check_backup_health.sh：接上原本定义了却没被使用的 MIN_FREE_PCT（旧代码把
+        80/90% 写死在判断里），并新增 MAX_WAL_GB=40 的归档体积告警。
+    待做：新版脚本要由用户以 root 跑 sudo bash db/ops/install_backup_checks.sh 装进
+    /usr/local/bin 并加 cron（prune_wal_archive.sh 40 23 * * *），否则 WAL 仍会慢慢涨。
+
 ================================================================================

@@ -2,8 +2,8 @@
 # check_backup_health.sh - verify the production_db backup chain.
 #
 # Checks: newest logical dump (age/size/integrity), dump retention count,
-#         newest base backup, WAL archive progress, pg_stat_archiver failures,
-#         archive_mode, and free space on the backup filesystem.
+#         newest base backup, WAL archive progress and size, pg_stat_archiver
+#         failures, archive_mode, and free space on the backup filesystem.
 #
 # Install:
 #   sudo install -m 0755 check_backup_health.sh /usr/local/bin/
@@ -29,6 +29,8 @@ MAX_BASE_AGE_D="${MAX_BASE_AGE_D:-8}"
 MIN_DUMPS="${MIN_DUMPS:-7}"
 MIN_DUMP_KB="${MIN_DUMP_KB:-100}"
 MIN_FREE_PCT="${MIN_FREE_PCT:-10}"
+MIN_FREE_WARN_PCT="${MIN_FREE_WARN_PCT:-20}"
+MAX_WAL_GB="${MAX_WAL_GB:-40}"
 WAL_IDLE_WARN_H="${WAL_IDLE_WARN_H:-48}"
 
 WARNINGS=0
@@ -178,6 +180,16 @@ elif [ -n "$newest_wal_epoch" ]; then
   fi
 fi
 
+wal_bytes=$(du -sb "$WAL_DIR" 2>/dev/null | cut -f1)
+if [ -n "${wal_bytes:-}" ]; then
+  wal_gb=$(( wal_bytes / 1073741824 ))
+  if [ "$wal_gb" -ge "$MAX_WAL_GB" ]; then
+    warn "WAL archive is ${wal_gb}GB (limit ${MAX_WAL_GB}GB) - is prune_wal_archive.sh running?"
+  else
+    ok "WAL archive is ${wal_gb}GB"
+  fi
+fi
+
 arch_line=$(psql_val "SELECT archived_count || '|' || failed_count || '|' || coalesce(last_archived_time::text, '') || '|' || coalesce(last_failed_time::text, '') FROM pg_stat_archiver")
 if [ -z "$arch_line" ]; then
   crit "cannot read pg_stat_archiver"
@@ -208,12 +220,13 @@ fi
 # --- 5. disk space -----------------------------------------------------------
 use_pct=$(df -P "$DUMP_DIR" 2>/dev/null | awk 'NR==2 {gsub("%", "", $5); print $5}')
 if [ -n "$use_pct" ]; then
-  if [ "$use_pct" -ge 90 ]; then
-    crit "backup filesystem ${use_pct}% full"
-  elif [ "$use_pct" -ge 80 ]; then
-    warn "backup filesystem ${use_pct}% full"
+  free_pct=$((100 - use_pct))
+  if [ "$free_pct" -le "$MIN_FREE_PCT" ]; then
+    crit "backup filesystem only ${free_pct}% free (limit ${MIN_FREE_PCT}%)"
+  elif [ "$free_pct" -le "$MIN_FREE_WARN_PCT" ]; then
+    warn "backup filesystem only ${free_pct}% free (warn below ${MIN_FREE_WARN_PCT}%)"
   else
-    ok "backup filesystem ${use_pct}% full"
+    ok "backup filesystem ${free_pct}% free"
   fi
 fi
 
