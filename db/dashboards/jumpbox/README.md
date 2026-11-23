@@ -148,6 +148,36 @@ http://192.168.100.99:3000
 http://192.168.100.99:3001
 ```
 
+## 5. Host probe (hosts online)
+
+The probe is what fills the `Hosts online` section at the bottom of the Ops
+dashboard. It lives on this machine because the jump box is the only host that
+can reach the station PCs.
+
+1. Copy `probe\collect_station_health.ps1` and `probe\install_station_health.ps1`
+   out of the bundle into one folder and keep them together.
+2. Prerequisites: `psql.exe` (PostgreSQL, "Command Line Tools") and
+   `public.ops_host_state` in `production_db` (created by
+   `db/sql/ops_dashboard_tables.sql`).
+3. In an elevated PowerShell:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File install_station_health.ps1
+   ```
+
+   It asks for the PostgreSQL password once and writes it to the SYSTEM
+   account's `pgpass.conf` (the task runs as SYSTEM), checks the table, then
+   registers the `SeakudaStationHealth` task to run every minute and prints the
+   current rows.
+
+The probed addresses are the `$Targets` constant at the top of
+`collect_station_health.ps1`. Edit that file to add or remove an address; the
+task re-reads it every minute, so nothing needs re-registering.
+
+The check is ICMP only: the station PCs drop every inbound TCP port, so a ping
+is the whole test. When the database server (`.2`) itself is down nothing can
+be written, and every row simply stops getting fresher rather than turning red.
+
 ## Notes
 
 - Grafana state lives in `C:\Program Files\GrafanaLabs\grafana\data`

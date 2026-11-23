@@ -66,6 +66,7 @@
 
   把这个目录整个拷到跳板机，例如 C:\dashboards\。
   详细的逐条安装步骤见 db/dashboards/jumpbox/README.md，下面只列要点。
+  主机在线探针（probe\ 里的两个 .ps1）也在那份 README 的 §5。
 
 
 2. 安装 Grafana（Windows）

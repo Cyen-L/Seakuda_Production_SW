@@ -154,7 +154,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   dashboard_readonly_role.sql  建看板只读角色 dash_ro（幂等；口令用 -v 传入）      ✅
   metabase_app_db.sql      建 Metabase 应用库 metabase_app + 角色                    ✅
   ops_metrics.sql          趋势指标表（供 Grafana 画曲线）                        ✅
-  ops_dashboard_tables.sql 运维看板三张表（backup health/query calls/os metrics）  ✅
+  ops_dashboard_tables.sql 运维看板四张表（backup health/query calls/os metrics/host state） ✅
   migrations/              **历史迁移**，全部已在 production_db 执行过
      production_db_migration.sql / optimize_schema.sql / pc_image_migration.sql /
      fk_result_product_unit.sql / battery_model_migration.sql / create_fc_tables.sql /
@@ -183,7 +183,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 
 【db/dashboards/】
   grafana_datasource.yaml  Grafana 数据源 provisioning（uid=prod-db）  ✅模板
-  grafana_ops_dashboard.json  Grafana 运维看板（恢复 + 数据流动 + DB 健康） ✅
+  grafana_ops_dashboard.json  Grafana 运维看板（恢复 + 数据流动 + DB 健康 + 主机在线） ✅
   grafana_production_overview.json  Grafana 生产总览（固定口径，14 面板） ✅
   metabase_queries.sql     Metabase 业务查询（单电池/单产品追踪等）      ✅
   jumpbox/                 跳板机安装包模板与逐步说明                   ✅
@@ -228,13 +228,14 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
     sudo -u postgres psql -d production_db < xxx.sql
 
 ================================================================================
-4. 当前库结构（22 张表 + 1 个视图）
+4. 当前库结构（24 张表 + 1 个视图）
 ================================================================================
-表数口径（2026-11-03 从 schema.sql 数出）：
+表数口径（2026-11-23 从 schema.sql 数出）：
     16 张业务表    model / bom_line / employee / work_order / revision / item /
                    composition / bs_result / pc_result / pc_image / wd_result /
                    wd_detail / ft_result / ft_detail / hp_result / hp_detail
-     4 张运维表    ops_metrics / ops_backup_health / ops_query_calls / ops_os_metrics
+     6 张运维表    ops_metrics / ops_backup_health / ops_query_calls / ops_os_metrics /
+                   ops_host_state / ops_station_state（后者等跳板机换上新探针后删除）
      2 张待删      battery_spec / serial_rule —— 应用已改读 shared/，
                    drop_master_config_tables_migration.sql 写好、等各站换新程序后执行
      1 个视图      model_battery
