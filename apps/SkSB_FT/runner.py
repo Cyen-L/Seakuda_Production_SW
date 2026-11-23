@@ -127,6 +127,10 @@ class TestRunner:
     # read poll: this goes out to the OS, not to a buffer that is already there.
     DEVICE_POLL_INTERVAL_SEC = 0.5
 
+    # How long the BQ chip may take to finish an OTP subcommand before the step
+    # fails. The chip clears the subcommand registers when it is done.
+    OTP_SUBCOMMAND_TIMEOUT_SEC = 0.5
+
     # action -> handler method name (each handler takes step, result, limits)
     ACTION_HANDLERS = {
         "SLEEP": "_run_sleep_step",
@@ -145,6 +149,7 @@ class TestRunner:
         "GET_INFO": "_run_get_info_step",
         "WRITE_SERIAL": "_run_write_serial_step",
         "READ_SERIAL": "_run_read_serial_step",
+        "WRITE_OTP": "_run_write_otp_step",
         "CHECK_CONNECTION": "_run_check_connection_step",
         "WAIT_DEVICE": "_run_wait_device_step",
         "BUTTON_CHECK": "_run_button_check_step",
@@ -387,7 +392,8 @@ class TestRunner:
             if not step.enabled:
                 continue
             if step.action.upper() not in ("MCP_READ", "MCP_WRITE", "WRITE_SERIAL",
-                                           "READ_SERIAL", "CHECK_CONNECTION"):
+                                           "READ_SERIAL", "WRITE_OTP",
+                                           "CHECK_CONNECTION"):
                 continue
             address = expr.parse_mcp_device_address(step.device)
             if address is not None:
@@ -986,6 +992,84 @@ class TestRunner:
         ]
         result.result = "PASS"
         result.info = f"READ_SERIAL read '{serial}'"
+        if step.pass_criteria and any(c.strip() for c in step.pass_criteria):
+            # The read-back is judged like any other response: '=={ProductSerial}'
+            # fails the step when the chip gives back a different serial.
+            eval_data = self._evaluate_step(step, serial, limits)
+            result.result = eval_data["result"]
+            result.info = eval_data["info"]
+
+    def _run_write_otp_step(self, step, result, limits=None):
+        """Write the BQ chip's OTP through its two OTP subcommands.
+
+        The write check (0x00A0) runs first and fails the step when the board is
+        not in a valid OTP state; the write (0x00A1) follows and fails when the
+        programming did not complete.
+        """
+        addr = expr.parse_mcp_device_address(step.device)
+        if addr is None:
+            raise Exception("WRITE_OTP requires Device='MCP:0x..' to select the target chip")
+        adapter = self._mcp_adapter()
+
+        def write_reg(reg, data):
+            if not adapter.write_register(addr, reg, data):
+                raise Exception(f"WRITE_OTP write failed at reg={reg:#x}")
+
+        def read_reg(reg):
+            value = adapter.read_register(addr, reg, 1)
+            if value is None:
+                raise Exception(f"WRITE_OTP read failed at reg={reg:#x}")
+            return value
+
+        def run_subcommand(command):
+            write_reg(0x3E, command & 0xFF)
+            write_reg(0x3F, (command >> 8) & 0xFF)
+
+            # The chip echoes the subcommand in 0x3E/0x3F until it has finished.
+            deadline = time.monotonic() + self.OTP_SUBCOMMAND_TIMEOUT_SEC
+            while True:
+                if (read_reg(0x3E) == (command & 0xFF)
+                        and read_reg(0x3F) == ((command >> 8) & 0xFF)):
+                    break
+                if time.monotonic() >= deadline:
+                    raise Exception(
+                        f"WRITE_OTP subcommand 0x{command:04X} did not complete in time")
+                time.sleep(0.01)
+
+            data_length = read_reg(0x61) - 4
+            if data_length < 3:
+                raise Exception(f"WRITE_OTP insufficient data returned ({data_length} bytes)")
+            status = read_reg(0x40)
+            fail_addr = (read_reg(0x42) << 8) | read_reg(0x41)
+            return status, fail_addr
+
+        def decode_status(status, fail_addr):
+            ok = bool((status >> 7) & 0x01)
+            reasons = []
+            if (status >> 5) & 0x01:
+                reasons.append("LOCKED")
+            if (status >> 4) & 0x01:
+                reasons.append("NO_SIG")
+            if (status >> 3) & 0x01:
+                reasons.append(f"NO_DATA(fail_addr=0x{fail_addr:04X})")
+            if (status >> 2) & 0x01:
+                reasons.append("HIGH_TEMP")
+            if (status >> 1) & 0x01:
+                reasons.append("LOW_VOLTAGE")
+            if status & 0x01:
+                reasons.append("HIGH_VOLTAGE")
+            return ok, reasons
+
+        for command, stage in ((0x00A0, "pre-check"), (0x00A1, "write")):
+            status, fail_addr = run_subcommand(command)
+            ok, reasons = decode_status(status, fail_addr)
+            if not ok:
+                detail = f" ({', '.join(reasons)})" if reasons else ""
+                raise Exception(f"WRITE_OTP {stage} failed: status=0x{status:02X}{detail}")
+
+        result.response = f"0x{status:02X}"
+        result.result = "PASS"
+        result.info = "WRITE_OTP completed successfully"
 
     def _run_check_connection_step(self, step, result, limits=None):
         """Report whether the target chip answers: 0 (no) or 1 (yes)."""

@@ -419,6 +419,86 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(run.results[1].response, "LOCAL")
 
 
+class WriteOtpTests(unittest.TestCase):
+    """WRITE_OTP runs the OTP check (0x00A0) and then the OTP write (0x00A1)."""
+
+    def _registers(self, status=0x80):
+        # 0x61 counts the 4-byte overhead, so 7 is the 3-byte minimum of data.
+        return {(0x08, 0x61): 7, (0x08, 0x40): status}
+
+    def test_it_runs_the_check_then_the_write(self):
+        mcp = FakeMCP(registers=self._registers())
+        run = run_program([
+            "1,1,MCP:0x08,WRITE_OTP,,,,STOP,,0,1,OTP,Write",
+        ], FakeManager(mcp=mcp))
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(run.results[0].response, "0x80")
+        # The subcommand registers still hold the write, so the check ran first.
+        self.assertEqual(mcp.registers[(0x08, 0x3E)], 0xA1)
+        self.assertEqual(mcp.registers[(0x08, 0x3F)], 0x00)
+
+    def test_a_failed_check_stops_before_the_write(self):
+        mcp = FakeMCP(registers=self._registers(status=0x20))
+        run = run_program([
+            "1,1,MCP:0x08,WRITE_OTP,,,,STOP,,0,1,OTP,Write",
+        ], FakeManager(mcp=mcp))
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("pre-check failed: status=0x20 (LOCKED)", run.results[0].info)
+        self.assertEqual(mcp.registers[(0x08, 0x3E)], 0xA0)
+
+    def test_a_chip_that_never_finishes_times_out(self):
+        class BusyMCP(FakeMCP):
+            def read_register(self, unit, register, length, reg_bytes=1, byte_order='little'):
+                if register in (0x3E, 0x3F):
+                    return 0xAA
+                return super().read_register(unit, register, length, reg_bytes, byte_order)
+
+        run = run_program([
+            "1,1,MCP:0x08,WRITE_OTP,,,,STOP,,0,1,OTP,Write",
+        ], FakeManager(mcp=BusyMCP(registers=self._registers())))
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("subcommand 0x00A0 did not complete in time", run.results[0].info)
+
+    def test_it_needs_the_chip_address(self):
+        run = run_program([
+            "1,1,,WRITE_OTP,,,,STOP,,0,1,OTP,Write",
+        ], FakeManager(mcp=FakeMCP()))
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("WRITE_OTP requires Device='MCP:0x..'", run.results[0].info)
+
+
+class ReadSerialCriteriaTests(unittest.TestCase):
+    """A READ_SERIAL row with a PassCriteria is judged, not silently passed."""
+
+    def test_the_read_back_must_match_the_scanned_serial(self):
+        manager = FakeManager(mcp=FakeMCP())
+        run = run_program([
+            "1,1,,GET_INFO,ProductSerial,,,STOP,,0,1,Serial,Get",
+            "2,1,MCP:0x08,WRITE_SERIAL,[1],,,STOP,,0,1,Write,Write",
+            "3,1,MCP:0x08,READ_SERIAL,,,,STOP,=={ProductSerial},0,1,Read,Read",
+        ], manager, metadata={"ProductSerial": "TESTING0071"})
+        self.assertEqual(run.results[1].result, "PASS")
+        self.assertEqual(run.results[2].result, "PASS")
+        self.assertEqual(run.results[2].response, "TESTING0071")
+
+    def test_a_different_read_back_fails(self):
+        manager = FakeManager(mcp=FakeMCP())
+        run = run_program([
+            "1,1,MCP:0x08,WRITE_SERIAL,TESTING0099,,,STOP,,0,1,Write,Write",
+            "2,1,MCP:0x08,READ_SERIAL,,,,STOP,=={ProductSerial},0,1,Read,Read",
+        ], manager, metadata={"ProductSerial": "TESTING0071"})
+        self.assertEqual(run.results[1].result, "FAIL")
+        self.assertIn("TESTING0099", run.results[1].info)
+
+    def test_a_contains_criterion_still_works(self):
+        manager = FakeManager(mcp=FakeMCP())
+        run = run_program([
+            "1,1,MCP:0x08,WRITE_SERIAL,TESTING0099,,,STOP,,0,1,Write,Write",
+            "2,1,MCP:0x08,READ_SERIAL,,,,STOP,*={ProductSerial},0,1,Read,Read",
+        ], manager, metadata={"ProductSerial": "TESTING"})
+        self.assertEqual(run.results[1].result, "PASS")
+
+
 class OperatorStepTests(unittest.TestCase):
     """The steps that stop and wait for a person - and the relay box."""
 
