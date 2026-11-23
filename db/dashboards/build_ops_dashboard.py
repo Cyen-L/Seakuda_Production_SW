@@ -314,19 +314,19 @@ panels = [
         0, 34, 24, 8, draw="line", fill=10,
         desc="Row counts sampled every 5 minutes.",
     ),
-    row(18, "Stations online", 42),
+    row(18, "Hosts online", 42),
     stat(
         19, "Probe age",
-        "SELECT round(extract(epoch FROM (now() - max(checked_at)))) AS value FROM ops_station_state",
+        "SELECT round(extract(epoch FROM (now() - max(checked_at)))) AS value FROM ops_host_state",
         0, 43, 4, 4, "s",
         steps(("green", None), ("orange", 180), ("red", 600)),
-        "Seconds since the station probe last wrote a row. Red means the collector stopped, not that the stations are down.",
+        "Seconds since the probe last wrote a row. Red means the collector stopped, not that the hosts are down.",
     ),
     table(
-        20, "Station machines",
-        "SELECT station_id AS station, host(ip) AS ip, CASE WHEN ping_ok THEN 'up' ELSE 'DOWN' END AS state, rtt_ms, round(extract(epoch FROM (now() - checked_at))) AS age_s FROM ops_station_state ORDER BY station_id, ip",
+        20, "Hosts",
+        "SELECT host(ip) AS ip, CASE WHEN ping_ok THEN 'up' ELSE 'DOWN' END AS state, rtt_ms, round(extract(epoch FROM (now() - checked_at))) AS age_s FROM ops_host_state ORDER BY ip",
         4, 43, 20, 9,
-        "One row per machine (FT and HP each have more than one). ICMP only: up means the PC answers ping, not that its app is running.",
+        "One row per address: .2 database server, .101 BS, .102 PC, .103 WD, .104 BC, .251 core switch, .252-.254 access switches. ICMP only: up means the host answers ping, not that its app is running. When .2 itself is down nothing can be written, so every row simply stops ageing.",
     ),
 ]
 

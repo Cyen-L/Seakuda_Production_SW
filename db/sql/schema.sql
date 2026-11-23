@@ -622,6 +622,18 @@ CREATE TABLE public.ops_backup_health (
 
 
 --
+-- Name: ops_host_state; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ops_host_state (
+    ip inet NOT NULL,
+    ping_ok boolean NOT NULL,
+    rtt_ms integer,
+    checked_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: ops_metrics; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1072,6 +1084,14 @@ ALTER TABLE ONLY public.model
 
 ALTER TABLE ONLY public.ops_backup_health
     ADD CONSTRAINT ops_backup_health_pkey PRIMARY KEY (ts);
+
+
+--
+-- Name: ops_host_state ops_host_state_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ops_host_state
+    ADD CONSTRAINT ops_host_state_pkey PRIMARY KEY (ip);
 
 
 --

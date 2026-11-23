@@ -1,5 +1,6 @@
-﻿# collect_station_health.ps1 - one row per station machine per minute.
+﻿# collect_station_health.ps1 - one row per host address per minute.
 # Run by the "SeakudaStationHealth" scheduled task; see install_station_health.ps1.
+# The file name is kept because the task points at it; it probes hosts, not just stations.
 # The PostgreSQL password comes from pgpass.conf, never from this file.
 
 $ErrorActionPreference = 'Stop'
@@ -19,39 +20,42 @@ if (-not (Test-Path $Psql)) {
 }
 if (-not $Psql) { throw 'psql.exe not found under C:\Program Files\PostgreSQL' }
 
-# "<station_id>:<ip>" - one line per MACHINE. FT and HP each run on more than
-# one PC, so a station_id may legitimately appear more than once.
-$Stations = @(
-    'bs:192.168.100.101'
-    'pc:192.168.100.102'
-    'wd:192.168.100.103'
-    'bc:192.168.100.104'
+# One line per address: the station PCs, then the servers and switches.
+# Two FT machines are simply two lines; the address is the whole identity.
+$Targets = @(
+    '192.168.100.2'      # database server
+    '192.168.100.101'    # BS
+    '192.168.100.102'    # PC
+    '192.168.100.103'    # WD
+    '192.168.100.104'    # BC
+    '192.168.100.251'    # core switch
+    '192.168.100.252'    # access switch 1
+    '192.168.100.253'    # access switch 2
+    '192.168.100.254'    # access switch 3
 )
 
 $ping = New-Object System.Net.NetworkInformation.Ping
-$values = foreach ($entry in $Stations) {
-    $station, $ip = $entry -split ':', 2
-
-    # ICMP is the only thing the stations answer: every inbound TCP port and
-    # NetBIOS 137 are dropped, so one ping is the whole liveness check.
+$values = foreach ($ip in $Targets) {
+    # ICMP is the only thing the hosts answer: the stations drop every inbound
+    # TCP port and NetBIOS 137, so one ping is the whole liveness check.
     $reply = $null
     try { $reply = $ping.Send($ip, 1000) } catch { }
     if ($reply -and $reply.Status -eq 'Success') {
-        "('$station', '$ip', true, $($reply.RoundtripTime), now())"
+        "('$ip', true, $($reply.RoundtripTime), now())"
     } else {
-        "('$station', '$ip', false, NULL, now())"
+        "('$ip', false, NULL, now())"
     }
 }
 
 $sql = @"
-INSERT INTO public.ops_station_state (station_id, ip, ping_ok, rtt_ms, checked_at)
+INSERT INTO public.ops_host_state (ip, ping_ok, rtt_ms, checked_at)
 VALUES $($values -join ', ')
-ON CONFLICT (station_id, ip) DO UPDATE
+ON CONFLICT (ip) DO UPDATE
    SET ping_ok    = excluded.ping_ok,
        rtt_ms     = excluded.rtt_ms,
        checked_at = excluded.checked_at;
 
-DELETE FROM public.ops_station_state
+DELETE FROM public.ops_host_state
  WHERE checked_at < now() - interval '$KeepDays day';
 "@
 

@@ -812,7 +812,7 @@
     {
       "id": 18,
       "type": "row",
-      "title": "Stations online",
+      "title": "Hosts online",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -826,7 +826,7 @@
       "id": 19,
       "type": "stat",
       "title": "Probe age",
-      "description": "Seconds since the station probe last wrote a row. Red means the collector stopped, not that the stations are down.",
+      "description": "Seconds since the probe last wrote a row. Red means the collector stopped, not that the hosts are down.",
       "gridPos": {
         "h": 4,
         "w": 4,
@@ -841,7 +841,7 @@
         {
           "refId": "A",
           "format": "table",
-          "rawSql": "SELECT round(extract(epoch FROM (now() - max(checked_at)))) AS value FROM ops_station_state"
+          "rawSql": "SELECT round(extract(epoch FROM (now() - max(checked_at)))) AS value FROM ops_host_state"
         }
       ],
       "fieldConfig": {
@@ -886,8 +886,8 @@
     {
       "id": 20,
       "type": "table",
-      "title": "Station machines",
-      "description": "One row per machine (FT and HP each have more than one). ICMP only: up means the PC answers ping, not that its app is running.",
+      "title": "Hosts",
+      "description": "One row per address: .2 database server, .101 BS, .102 PC, .103 WD, .104 BC, .251 core switch, .252-.254 access switches. ICMP only: up means the host answers ping, not that its app is running. When .2 itself is down nothing can be written, so every row simply stops ageing.",
       "gridPos": {
         "h": 9,
         "w": 20,
@@ -902,7 +902,7 @@
         {
           "refId": "A",
           "format": "table",
-          "rawSql": "SELECT station_id AS station, host(ip) AS ip, CASE WHEN ping_ok THEN 'up' ELSE 'DOWN' END AS state, rtt_ms, round(extract(epoch FROM (now() - checked_at))) AS age_s FROM ops_station_state ORDER BY station_id, ip"
+          "rawSql": "SELECT host(ip) AS ip, CASE WHEN ping_ok THEN 'up' ELSE 'DOWN' END AS state, rtt_ms, round(extract(epoch FROM (now() - checked_at))) AS age_s FROM ops_host_state ORDER BY ip"
         }
       ],
       "fieldConfig": {

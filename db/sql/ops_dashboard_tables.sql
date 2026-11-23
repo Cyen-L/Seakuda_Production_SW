@@ -9,7 +9,7 @@
 --   ops_backup_health  <- check_backup_health.sh (4x/day) + restore_drill.sh (monthly)
 --   ops_query_calls    <- collect_query_calls.sh (every 5 min; cumulative pg_stat_statements calls)
 --   ops_os_metrics     <- collect_os_metrics.sh (every minute; df / free / loadavg)
---   ops_station_state  <- collect_station_health.sh (every minute; one row per station machine)
+--   ops_host_state     <- collect_station_health.ps1 (every minute; one row per host address)
 
 CREATE TABLE IF NOT EXISTS public.ops_backup_health (
     ts              timestamptz PRIMARY KEY DEFAULT now(),
@@ -41,19 +41,18 @@ CREATE TABLE IF NOT EXISTS public.ops_os_metrics (
     load15           numeric(6,2)
 );
 
--- One row per station MACHINE (FT and HP each run on more than one PC).
+-- One row per address: the station PCs plus the network gear that answers.
+-- The address is the whole identity, so two FT machines are simply two rows.
 -- Liveness is ICMP only: the stations drop every inbound TCP port and NetBIOS
 -- 137, so ping is the only protocol that gets an answer.
-CREATE TABLE IF NOT EXISTS public.ops_station_state (
-    station_id  text        NOT NULL,
-    ip          inet        NOT NULL,
+CREATE TABLE IF NOT EXISTS public.ops_host_state (
+    ip          inet        PRIMARY KEY,
     ping_ok     boolean     NOT NULL,
     rtt_ms      integer,
-    checked_at  timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (station_id, ip)
+    checked_at  timestamptz NOT NULL DEFAULT now()
 );
 
 GRANT SELECT ON public.ops_backup_health TO dash_ro;
 GRANT SELECT ON public.ops_query_calls   TO dash_ro;
 GRANT SELECT ON public.ops_os_metrics    TO dash_ro;
-GRANT SELECT ON public.ops_station_state TO dash_ro;
+GRANT SELECT ON public.ops_host_state    TO dash_ro;

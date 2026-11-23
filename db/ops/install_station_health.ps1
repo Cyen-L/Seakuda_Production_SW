@@ -36,8 +36,8 @@ if (-not (Test-Path $pgpassFile)) {
 }
 
 $table = & $Psql -X -A -t -w -h $DbHost -U $DbUser -d $DbName `
-                 -c "SELECT to_regclass('public.ops_station_state')"
-if ($table -notmatch 'ops_station_state') {
+                 -c "SELECT to_regclass('public.ops_host_state')"
+if ($table -notmatch 'ops_host_state') {
     throw 'table missing: run db/sql/ops_dashboard_tables.sql on the database server first'
 }
 
