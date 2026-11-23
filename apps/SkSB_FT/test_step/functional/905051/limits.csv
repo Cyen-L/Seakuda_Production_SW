@@ -1,0 +1,14 @@
+LimitName,Min,Max
+BUB_Temperature,2500,3500
+BUB_Cell_Voltage,2500,3650
+BUB_Pack_Voltage,10,15
+BUB_Pack_Voltage_I2C,1000,1500
+BUB_Current_0A,-0.2,0.2
+BUB_Current_0A_I2C,-10,10
+BUB_Power_0W,-10,10,
+BUB_Power_1A,10,15,
+BUB_Current_1A,0.9,1.1
+BUB_Current_4A,3.9,4.1
+BUB_Current_Discharge_8A_DMM,7,9
+BUB_Current_Discharge_8A_I2C,-9,-7
+BUB_Power_100W,80,120
