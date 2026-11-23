@@ -2,7 +2,7 @@
 # Run in an ELEVATED PowerShell:
 #   powershell -ExecutionPolicy Bypass -File install_station_health.ps1
 #
-# Needs: PostgreSQL client (psql.exe) and public.ops_station_state in production_db.
+# Needs: PostgreSQL client (psql.exe) and public.ops_host_state in production_db.
 
 $ErrorActionPreference = 'Stop'
 
@@ -59,4 +59,4 @@ Start-ScheduledTask -TaskName $TaskName
 Start-Sleep -Seconds 3
 
 & $Psql -X -w -h $DbHost -U $DbUser -d $DbName -c `
-    "SELECT station_id, host(ip) AS ip, ping_ok, rtt_ms, checked_at FROM public.ops_station_state ORDER BY station_id, ip"
+    "SELECT host(ip) AS ip, ping_ok, rtt_ms, checked_at FROM public.ops_host_state ORDER BY ip"
