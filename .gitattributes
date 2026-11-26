@@ -29,3 +29,7 @@
 *.hex   binary
 *.bin   binary
 *.stldr binary
+
+# Flash-stream images written to a chip byte for byte: normalising one would flash
+# the wrong data. Covers the .gm.fs, .ot.fs and .df.fs streams.
+*.fs    binary

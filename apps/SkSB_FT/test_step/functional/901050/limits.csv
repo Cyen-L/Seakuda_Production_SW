@@ -1,0 +1,17 @@
+LimitName,Min,Max
+Standby_State,2.2,2.2
+Ambient_Temp,10,40
+Battery_SOC,10,100
+DC_Voltage,38,51
+AC_120V_Voltage,110,130
+No_Load_Power,-10,10
+AC_Frequency,59,61
+250W_Load_Power,240,260
+DC_60W_Load,50,70
+Backup_State,1.6,1.6
+BUB_190W_Load,180,200
+Power_Factor,0.9,1
+Efficiency,80,100
+Charge_Current,1.9,2.1
+Charge_Power,90,110
+Battery_Disconnected,0,0
