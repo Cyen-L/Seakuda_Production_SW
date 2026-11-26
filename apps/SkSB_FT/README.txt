@@ -78,8 +78,11 @@ station can wire the same instrument to different ports.
 A PWA and a BPS have to be pinned rather than found: two power analysers answer
 *IDN? alike, and a BPS has no port at all. The relay controller is found on its own:
 it is an Arduino, and Windows calls its port "USB Serial Device", so the station
-matches the Arduino vendor id (0x2341) instead of a model name. List the pinned
-ones, or the start gate stays red:
+matches the Arduino vendor id (0x2341) instead of a model name. It speaks
+115200 8-N-1 - the 9600 in its sketch is the sensor side - and needs about a
+second after the port opens before it takes a command, because that is when its
+reset lets go. Pin one only to override the COM port. List the pinned ones, or the
+start gate stays red:
 
     PWA1 = PWA,USB0::0x0B21::0x0030::91T123456::INSTR
     PWA2 = PWA,USB0::0x0B21::0x0030::91T123457::INSTR

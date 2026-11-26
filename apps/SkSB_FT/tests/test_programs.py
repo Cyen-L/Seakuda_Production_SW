@@ -128,6 +128,11 @@ class DeviceDiscoveryTests(unittest.TestCase):
                           model="USB Single Serial"),
             "LCD")
 
+    def test_the_relay_controller_speaks_at_its_own_baud_rate(self):
+        """Its sketch is 115200 on the PC side; at 9600 a read comes back as noise."""
+        self.assertEqual(
+            self.manager_module.DEFAULT_PARAMS["RMC"]["baudrate"], 115200)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -106,7 +106,9 @@ DEFAULT_PARAMS = {
     "LCD": {"baudrate": 9600, "timeout": 1.0},
     "LCD_DATA": {"baudrate": 9600, "timeout": 1.0},
     "GSC": {"baudrate": 9600, "timeout": 1.0},
-    "RMC": {"baudrate": 9600, "timeout": 1.0, "settle_sec": 1.0},
+    # The relay controller's sketch talks to the PC at 115200 - the 9600 in it is the
+    # sensor side - and answers within milliseconds, which is the tester's 0.2 s.
+    "RMC": {"baudrate": 115200, "timeout": 0.2, "settle_sec": 1.0},
     "MCP": {"i2c_speed": 100000},
     "RLB": {"channels": 8},
     # A BPS lives on a PCAN channel rather than a port; the channel is what its
