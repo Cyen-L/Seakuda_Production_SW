@@ -162,6 +162,10 @@ rem which PyInstaller's static analysis cannot follow).
 set "EXTRA="
 if /i "%APP_DIR%"=="SkSB_WD" set "EXTRA=--hidden-import xlrd"
 
+rem The FT station drives the BPS supplies over a PCAN channel, and python-can picks
+rem its interface by name at runtime - PyInstaller cannot see that import.
+if /i "%APP_DIR%"=="SkSB_FT" set "EXTRA=--hidden-import can --hidden-import can.interfaces.pcan"
+
 rem The battery test station resolves its USB/VISA/CAN backends at runtime, and libusb
 rem looks its own version up through pkg_about - imported with a dynamic __import__()
 rem that PyInstaller cannot see - while pkg_about/utlx read .dist-info files that are
@@ -405,6 +409,15 @@ if exist "scripts" (
     echo Copying scripts - the files a SCRIPTING step runs...
     robocopy "scripts" "%RELEASE_DIR%\scripts" /E /NFL /NDL /NJH /NJS /NP >nul
     if errorlevel 8 exit /b 1
+)
+rem The flash streams a FLASH_IMAGE step replays. They live beside config.ini, under
+rem config\, because more than one program flashes a chip and each keeps its own .fs.
+if exist "config\flash_stream" (
+    echo Copying config\flash_stream - the files a FLASH_IMAGE step writes...
+    robocopy "config\flash_stream" "%RELEASE_DIR%\config\flash_stream" /E /NFL /NDL /NJH /NJS /NP >nul
+    if errorlevel 8 exit /b 1
+) else (
+    echo WARNING: no config\flash_stream folder - FLASH_IMAGE steps will fail on this release.
 )
 exit /b 0
 
