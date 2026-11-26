@@ -48,10 +48,10 @@ A program may carry its own device rules beside the step table:
 
 One row per Device token this program wires differently from the station:
 
-    Device,Type,Address,Baud
-    RLB1,RLB,1A86:55D3,
-    GSC,GSC,303A:1001,
-    DMM1,DMM,,
+    Device,Type,Address,Baud,Deferred
+    RLB1,RLB,1A86:55D3,,
+    GSC,GSC,303A:1001,,
+    MCP:0x08,MCP,,,1
 
   Type     DMM, PSU, ELD, PWA, UPS, LCD, RLB, RMC, BPS - or GSC (a plain board
            that only takes commands: it is never sent *IDN?).
@@ -62,16 +62,24 @@ One row per Device token this program wires differently from the station:
            the PCAN channel a BPS answers on (PCAN_USBBUS1).
            Either half of an id pair may be left out.
   Baud     Optional; the type's default is used when it is empty.
+  Deferred Optional, 1 or 0 (default 0): the run is what brings this device up, so
+           Start does not wait for it. The Connection panel shows it as waiting
+           instead of missing. Use it for a chip that only answers once the program
+           has powered its board - the BUB board's BMS (MCP:0x08) is one, because the
+           BPS-12 supply is switched on at step 35, long after Start. It does not
+           wait for anything: a program that also has to wait for a board mid-run
+           says so with a WAIT_DEVICE step instead, which defers the same way.
 
 The program's file wins over [devices] in config.ini, which wins over auto-connect
 and the USB-id rules. A token the file does not mention keeps whatever the station
 says, so a program only lists what is different about it - and two programs on one
 station can wire the same instrument to different ports.
 
-A PWA, an RMC board and a BPS have to be pinned rather than found: two power
-analysers answer *IDN? alike, the relay controller's USB ids depend on the Arduino
-board fitted to it, and a BPS has no port at all. List every one of them, or the
-start gate stays red:
+A PWA and a BPS have to be pinned rather than found: two power analysers answer
+*IDN? alike, and a BPS has no port at all. The relay controller is found on its own:
+it is an Arduino, and Windows calls its port "USB Serial Device", so the station
+matches the Arduino vendor id (0x2341) instead of a model name. List the pinned
+ones, or the start gate stays red:
 
     PWA1 = PWA,USB0::0x0B21::0x0030::91T123456::INSTR
     PWA2 = PWA,USB0::0x0B21::0x0030::91T123457::INSTR
@@ -397,8 +405,10 @@ it. Only the port list is read - nothing is sent to the port to ask who it is.
 
 Note that a device the program names is also part of the start gate: with the
 station released, a missing board keeps Start disabled before the run ever
-begins. A program that waits for a board to be plugged in therefore needs that
-device out of the gate, or a pinned port in [devices].
+begins. A WAIT_DEVICE step that names the device takes it out of the gate by
+itself - that is the program saying "I will connect this one mid-run". A device
+the run merely powers up, with nothing to wait for, is declared in the program's
+devices.csv with `Deferred = 1` instead (see "What the program needs" above).
 
 
 The PCBA programs - BPS, flash streams and calibration

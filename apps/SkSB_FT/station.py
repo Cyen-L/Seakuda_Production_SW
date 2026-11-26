@@ -270,9 +270,10 @@ class Station(QObject):
         self.steps = steps
         self.limits = limits
         self.device_tokens = loader.device_tokens(steps)
-        # Devices the program waits for with WAIT_DEVICE: they cannot be up before the
-        # run powers them, so Start does not wait for them (see loader.deferred_tokens).
-        self.deferred_tokens = loader.deferred_tokens(steps)
+        # Devices the run brings up itself - a WAIT_DEVICE step that names them, or
+        # Deferred in the program's devices.csv: they cannot be up before Start, so
+        # the gate does not wait for them (see loader.deferred_tokens).
+        self.deferred_tokens = loader.deferred_tokens(steps, declared)
         self.program_name = test_config['steps_csv']
         self.test_type = test_config['test_type']
         self.expected_model = test_config['model']

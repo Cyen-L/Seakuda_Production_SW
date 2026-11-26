@@ -201,9 +201,33 @@ class DeviceFileTests(_TempApp):
         devices = loader.load_devices(path)
 
         self.assertEqual(devices["RLB1"],
-                         {'type': 'RLB', 'address': 'COM14', 'baud': None})
+                         {'type': 'RLB', 'address': 'COM14', 'baud': None,
+                          'deferred': False})
         self.assertEqual(devices["GSC"],
-                         {'type': 'GSC', 'address': 'COM8', 'baud': 9600})
+                         {'type': 'GSC', 'address': 'COM8', 'baud': 9600,
+                          'deferred': False})
+
+    def test_the_deferred_flag_says_the_run_brings_the_device_up(self):
+        path = self.root / "test_step" / "PCBA" / "410028" / "devices.csv"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("Device,Type,Address,Baud,Deferred\n"
+                        "MCP:0x08,MCP,,,1\n"
+                        "DMM1,DMM,,\n", encoding="utf-8")
+
+        devices = loader.load_devices(path)
+
+        self.assertTrue(devices["MCP:0x08"]['deferred'])
+        self.assertFalse(devices["DMM1"]['deferred'])
+
+    def test_a_deferred_flag_that_is_not_0_or_1_is_refused(self):
+        path = self.root / "test_step" / "PCBA" / "410028" / "devices.csv"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("Device,Type,Address,Baud,Deferred\n"
+                        "MCP:0x08,MCP,,,yes\n", encoding="utf-8")
+
+        with self.assertRaises(loader.ProgramError) as caught:
+            loader.load_devices(path)
+        self.assertIn("Deferred", str(caught.exception))
 
     def test_a_token_declared_twice_is_refused(self):
         path = self.write_devices(["RLB1,RLB", "rlb1,RLB"])

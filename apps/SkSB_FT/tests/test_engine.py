@@ -1292,6 +1292,31 @@ class DeferredTokenTests(unittest.TestCase):
 
         self.assertEqual(deferred, ["LCD_DATA"])
 
+    def test_a_declared_deferred_token_is_left_out_of_the_gate(self):
+        """A chip behind an always-present bridge has nothing to wait for."""
+        steps_path, _limits = write_program([
+            "1,1,MCP:0x08,MCP_READ,\"0x36,2,little\",,,RUN,,0,1,Pack,Read",
+        ])
+        steps, _loaded, _missing = loader.load_program(steps_path, None)
+
+        deferred = loader.deferred_tokens(
+            steps, {"MCP:0x08": {'type': 'MCP', 'address': '', 'baud': None,
+                                 'deferred': True}})
+
+        self.assertEqual(deferred, ["MCP:0x08"])
+
+    def test_a_declaration_without_the_flag_defers_nothing(self):
+        steps_path, _limits = write_program([
+            "1,1,MCP:0x08,MCP_READ,\"0x36,2,little\",,,RUN,,0,1,Pack,Read",
+        ])
+        steps, _loaded, _missing = loader.load_program(steps_path, None)
+
+        deferred = loader.deferred_tokens(
+            steps, {"MCP:0x08": {'type': 'MCP', 'address': '', 'baud': None,
+                                 'deferred': False}})
+
+        self.assertEqual(deferred, [])
+
 
 class ScriptingTests(unittest.TestCase):
     """SCRIPTING: a Python file in scripts/ runs on the runner thread."""

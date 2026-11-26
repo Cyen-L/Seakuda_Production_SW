@@ -52,7 +52,15 @@ AUTO_CONNECT_RULES = (
     ("ITECH Electronics", "IT6952A", "PSU"),
     ("USB", "USBRelay8", "RLB"),
     ("ITECH Ltd.", "IT8512G+", "ELD"),
+    ("Arduino", "Arduino Nano Every", "RMC"),
 )
+
+# A port whose vendor id alone names the device, checked before the descriptor rules
+# above. The relay controller is an Arduino Nano Every, and Windows calls its port
+# "USB Serial Device", so the manufacturer/model rule never matches it - the tester
+# keys on the VID (0x2341) for exactly that reason. One Arduino per rig: the RMC.
+# A rig with another Arduino on it pins the real one in [devices] instead.
+AUTO_CONNECT_VID_TYPES = {0x2341: "RMC"}
 
 # (usb VID, usb PID) -> the device types that id can be. A board that answers
 # nothing is identified by its adapter chip alone, and some chips are shared:
@@ -98,7 +106,7 @@ DEFAULT_PARAMS = {
     "LCD": {"baudrate": 9600, "timeout": 1.0},
     "LCD_DATA": {"baudrate": 9600, "timeout": 1.0},
     "GSC": {"baudrate": 9600, "timeout": 1.0},
-    "RMC": {"baudrate": 9600, "timeout": 1.0},
+    "RMC": {"baudrate": 9600, "timeout": 1.0, "settle_sec": 1.0},
     "MCP": {"i2c_speed": 100000},
     "RLB": {"channels": 8},
     # A BPS lives on a PCAN channel rather than a port; the channel is what its
@@ -408,6 +416,10 @@ class DeviceManager:
 
         self.adapters[name] = adapter
         self.types[name] = device_type
+        if device_type == "RMC":
+            # An Arduino resets when its port is opened, and a command sent into that
+            # reset is lost - the tester waits a second here for the same reason.
+            time.sleep(float(params.get('settle_sec', 1.0)))
         self.log(f"[Devices] {name} connected on {port} "
                  f"({adapter.manufacturer} {adapter.model})", "INFO")
         return True
@@ -741,6 +753,12 @@ class DeviceManager:
         identified = DeviceManager._type_from_vid_pid(info)
         if identified:
             return identified
+        vid = info.get('vid')
+        try:
+            if vid is not None and int(vid) in AUTO_CONNECT_VID_TYPES:
+                return AUTO_CONNECT_VID_TYPES[int(vid)]
+        except (TypeError, ValueError):
+            pass
         detected = (re.sub(r'[^a-z0-9]', '', str(info.get('manufacturer', '')).lower()),
                     re.sub(r'[^a-z0-9]', '', str(info.get('model', '')).lower()))
         for manufacturer, model, device_type in AUTO_CONNECT_RULES:

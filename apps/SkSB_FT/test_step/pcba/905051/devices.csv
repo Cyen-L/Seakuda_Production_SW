@@ -1,0 +1,2 @@
+Device,Type,Address,Baud,Deferred
+MCP:0x08,MCP,,,1

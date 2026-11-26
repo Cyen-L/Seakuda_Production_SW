@@ -96,5 +96,38 @@ class RelayNameTests(unittest.TestCase):
         self.assertEqual(manager.relay_channel_count("RLB"), 8)
 
 
+class DeviceDiscoveryTests(unittest.TestCase):
+    """Which type a port is taken to be, before anything is pinned."""
+
+    def setUp(self):
+        try:
+            import manager
+        except ImportError as exc:  # pyserial/pyvisa live in the station's env
+            self.skipTest(f"the device layer needs its libraries: {exc}")
+        self.manager_module = manager
+
+    def type_for(self, **info):
+        return self.manager_module.DeviceManager._type_for_port(info)
+
+    def test_the_arduino_vendor_id_names_the_relay_controller(self):
+        """Windows calls its port 'USB Serial Device', so only the VID identifies it."""
+        self.assertEqual(
+            self.type_for(vid=0x2341, pid=0x0058, manufacturer="USB",
+                          model="USB Serial Device"),
+            "RMC")
+
+    def test_the_arduino_vendor_id_wins_over_a_descriptor_that_says_otherwise(self):
+        self.assertEqual(
+            self.type_for(vid=0x2341, pid=0x0058, manufacturer="ITECH",
+                          model="IT6154"),
+            "RMC")
+
+    def test_another_vendor_id_still_falls_through_to_its_own_rule(self):
+        self.assertEqual(
+            self.type_for(vid=0x1A86, pid=0x55D3, manufacturer="wch.cn",
+                          model="USB Single Serial"),
+            "LCD")
+
+
 if __name__ == "__main__":
     unittest.main()

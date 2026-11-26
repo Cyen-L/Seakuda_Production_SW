@@ -201,20 +201,23 @@ def load_limits(limits_path) -> Dict[str, Limit]:
 
 def load_devices(devices_path) -> Dict[str, dict]:
     """
-    The program's own device rules: token -> {'type', 'address', 'baud'}.
+    The program's own device rules: token -> {'type', 'address', 'baud', 'deferred'}.
 
     One row per Device token this program wires differently from the station:
 
-        Device,Type,Address,Baud
-        RLB1,RLB,COM14,
-        GSC,GSC,COM16,
-        DMM1,DMM,,
+        Device,Type,Address,Baud,Deferred
+        RLB1,RLB,COM14,,
+        GSC,GSC,COM16,,
+        MCP:0x08,MCP,,,1
 
     Address is optional - a COM port, a VISA resource, a <vid>:<pid> pair or a relay
     board's serial - and empty means "find it by type". A token this file does not
     mention keeps whatever the station's own rules say, so a program only lists what
     is different about it. The type is checked against the station's drivers by the
     caller, which is where they live.
+
+    Deferred (optional, 1 or 0) says the run is what brings the device up, so the
+    start gate must not wait for it - see deferred_tokens().
     """
     devices = {}
     seen = {}
@@ -250,8 +253,13 @@ def load_devices(devices_path) -> Dict[str, dict]:
             raise ProgramError(f"Row {row_number}: {token} Baud must be a whole "
                                f"number, got '{baud_text}'")
 
+        deferred_text = (row.get('Deferred') or '').strip()
+        deferred = (_parse_binary_flag(deferred_text, 'Deferred', row_number)
+                    if deferred_text else False)
+
         devices[token] = {'type': device_type, 'address': address,
-                          'baud': int(baud_text) if baud_text else None}
+                          'baud': int(baud_text) if baud_text else None,
+                          'deferred': deferred}
     return devices
 
 
@@ -317,21 +325,35 @@ def device_tokens(steps: List[TestStep]) -> List[str]:
     return tokens
 
 
-def deferred_tokens(steps: List[TestStep]) -> List[str]:
+def deferred_tokens(steps: List[TestStep], declarations: Dict[str, dict] = None) -> List[str]:
     """
-    The devices the program brings up itself, by waiting for them with WAIT_DEVICE.
+    The devices the run itself brings up, kept out of the start gate.
 
     A board powered from the unit under test does not exist before the run turns the
     supply on, so requiring it to be green before Start can never be satisfied. A
-    WAIT_DEVICE step that names it is the program saying "I will connect this one
-    mid-run": the token is then kept out of the start gate and the panel shows it as
-    waiting rather than missing.
+    program says so in one of two ways:
+
+      * a WAIT_DEVICE step that names it - the program will connect this one mid-run
+        (the LCD's data channel, and any board the operator plugs in);
+      * `Deferred = 1` in its own devices.csv - there is nothing to wait for and the
+        station can do nothing about it, because the chip behind an always-present
+        bridge only answers once the run has powered it (MCP:0x08 on a BUB board).
+
+    Either way the token is left out of the gate and the Connection panel shows it
+    as waiting rather than missing.
     """
     tokens = []
+
+    def add(device):
+        text = (device or '').strip()
+        if text and text.lower() not in [token.lower() for token in tokens]:
+            tokens.append(text)
+
     for step in steps:
         if not step.enabled or step.action.upper() != 'WAIT_DEVICE':
             continue
-        device = (step.device or '').strip()
-        if device and device.lower() not in [token.lower() for token in tokens]:
-            tokens.append(device)
+        add(step.device)
+    for token, declaration in (declarations or {}).items():
+        if declaration.get('deferred'):
+            add(token)
     return tokens
