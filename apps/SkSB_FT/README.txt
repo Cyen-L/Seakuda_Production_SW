@@ -53,12 +53,13 @@ One row per Device token this program wires differently from the station:
     GSC,GSC,303A:1001,
     DMM1,DMM,,
 
-  Type     DMM, PSU, ELD, UPS, LCD, RLB - or GSC (a plain board that only takes
-           commands: it is never sent *IDN?).
+  Type     DMM, PSU, ELD, PWA, UPS, LCD, RLB, RMC, BPS - or GSC (a plain board
+           that only takes commands: it is never sent *IDN?).
   Address  Where the device is, or empty to find it by type. Write the USB id pair
            (1A86:55D3, 303A:1001) rather than a COM number: the port changes when a
            cable is moved, the ids do not. Also accepted: a COM port (COM4), a VISA
-           resource (USB0::0x1AB1::...::INSTR) or a relay board's serial (SkdR1).
+           resource (USB0::0x1AB1::...::INSTR), a relay board's serial (SkdR1), or
+           the PCAN channel a BPS answers on (PCAN_USBBUS1).
            Either half of an id pair may be left out.
   Baud     Optional; the type's default is used when it is empty.
 
@@ -66,6 +67,16 @@ The program's file wins over [devices] in config.ini, which wins over auto-conne
 and the USB-id rules. A token the file does not mention keeps whatever the station
 says, so a program only lists what is different about it - and two programs on one
 station can wire the same instrument to different ports.
+
+A PWA, an RMC board and a BPS have to be pinned rather than found: two power
+analysers answer *IDN? alike, the relay controller's USB ids depend on the Arduino
+board fitted to it, and a BPS has no port at all. List every one of them, or the
+start gate stays red:
+
+    PWA1 = PWA,USB0::0x0B21::0x0030::91T123456::INSTR
+    PWA2 = PWA,USB0::0x0B21::0x0030::91T123457::INSTR
+    RMC1 = RMC,COM9
+    BPS-48 = BPS,PCAN_USBBUS1
 
   [devices]       optional: pin a device to a port when it cannot be found
                   automatically; a program's own devices.csv wins over this. A
@@ -388,6 +399,80 @@ Note that a device the program names is also part of the start gate: with the
 station released, a missing board keeps Start disabled before the run ever
 begins. A program that waits for a board to be plugged in therefore needs that
 device out of the gate, or a pinned port in [devices].
+
+
+The PCBA programs - BPS, flash streams and calibration
+------------------------------------------------------
+The two PCBA step tables are the tester's own, so the actions they are written
+against are here too. These are the ones a program cannot run without; the step
+semantics are BTS's, and the numbers they write were verified on the bench there.
+
+  BPS_WRITE        cmd_code,value,data_bytes      a raw CAN command to a BPS
+  BPS_READ         cmd_code,data_bytes            its reply, judged like QUERY
+
+    BPS_WRITE,0x0000,1,1        switch the supply on
+    BPS_READ,"0x0020,2"         read the model, compared against a named limit
+
+  A BPS is opened for the step and closed again, because two supplies share one
+  PCAN channel. The model a supply reports is what tells them apart: a token
+  written BPS-48 takes the channel holding the 48 V unit and BPS-12 the 12 V one,
+  so a rig is wired by naming the supplies it has.
+
+  FLASH_IMAGE      <name>.fs      a TI BQ flash-stream file, replayed over I2C
+
+  The file is looked for beside the step table first, then in config\flash_stream\
+  beside the station: a program that ships its own image keeps it next to its table
+  the way its pictures are kept, and the shared folder is for one several programs
+  flash. It holds W (write), C (compare) and X (delay) lines. The I2C address each
+  line carries is ignored: the Device column decides which chip is written
+  (MCP:0x08 BQ76952, MCP:0x55 BQ34110), so one file can serve either. The BQ34110
+  answers at 0x0B while it is in ROM mode, so its writes and compares fall back to
+  that address. A byte that does not read back fails the step with the line number
+  it came from.
+
+  TOGGLE           channel,ON|OFF  one relay of the board the Device column names
+
+  A relay board is sized by the name the rig gives it: RLB32-1 has 32 channels and
+  RLB8-2 has 8, because devices.csv has no column for the count and a command for
+  channel 20 is refused by an 8-channel board. A name without a count (RLB, RLB1)
+  keeps the type's default of 8.
+
+  CHECK_PF         <code>         one permanent-fail flag: 0 clear, 1 triggered
+  CHECK_SAFETY_A   <code>         one safety-A flag across alert (0x02) and status (0x03)
+
+  Only the codes the tables use are known, and an unknown one is refused with the
+  list of the rest (CHECK_PF: SUV/SOV/SOCC/SOCD/SOT/SOTF/CUDEP/SCDL/VIMA/2LVL/
+  CMDF/VREF/TOSF...; CHECK_SAFETY_A: CUV/COV/OCC/OCD1/OCD2/SCD). Both output 0 or
+  1, so a step that writes ==1 in PassCriteria is judged - BTS left that criterion
+  unjudged and would pass a triggered flag.
+
+  MCP_WRITE_SUB    0x0000-0xFFFF  a subcommand to 0x3E/0x3F in one I2C transaction
+  GET_RAW_ADC                     the current channel's averaged raw counts
+  GET_ADC          sensor[,samples,interval]
+                                  one cell/Pack/TOS/LD sensor, averaged
+
+  CAL_BOARD_OFFSET   -                zero-current ADC calibration (0x08) or the
+                                      BQ34110 board offset subcommand (0x55)
+  CAL_CC_OFFSET      -                BQ34110 CC offset, then save
+  CAL_CCC          [step]             both gains, from the counts GET_RAW_ADC took
+  CAL_TEMP         sensor,temp        one temperature sensor, temp in C or [step]
+  CAL_VOL          sensor,voltage     0x08: one sensor's gain; 0x55: the divider
+  CAL_CURR         amps               0x55: CC gain and CC delta
+
+    CAL_TEMP,"TS3,25.45"
+    CAL_CCC,[67]                      the [67] is the GET_RAW_ADC step before it
+    CAL_VOL,"cell_1,[91]"             the applied voltage, read from step 91
+
+  A calibration writes to the chip and reports what it wrote; none of them carries
+  a PassCriteria, so they are recorded as PASS once the write went through. What
+  they need is time: they sample five times a second apart, and the voltage one
+  samples again while its readings scatter by more than 2%.
+
+The limits these programs are judged by came from the tester's own files:
+functional\901050, pcba\905021 and pcba\905051 each keep a limits.csv beside their
+table. functional\905021 is the one program still unfilled - its MB_ values are in
+no file here, and a limit row with neither Min nor Max passes every reading, so it
+needs those numbers before it means anything.
 
 
 Where the result goes

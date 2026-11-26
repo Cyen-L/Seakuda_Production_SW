@@ -1,8 +1,9 @@
 """Executes a test program step by step.
 
-Ported from BTS (apps/BTS/app/services/test_runner.py) and trimmed to the
-actions this station's programs use. The step handlers are otherwise the ones
-BTS runs, so a program that works in the tester behaves the same here.
+Ported from BTS (apps/BTS/app/services/test_runner.py). The step handlers are
+otherwise the ones BTS runs, so a program that works in the tester behaves the
+same here - including the BQ calibration family and the BPS supplies on the CAN
+bus, which the PCBA programs are written against.
 
 The runner is plain Python and reports through callbacks; it never touches a
 widget, so station.py can marshal those callbacks onto the GUI thread.
@@ -12,6 +13,7 @@ from __future__ import annotations
 import io
 import os
 import re
+import statistics
 import struct
 import sys
 import threading
@@ -31,6 +33,14 @@ VISUAL_CHECK_SUFFIXES = (".png", ".jpg", ".jpeg", ".bmp")
 # A SCRIPTING step runs scripts/<name>.py from beside the executable, so a station
 # can be given a new script by copying the folder - nothing to rebuild.
 SCRIPTS_FOLDER = "scripts"
+
+# A FLASH_IMAGE step runs one TI BQ flash-stream file from this folder beside the
+# station, so a program can be given a new firmware image by copying a file.
+FLASH_STREAM_FOLDER = "config/flash_stream"
+
+# How long a BQ34110 calibration waits for its BCA/CCA bits to clear before the step
+# is failed: a chip that never settles cannot hold the run forever.
+FG_CAL_TIMEOUT_SEC = 120.0
 
 # The BUTTON_CHECK hint: two pictures of the button to press, held for these long and
 # swapped over and over until the board reports the press. The names are fixed because
@@ -136,12 +146,15 @@ class TestRunner:
         "SLEEP": "_run_sleep_step",
         "MCP_READ": "_run_mcp_step",
         "MCP_WRITE": "_run_mcp_step",
+        "MCP_WRITE_SUB": "_run_mcp_write_sub_step",
         "READ_UPS": "_run_read_ups_step",
         "WAIT_UPS": "_run_wait_ups_step",
         "READ": "_run_instrument_step",
         "QUERY": "_run_instrument_step",
         "WRITE": "_run_instrument_step",
         "WAIT": "_run_instrument_step",
+        "BPS_READ": "_run_bps_read_step",
+        "BPS_WRITE": "_run_bps_write_step",
         "CALCULATE": "_run_calculate_step",
         "TO_BYTE": "_run_to_byte_step",
         "PACK_FLOAT": "_run_pack_float_step",
@@ -151,6 +164,17 @@ class TestRunner:
         "READ_SERIAL": "_run_read_serial_step",
         "WRITE_OTP": "_run_write_otp_step",
         "CHECK_CONNECTION": "_run_check_connection_step",
+        "CHECK_PF": "_run_check_pf_step",
+        "CHECK_SAFETY_A": "_run_check_safety_a_step",
+        "FLASH_IMAGE": "_run_flash_image_step",
+        "GET_RAW_ADC": "_run_get_raw_adc_step",
+        "GET_ADC": "_run_get_adc_step",
+        "CAL_BOARD_OFFSET": "_run_cal_board_offset_step",
+        "CAL_CC_OFFSET": "_run_cal_cc_offset_step",
+        "CAL_CCC": "_run_cal_ccc_step",
+        "CAL_TEMP": "_run_cal_temp_step",
+        "CAL_VOL": "_run_cal_vol_step",
+        "CAL_CURR": "_run_cal_curr_step",
         "WAIT_DEVICE": "_run_wait_device_step",
         "BUTTON_CHECK": "_run_button_check_step",
         "LCD_QUERY": "_run_lcd_query_step",
@@ -162,6 +186,51 @@ class TestRunner:
         "VISUAL_CHECK": "_run_visual_check_step",
         "SCRIPTING": "_run_scripting_step",
     }
+
+    # BQ76952 (0x08) temperature sensors: the DF register that takes the offset and
+    # the RAM register the chip reports the reading in.
+    TEMP_SENSORS = {
+        "INTTEMP": {"calibration": 0x91CA, "reading": 0x68},
+        "TS1": {"calibration": 0x91CE, "reading": 0x70},
+        "TS2": {"calibration": 0x91CF, "reading": 0x72},
+        "TS3": {"calibration": 0x91D0, "reading": 0x74},
+        "ALERT": {"calibration": 0x91CD, "reading": 0x6E},
+        "HDQ": {"calibration": 0x91D1, "reading": 0x76},
+        "CFETOFF": {"calibration": 0x91CB, "reading": 0x6A},
+        "DFETOFF": {"calibration": 0x91CC, "reading": 0x6C},
+        "DCHG": {"calibration": 0x91D2, "reading": 0x78},
+        "DDSG": {"calibration": 0x91D3, "reading": 0x7A},
+    }
+
+    # The pack-level voltage sensors on the same chip, and the CC gain register each
+    # one is calibrated through.
+    VOLT_SENSORS = {
+        "pack": {"ccgain_addr": 0x91A0, "read_addr": 0x46},
+        "tos": {"ccgain_addr": 0x91A2, "read_addr": 0x48},
+        "ld": {"ccgain_addr": 0x91A4, "read_addr": 0x4A},
+    }
+
+    # The BQ34110's (0x55) two temperature channels: the RAM register it reports and
+    # the DF register that holds the offset.
+    FG_TEMP_SENSORS = {
+        "INTTEMP": {"raw_count_reg": 0x7E, "calibration_reg": 0x400D},
+        "EXTTEMP": {"raw_count_reg": 0x80, "calibration_reg": 0x400E},
+    }
+
+    # Permanent-fail flags: the code a step names, and where the chip reports it.
+    PF_BITS = {
+        "CUDEP": (0x0B, 7), "SOTF": (0x0B, 6), "SOT": (0x0B, 4), "SOCD": (0x0B, 3),
+        "SOCC": (0x0B, 2), "SOV": (0x0B, 1), "SUV": (0x0B, 0),
+        "SCDL": (0x0D, 7), "VIMA": (0x0D, 4), "VIMR": (0x0D, 3), "2LVL": (0x0D, 2),
+        "DFETF": (0x0D, 1), "CFETF": (0x0D, 0),
+        "CMDF": (0x0F, 7), "HWMX": (0x0F, 6), "VSSF": (0x0F, 5), "VREF": (0x0F, 4),
+        "LFOF": (0x0F, 3), "IRMF": (0x0F, 2), "DRMF": (0x0F, 1), "OTPF": (0x0F, 0),
+        "TOSF": (0x11, 0),
+    }
+
+    # Safety-A flags: the code a step names, and its bit in 0x02 (alert) and 0x03
+    # (status).
+    SAFETY_A_BITS = {"CUV": 2, "COV": 3, "OCC": 4, "OCD1": 5, "OCD2": 6, "SCD": 7}
 
     def __init__(self, device_manager, log_fn, on_step, on_progress, on_finished,
                  on_wait=None, prompter=None, pause_each_step=False):
@@ -1093,6 +1162,1056 @@ class TestRunner:
         result.result = "PASS"
         result.info = f"CHECK_CONNECTION 0x{addr:02X}=" \
                       f"{'CONNECTED' if connected else 'NOT CONNECTED'}"
+
+    # -- the BPS supplies (CAN) ------------------------------------------
+
+    def _run_bps_write_step(self, step, result, limits=None):
+        """Switch or set a BPS through a raw CAN command: 'cmd_code,value,data_bytes'."""
+        cmd_code, value, data_bytes = self._parse_bps_write_command(step.command)
+        adapter = self._bps_adapter(step)
+        adapter.open()
+        try:
+            written = adapter.write_command(cmd_code, value, data_bytes)
+        finally:
+            adapter.close()
+        if not written:
+            raise Exception(f"BPS write failed: cmd=0x{cmd_code:04X}")
+        result.result = "PASS"
+        result.info = (f"BPS write cmd=0x{cmd_code:04X} value={value} "
+                       f"bytes={data_bytes}")
+
+    def _run_bps_read_step(self, step, result, limits=None):
+        """Read a raw CAN command: 'cmd_code,data_bytes'."""
+        cmd_code, data_bytes = self._parse_bps_read_command(step.command)
+        adapter = self._bps_adapter(step)
+        adapter.open()
+        try:
+            value = adapter.read_command(cmd_code, data_bytes)
+        finally:
+            adapter.close()
+        if value is None:
+            raise Exception(f"BPS read failed: cmd=0x{cmd_code:04X}")
+        result.response = str(value)
+        self._apply_evaluation(result, self._evaluate_step(step, result.response, limits))
+
+    def _bps_adapter(self, step):
+        """The BPS the Device column names.
+
+        The supply is opened for this one step and closed again: two of them share
+        a CAN channel, and holding a bus open would keep the other one waiting.
+        """
+        resolved = self.device_manager.resolve_step_device_name(step.device)
+        if not resolved:
+            raise Exception(f"Unknown device name in step: {step.device}")
+        adapter = self.device_manager.get_adapter(resolved)
+        if adapter is None:
+            raise Exception(f"BPS adapter not found for {step.device}")
+        return adapter
+
+    @staticmethod
+    def _parse_bps_write_command(command):
+        parts = [part.strip() for part in (command or "").split(",")]
+        if len(parts) != 3 or not all(parts):
+            raise Exception("BPS_WRITE format: 'cmd_code,value,data_bytes' "
+                            "(e.g. '0x0000,1,1')")
+        try:
+            return int(parts[0], 0), int(parts[1], 0), int(parts[2], 0)
+        except ValueError:
+            raise Exception(f"Invalid BPS_WRITE command: '{command}'")
+
+    @staticmethod
+    def _parse_bps_read_command(command):
+        parts = [part.strip() for part in (command or "").split(",")]
+        if len(parts) != 2 or not all(parts):
+            raise Exception("BPS_READ format: 'cmd_code,data_bytes' (e.g. '0x0000,1')")
+        try:
+            return int(parts[0], 0), int(parts[1], 0)
+        except ValueError:
+            raise Exception(f"Invalid BPS_READ command: '{command}'")
+
+    # -- the BQ chips: subcommands, flash streams, flags ------------------
+
+    def _bq_chip(self, step, action):
+        """The chip the Device column names, and the MCP adapter that reaches it."""
+        addr = expr.parse_mcp_device_address(step.device)
+        if addr is None:
+            raise Exception(f"{action} requires Device='MCP:0x..' to select the target chip")
+        return addr, self._mcp_adapter()
+
+    @staticmethod
+    def _bq_registers(addr, adapter, action):
+        """write_reg/read_reg helpers that name the action in every error message."""
+        def write_reg(register, data):
+            if not adapter.write_register(addr, register, data):
+                raise Exception(f"{action} write failed at reg={register:#x}")
+
+        def read_reg(register, length, byte_order='little'):
+            value = adapter.read_register(addr, register, length, byte_order=byte_order)
+            if value is None:
+                raise Exception(f"{action} read failed at reg={register:#x}")
+            return value
+
+        return write_reg, read_reg
+
+    def _run_mcp_write_sub_step(self, step, result, limits=None):
+        """Write a 16-bit subcommand to 0x3E (low byte) and 0x3F (high byte) at once."""
+        addr, adapter = self._bq_chip(step, "MCP_WRITE_SUB")
+        text = (step.command or "").strip()
+        try:
+            subcommand = int(text, 0)
+        except ValueError:
+            raise Exception(f"MCP_WRITE_SUB invalid subcommand: '{text}'")
+        if not 0 <= subcommand <= 0xFFFF:
+            raise Exception(f"MCP_WRITE_SUB subcommand out of range: {subcommand:#x}")
+        if not adapter.write_subcommand(addr, subcommand):
+            raise Exception(f"MCP_WRITE_SUB write failed: subcommand=0x{subcommand:04X}")
+
+        result.response = f"0x{subcommand:04X}"
+        result.result = "PASS"
+        result.info = (f"MCP_WRITE_SUB 0x{subcommand:04X} -> "
+                       f"0x3E=0x{subcommand & 0xFF:02X}, "
+                       f"0x3F=0x{(subcommand >> 8) & 0xFF:02X}")
+
+    def _run_flash_image_step(self, step, result, limits=None):
+        """Run one TI BQ flash-stream file's W/C/X commands over I2C.
+
+        The Device column selects the chip (MCP:0x08 BQ76952, MCP:0x55 BQ34110) and
+        the Command column is a bare .fs name under config\\flash_stream\\. The I2C
+        address each line carries is ignored: the Device column decides which chip
+        is written, so one file can serve both. The BQ34110 answers at 0x0B while it
+        is in ROM mode, so its writes and compares fall back to that address.
+        """
+        file_name = (step.command or "").strip()
+        if not file_name:
+            raise Exception("FLASH_IMAGE requires a file name in the Command column")
+        if any(char in file_name for char in '/\\'):
+            raise Exception(f"FLASH_IMAGE file name must be a file in "
+                            f"{FLASH_STREAM_FOLDER}\\: '{file_name}'")
+
+        addr, adapter = self._bq_chip(step, "FLASH_IMAGE")
+        use_fallback = addr == 0x55
+        file_path = self._flash_stream_path(file_name)
+
+        total_writes = 0
+        with open(file_path, "r", encoding="utf-8") as handle:
+            for line_number, line in enumerate(handle, start=1):
+                if self._should_abort():
+                    raise Exception("FLASH_IMAGE aborted by stop request")
+
+                text = line.strip()
+                if not text or text.startswith(";"):
+                    continue
+                command, _, rest = text.partition(":")
+                command = command.strip().upper()
+                tokens = rest.split()
+                if not tokens:
+                    continue
+
+                if command == "W":
+                    # tokens[0] is the file's own I2C address, which is not used.
+                    register = int(tokens[1], 16)
+                    data = [int(token, 16) for token in tokens[2:]]
+                    for index, byte in enumerate(data):
+                        if use_fallback:
+                            written = adapter.write_register_with_fallback(
+                                addr, register + index, byte)
+                        else:
+                            written = adapter.write_register(addr, register + index, byte)
+                        if not written:
+                            raise Exception(
+                                f"FLASH_IMAGE write failed at line {line_number}, "
+                                f"reg={register + index:#x}")
+                    total_writes += len(data)
+                elif command == "C":
+                    register = int(tokens[1], 16)
+                    for index, expected in enumerate(int(token, 16)
+                                                    for token in tokens[2:]):
+                        if use_fallback:
+                            value = adapter.read_register_with_fallback(
+                                addr, register + index, 1)
+                        else:
+                            value = adapter.read_register(addr, register + index, 1)
+                        if value != expected:
+                            raise Exception(
+                                f"FLASH_IMAGE compare failed at line {line_number}, "
+                                f"reg={register + index:#x}: expected {expected:#x}, "
+                                f"got {value}")
+                elif command == "X":
+                    time.sleep(int(tokens[0], 16) / 1000.0)
+                else:
+                    raise Exception(f"Unknown FLASH_IMAGE command '{command}' "
+                                    f"at line {line_number}")
+
+                # The chip needs a moment between lines to digest the last one.
+                time.sleep(0.2)
+
+        result.response = str(total_writes)
+        result.result = "PASS"
+        result.info = (f"FLASH_IMAGE wrote {total_writes} bytes from {file_name} "
+                       f"(addr={addr:#x})")
+
+    def _flash_stream_path(self, file_name):
+        """The .fs a FLASH_IMAGE step names: beside its step table, else config\\flash_stream\\.
+
+        A program that ships its own image keeps it next to its table, the way its
+        pictures are kept; the shared folder is for an image several programs flash.
+        """
+        candidates = []
+        try:
+            candidates += self._program_folders()
+        except Exception:
+            pass
+        candidates.append(paths.resolve_app_path(FLASH_STREAM_FOLDER))
+        for folder in candidates:
+            path = folder / file_name
+            if path.is_file():
+                return path
+        raise Exception(f"Flash stream file not found: {file_name} - looked in "
+                        + '; '.join(str(folder) for folder in candidates))
+
+    def _run_check_pf_step(self, step, result, limits=None):
+        """Report one BQ permanent-fail flag: 0 (not triggered) or 1 (triggered)."""
+        addr, adapter = self._bq_chip(step, "CHECK_PF")
+        code = (step.command or "").strip().upper()
+        flag = self.PF_BITS.get(code)
+        if flag is None:
+            raise Exception(f"CHECK_PF unknown code: '{code}'. "
+                            f"Supported: {', '.join(sorted(self.PF_BITS))}")
+
+        register, bit = flag
+        raw = adapter.read_register(addr, register, 1)
+        if raw is None:
+            raise Exception(f"CHECK_PF read failed at reg={register:#x}")
+        triggered = (raw >> bit) & 0x01
+
+        result.response = str(triggered)
+        result.measurement_items = [code]
+        result.measurement_values = [triggered]
+        result.measurement_units = [""]
+        result.lower_limits = [None]
+        result.upper_limits = [None]
+        result.metadata["all_measurements"] = [
+            {"item": code, "unit": "", "value": triggered,
+             "lower_limit": None, "higher_limit": None}
+        ]
+        result.result = "PASS"
+        result.info = f"CHECK_PF {code}=" \
+                      f"{'TRIGGERED' if triggered else 'OK'} (raw=0x{raw:02X})"
+        if step.pass_criteria and any(c.strip() for c in step.pass_criteria):
+            # The tables write '==1' to mean "this flag must not be set"; BTS left the
+            # criterion unjudged, which would pass a triggered flag.
+            eval_data = self._evaluate_step(step, result.response, limits)
+            result.result = eval_data["result"]
+            result.info = eval_data["info"]
+
+    def _run_check_safety_a_step(self, step, result, limits=None):
+        """Report one BQ safety-A flag across 0x02 (alert) and 0x03 (status): 0 or 1."""
+        addr, adapter = self._bq_chip(step, "CHECK_SAFETY_A")
+        code = (step.command or "").strip().upper()
+        bit = self.SAFETY_A_BITS.get(code)
+        if bit is None:
+            raise Exception(f"CHECK_SAFETY_A unknown code: '{code}'. "
+                            f"Supported: {', '.join(sorted(self.SAFETY_A_BITS))}")
+
+        alert = adapter.read_register(addr, 0x02, 1)
+        if alert is None:
+            raise Exception("CHECK_SAFETY_A read failed at reg=0x02")
+        status = adapter.read_register(addr, 0x03, 1)
+        if status is None:
+            raise Exception("CHECK_SAFETY_A read failed at reg=0x03")
+        triggered = 1 if ((alert >> bit) & 0x01) or ((status >> bit) & 0x01) else 0
+
+        result.response = str(triggered)
+        result.measurement_items = [code]
+        result.measurement_values = [triggered]
+        result.measurement_units = [""]
+        result.lower_limits = [None]
+        result.upper_limits = [None]
+        result.metadata["all_measurements"] = [
+            {"item": code, "unit": "", "value": triggered,
+             "lower_limit": None, "higher_limit": None}
+        ]
+        result.result = "PASS"
+        result.info = (f"CHECK_SAFETY_A {code}={'TRIGGERED' if triggered else 'OK'} "
+                       f"(alert=0x{alert:02X}, status=0x{status:02X})")
+        if step.pass_criteria and any(c.strip() for c in step.pass_criteria):
+            eval_data = self._evaluate_step(step, result.response, limits)
+            result.result = eval_data["result"]
+            result.info = eval_data["info"]
+
+    def _run_get_raw_adc_step(self, step, result, limits=None):
+        """Average five raw ADC counts of the chip's current channel."""
+        addr, adapter = self._bq_chip(step, "GET_RAW_ADC")
+        write_reg, read_reg = self._bq_registers(addr, adapter, "GET_RAW_ADC")
+
+        raw_total = 0
+        for _ in range(5):
+            write_reg(0x3E, 0x81)
+            write_reg(0x3F, 0xF0)
+            time.sleep(0.5)
+            raw = read_reg(0x43, 2)
+            if raw >= 0x8000:
+                raw -= 0x10000
+            raw_total += raw
+        avg_raw_adc = raw_total // 5
+
+        result.response = str(avg_raw_adc)
+        result.measurement_items = ["AvgRawAdc"]
+        result.measurement_values = [avg_raw_adc]
+        result.measurement_units = [""]
+        result.lower_limits = [None]
+        result.upper_limits = [None]
+        result.metadata["all_measurements"] = [
+            {"item": "AvgRawAdc", "unit": "", "value": avg_raw_adc,
+             "lower_limit": None, "higher_limit": None}
+        ]
+        result.result = "PASS"
+        result.info = f"GET_RAW_ADC avg_raw_adc={avg_raw_adc}"
+
+    @staticmethod
+    def _parse_get_adc_command(command):
+        """'sensor,samples,interval_sec' -> (sensor, samples, interval_sec).
+
+        The last two may be left out and default to 5 samples a second apart.
+        """
+        parts = [part.strip() for part in (command or "").split(",")]
+        if not parts[0] or len(parts) > 3 or any(not part for part in parts):
+            raise Exception("GET_ADC format: 'sensor,samples,interval_sec' "
+                            "(e.g. 'cell_4,5,1')")
+        try:
+            samples = int(parts[1]) if len(parts) > 1 else 5
+            interval_sec = float(parts[2]) if len(parts) > 2 else 1.0
+        except ValueError:
+            raise Exception(f"GET_ADC invalid samples/interval in: '{command}'")
+        if samples < 1:
+            raise Exception(f"GET_ADC requires samples >= 1 (got {samples})")
+        if interval_sec < 0:
+            raise Exception(f"GET_ADC requires interval_sec >= 0 (got {interval_sec})")
+        return parts[0], samples, interval_sec
+
+    def _run_get_adc_step(self, step, result, limits=None):
+        """Average the raw ADC of one cell/Pack/TOS/LD sensor on the BQ76952.
+
+        The reading is what a later voltage calibration computes its gain from, so
+        it is kept as this step's measurement.
+        """
+        addr, adapter = self._bq_chip(step, "GET_ADC")
+        if addr != 0x08:
+            raise Exception("GET_ADC is only available for Device='MCP:0x08'")
+
+        sensor_text, samples, interval_sec = self._parse_get_adc_command(step.command)
+        cell_no, pack_sensor = self._resolve_volt_sensor("GET_ADC", sensor_text)
+        sensor_name = f"cell_{cell_no}" if cell_no is not None else sensor_text.lower()
+        write_reg, read_reg = self._bq_registers(addr, adapter, "GET_ADC")
+
+        if cell_no is not None:
+            # Cell: 24-bit ADC, addressed the same way CAL_VOL addresses it.
+            write_reg(0x3E, 0x71 + (cell_no - 1) // 4)
+            write_reg(0x3F, 0x00)
+            read_addr = 0x40 + ((cell_no - 1) % 4) * 8
+            read_len, sign_bit, sign_offset = 4, 0x80000000, 0x100000000
+        else:
+            write_reg(0x3E, 0x81)
+            write_reg(0x3F, 0xF0)
+            read_addr = pack_sensor["read_addr"]
+            read_len, sign_bit, sign_offset = 2, 0x8000, 0x10000
+        time.sleep(0.1)
+
+        def read_raw():
+            value = read_reg(read_addr, read_len)
+            return value - sign_offset if value >= sign_bit else value
+
+        avg_raw_voltage = self._sample_avg_raw_voltage(read_raw, samples, interval_sec)
+
+        result.response = str(avg_raw_voltage)
+        result.measurement_items = [sensor_name]
+        result.measurement_values = [avg_raw_voltage]
+        result.measurement_units = [""]
+        result.lower_limits = [None]
+        result.upper_limits = [None]
+        result.metadata["all_measurements"] = [
+            {"item": sensor_name, "unit": "", "value": avg_raw_voltage,
+             "lower_limit": None, "higher_limit": None}
+        ]
+        result.result = "PASS"
+        result.info = (f"GET_ADC {sensor_name} avg_raw_voltage={avg_raw_voltage:.2f} "
+                       f"(samples={samples}, interval={interval_sec}s)")
+
+    # -- BQ calibration --------------------------------------------------
+
+    def _sample_avg_raw_voltage(self, read_raw, samples=5, interval_sec=1.0):
+        """Average `samples` raw readings from `read_raw`, `interval_sec` apart."""
+        values = []
+        for _ in range(samples):
+            values.append(read_raw())
+            time.sleep(interval_sec)
+        return sum(values) / len(values)
+
+    def _resolve_applied_voltage(self, action, voltage_text):
+        """An applied voltage in volts: a literal or a '[StepNumber]' reference."""
+        text = (voltage_text or "").strip()
+        if re.fullmatch(r'\[(\d+)\]', text):
+            value, _measurement = expr.resolve_measurement_reference(self._active_run, text)
+            return value
+        try:
+            return float(text)
+        except ValueError:
+            raise Exception(f"{action} invalid voltage: '{text}'")
+
+    def _resolve_get_adc_average(self, action, adc_text):
+        """The raw ADC a prior GET_ADC measured, named by a reference or the latest one."""
+        reference = adc_text or self._latest_get_adc_reference(action)
+        try:
+            value, _measurement = expr.resolve_measurement_reference(self._active_run,
+                                                                    reference)
+        except Exception as exc:
+            raise Exception(f"{action} requires a [StepNumber] reference to a prior "
+                            f"GET_ADC: {exc}")
+        return float(value)
+
+    def _latest_get_adc_reference(self, action):
+        active_run = self._active_run
+        if active_run is None:
+            raise Exception(f"{action}: no active run available")
+        prior = next((result for result in reversed(active_run.results)
+                      if (result.action or "").upper() == "GET_ADC"), None)
+        if prior is None:
+            raise Exception(f"{action}: no prior GET_ADC step in this run")
+        return f"[{prior.step_number}]"
+
+    def _resolve_volt_sensor(self, action, sensor_name):
+        """A voltage sensor name -> (cell_no, pack_sensor); one of them is always None."""
+        name = (sensor_name or "").strip().lower()
+        cell_match = re.fullmatch(r'cell_(\d+)', name)
+        if cell_match:
+            cell_no = int(cell_match.group(1))
+            if not 1 <= cell_no <= 16:
+                raise Exception(f"{action} cell number out of range: {cell_no}")
+            return cell_no, None
+        pack_sensor = self.VOLT_SENSORS.get(name)
+        if pack_sensor is None:
+            raise Exception(f"{action} unknown sensor: '{name}'. "
+                            "Supported: cell_1..cell_16, pack, tos, ld")
+        return None, pack_sensor
+
+    def _apply_ccgain_calibration(self, action, addr, adapter, sensor_name, cell_no,
+                                  pack_sensor, voltage, adc, result, output_adc=False):
+        """Compute the CC gain for a cell/Pack/TOS/LD sensor, write it and fill result."""
+        if cell_no is not None:
+            ccgain_addr = 0x9180 + (cell_no - 1) * 2
+            # Cells 15 and 16 keep a fixed gain in the reference implementation.
+            cc_gain = 12120 if cell_no in (15, 16) else round(
+                (2 ** 24 * voltage * 1000.0) / adc)
+        else:
+            ccgain_addr = pack_sensor["ccgain_addr"]
+            cc_gain = round((2 ** 16 * voltage * 100.0) / adc)
+
+        ccg_low = cc_gain & 0xFF
+        ccg_high = (cc_gain >> 8) & 0xFF
+        addr_low = ccgain_addr & 0xFF
+        addr_high = (ccgain_addr >> 8) & 0xFF
+        checksum = (~(ccg_low + ccg_high + addr_low + addr_high)) & 0xFF
+        write_reg, _read_reg = self._bq_registers(addr, adapter, action)
+
+        # Enter CONFIG_UPDATE mode.
+        write_reg(0x3E, 0x90)
+        write_reg(0x3F, 0x00)
+        time.sleep(0.5)
+
+        write_reg(0x3E, addr_low)
+        write_reg(0x3F, addr_high)
+        time.sleep(0.5)
+        write_reg(0x40, ccg_low)
+        write_reg(0x41, ccg_high)
+        write_reg(0x60, checksum)
+        write_reg(0x61, 2 + 2 + 2)
+
+        # Exit CONFIG_UPDATE mode.
+        write_reg(0x3E, 0x92)
+        write_reg(0x3F, 0x00)
+        time.sleep(0.5)
+
+        result.response = str(cc_gain)
+        result.measurement_items = [sensor_name]
+        result.measurement_values = [cc_gain]
+        result.measurement_units = [""]
+        result.lower_limits = [None]
+        result.upper_limits = [None]
+        result.metadata["all_measurements"] = [
+            {"item": sensor_name, "unit": "", "value": cc_gain,
+             "lower_limit": None, "higher_limit": None}
+        ]
+        if output_adc:
+            result.measurement_items.append("Adc")
+            result.measurement_values.append(adc)
+            result.measurement_units.append("")
+            result.lower_limits.append(None)
+            result.upper_limits.append(None)
+            result.metadata["all_measurements"].append(
+                {"item": "Adc", "unit": "", "value": adc,
+                 "lower_limit": None, "higher_limit": None})
+        result.result = "PASS"
+        result.info = (f"{action} {sensor_name} voltage={voltage}V, adc={adc}, "
+                       f"cc_gain={cc_gain}")
+
+    def _run_cal_board_offset_step(self, step, result, limits=None):
+        """Run the board offset calibration on the chip the Device column names.
+
+        On the BQ76952 (0x08) this is the zero-current ADC calibration; on the
+        BQ34110 (0x55) it is subcommand 0x09 followed by a wait for BCA/CCA to clear.
+        """
+        addr, adapter = self._bq_chip(step, "CAL_BOARD_OFFSET")
+        if addr == 0x55:
+            self._cal_fg_board_offset(step, result, addr, adapter)
+            return
+        write_reg, read_reg = self._bq_registers(addr, adapter, "CAL_BOARD_OFFSET")
+
+        # Enter Full Access Mode.
+        write_reg(0x3E, 0x14)
+        write_reg(0x3F, 0x04)
+        time.sleep(0.1)
+        write_reg(0x3E, 0x72)
+        write_reg(0x3F, 0x36)
+        time.sleep(0.5)
+        write_reg(0x3E, 0xFF)
+        write_reg(0x3F, 0xFF)
+        time.sleep(0.1)
+        write_reg(0x3E, 0xFF)
+        write_reg(0x3F, 0xFF)
+
+        # Read and average five signed 16-bit ADC counts.
+        raw_total = 0
+        for _ in range(5):
+            write_reg(0x3E, 0x81)
+            write_reg(0x3F, 0xF0)
+            time.sleep(0.5)
+            raw = read_reg(0x43, 2)
+            if raw >= 0x8000:
+                raw -= 0x10000
+            raw_total += raw
+        raw_avg = raw_total // 5
+
+        # Coulomb Counter Offset Samples live in RAM 0x91C6.
+        write_reg(0x3E, 0xC6)
+        write_reg(0x3F, 0x91)
+        offset_samples = read_reg(0x40, 2)
+
+        board_offset = raw_avg * offset_samples
+        data_bytes = board_offset.to_bytes(2, byteorder='little', signed=True)
+
+        # Enter CONFIG_UPDATE mode and write the offset to RAM 0x91C8.
+        write_reg(0x3E, 0x90)
+        write_reg(0x3F, 0x00)
+        time.sleep(0.5)
+
+        write_reg(0x3E, 0xC8)
+        write_reg(0x3F, 0x91)
+        write_reg(0x40, data_bytes[0])
+        write_reg(0x41, data_bytes[1])
+
+        checksum = (~(0x91 + 0xC8 + sum(data_bytes))) & 0xFF
+        write_reg(0x60, checksum)
+        write_reg(0x61, 2 + len(data_bytes) + 2)
+
+        # Exit CONFIG_UPDATE mode, then disable Sleep mode.
+        write_reg(0x3E, 0x92)
+        write_reg(0x3F, 0x00)
+        time.sleep(0.5)
+        write_reg(0x3E, 0x9A)
+        write_reg(0x3F, 0x00)
+
+        result.response = str(board_offset)
+        result.measurement_items = ["BoardOffset"]
+        result.measurement_values = [board_offset]
+        result.measurement_units = [""]
+        result.lower_limits = [None]
+        result.upper_limits = [None]
+        result.metadata["all_measurements"] = [
+            {"item": "BoardOffset", "unit": "", "value": board_offset,
+             "lower_limit": None, "higher_limit": None}
+        ]
+        result.result = "PASS"
+        result.info = (f"CAL_BOARD_OFFSET board_offset={board_offset} "
+                       f"(raw_adc_avg={raw_avg}, offset_samples={offset_samples})")
+
+    def _cal_fg_board_offset(self, step, result, addr, adapter):
+        """BQ34110 board offset: subcommand 0x09, then wait for BCA/CCA."""
+        write_reg, _read_reg = self._bq_registers(addr, adapter, "CAL_BOARD_OFFSET")
+        write_reg(0x3E, 0x09)
+        write_reg(0x3F, 0x00)
+        self._wait_fg_cal_clear(
+            lambda: adapter.read_register(addr, 0x00, 2, byte_order='big'),
+            "CAL_BOARD_OFFSET")
+
+        result.result = "PASS"
+        result.info = "CAL_BOARD_OFFSET board offset calibration complete"
+
+    def _wait_fg_cal_clear(self, read_status, action):
+        """Wait until BCA (bit 4) and CCA (bit 5) of the 0x00 status word clear.
+
+        `read_status` returns the status word already read in the byte order its
+        caller's subcommand uses - 0x00 is big-endian on the BQ34110 here, verified
+        on the bench. The wait is bounded, and gives up as soon as the run is asked
+        to stop, so a chip that never clears cannot hold the worker forever.
+        """
+        deadline = time.monotonic() + FG_CAL_TIMEOUT_SEC
+        while True:
+            if self._should_abort():
+                raise Exception(f"{action} aborted while waiting for BCA/CCA to clear")
+            status = read_status()
+            if status is None:
+                raise Exception(f"{action} could not read the 0x00 status word")
+            if not (status >> 4) & 0x01 and not (status >> 5) & 0x01:
+                return
+            if time.monotonic() >= deadline:
+                raise Exception(f"{action} timed out waiting for BCA/CCA to clear "
+                                f"(0x00=0x{status:04X})")
+            time.sleep(0.5)
+
+    def _run_cal_cc_offset_step(self, step, result, limits=None):
+        """Run the CC offset calibration on the BQ34110 (0x55)."""
+        addr, adapter = self._bq_chip(step, "CAL_CC_OFFSET")
+        if addr != 0x55:
+            raise Exception("CAL_CC_OFFSET is only available for Device='MCP:0x55'")
+        write_reg, _read_reg = self._bq_registers(addr, adapter, "CAL_CC_OFFSET")
+
+        def read_status():
+            """The 0x00 status word, retried while the chip is too busy to answer."""
+            deadline = time.monotonic() + FG_CAL_TIMEOUT_SEC
+            while True:
+                if self._should_abort():
+                    raise Exception("CAL_CC_OFFSET aborted while reading 0x00")
+                value = adapter.read_register(addr, 0x00, 2, byte_order='big')
+                if value is not None:
+                    return value
+                if time.monotonic() >= deadline:
+                    raise Exception("CAL_CC_OFFSET timed out reading the 0x00 status word")
+                time.sleep(0.5)
+
+        write_reg(0x3E, 0x0A)
+        write_reg(0x3F, 0x00)
+        self._wait_fg_cal_clear(read_status, "CAL_CC_OFFSET")
+
+        # Save the offset the chip just measured.
+        write_reg(0x3E, 0x0B)
+        write_reg(0x3F, 0x00)
+
+        result.result = "PASS"
+        result.info = "CAL_CC_OFFSET CC offset calibration complete"
+
+    def _run_cal_ccc_step(self, step, result, limits=None):
+        """Run the CC gain and capacity gain calibration on the chip (0x08).
+
+        The Command column is a '[StepNumber]' reference to a prior GET_RAW_ADC taken
+        at current setting 1; this step reads the counts at setting 2 (1 A) and turns
+        the difference into both gains.
+        """
+        addr, adapter = self._bq_chip(step, "CAL_CCC")
+        try:
+            avg_raw_adc_1, _measurement = expr.resolve_measurement_reference(
+                self._active_run, step.command)
+        except Exception as exc:
+            raise Exception("CAL_CCC requires a [StepNumber] reference to a prior "
+                            f"avg_raw_adc: {exc}")
+        write_reg, read_reg = self._bq_registers(addr, adapter, "CAL_CCC")
+
+        # Read and average five counts at current setting 2 (1 A).
+        raw_total = 0
+        for _ in range(5):
+            write_reg(0x3E, 0x81)
+            write_reg(0x3F, 0xF0)
+            time.sleep(0.5)
+            raw = read_reg(0x43, 2)
+            if raw >= 0x8000:
+                raw -= 0x10000
+            raw_total += raw
+        avg_raw_adc_2 = raw_total // 5
+
+        adc_counts_diff = avg_raw_adc_2 - avg_raw_adc_1
+        if adc_counts_diff == 0:
+            raise Exception("CAL_CCC measured no change in ADC counts between the two "
+                            "current settings")
+        cc_gain = -1000.0 / adc_counts_diff
+        cap_gain = cc_gain * 298261.6178
+
+        cc_bytes = struct.pack('<f', cc_gain)
+        cap_bytes = struct.pack('<f', cap_gain)
+
+        # Enter CONFIG_UPDATE mode.
+        write_reg(0x3E, 0x90)
+        write_reg(0x3F, 0x00)
+        time.sleep(0.5)
+
+        # CC Gain at RAM 0x91A8, Capacity Gain at RAM 0x91AC.
+        for addr_low, addr_high, payload in ((0xA8, 0x91, cc_bytes),
+                                             (0xAC, 0x91, cap_bytes)):
+            write_reg(0x3E, addr_low)
+            write_reg(0x3F, addr_high)
+            for index, byte in enumerate(payload):
+                write_reg(0x40 + index, byte)
+            checksum = (~(addr_low + addr_high + sum(payload))) & 0xFF
+            write_reg(0x60, checksum)
+            write_reg(0x61, 2 + len(payload) + 2)
+
+        # Exit CONFIG_UPDATE mode, then disable Sleep mode.
+        write_reg(0x3E, 0x92)
+        write_reg(0x3F, 0x00)
+        time.sleep(0.5)
+        write_reg(0x3E, 0x9A)
+        write_reg(0x3F, 0x00)
+
+        result.response = f"cc_gain={cc_gain:.6f}, cap_gain={cap_gain:.6f}"
+        result.measurement_items = ["CCGain", "CapacityGain"]
+        result.measurement_values = [cc_gain, cap_gain]
+        result.measurement_units = ["", ""]
+        result.lower_limits = [None, None]
+        result.upper_limits = [None, None]
+        result.metadata["all_measurements"] = [
+            {"item": "CCGain", "unit": "", "value": cc_gain,
+             "lower_limit": None, "higher_limit": None},
+            {"item": "CapacityGain", "unit": "", "value": cap_gain,
+             "lower_limit": None, "higher_limit": None},
+        ]
+        result.result = "PASS"
+        result.info = (f"CAL_CCC cc_gain={cc_gain:.6f}, cap_gain={cap_gain:.6f} "
+                       f"(avg_raw_adc_2={avg_raw_adc_2}, "
+                       f"adc_counts_diff={adc_counts_diff})")
+
+    def _run_cal_temp_step(self, step, result, limits=None):
+        """Calibrate a temperature sensor: 'sensor,reference_temp'.
+
+        The reference is a Celsius literal or a '[StepNumber]' reference. The sensors
+        are TS1/TS2/TS3/IntTemp/ALERT/HDQ/CFETOFF/DFETOFF/DCHG/DDSG on the BQ76952,
+        and IntTemp/ExtTemp on the BQ34110.
+        """
+        addr, adapter = self._bq_chip(step, "CAL_TEMP")
+        if addr == 0x55:
+            self._cal_fg_temp(step, result, addr, adapter)
+            return
+
+        parts = [part.strip() for part in (step.command or "").split(",")]
+        if len(parts) != 2 or not parts[0] or not parts[1]:
+            raise Exception("CAL_TEMP format: 'sensor,reference_temp' "
+                            "(e.g. 'TS3,25.5' or 'TS3,[3]')")
+
+        sensor_name = parts[0]
+        sensor = self.TEMP_SENSORS.get(sensor_name.upper())
+        if sensor is None:
+            raise Exception(f"CAL_TEMP unknown sensor: '{sensor_name}'. Supported: "
+                            f"{', '.join(sorted(self.TEMP_SENSORS))}")
+
+        temp_text = parts[1]
+        if re.fullmatch(r'\[(\d+)\]', temp_text):
+            reference_temp, _measurement = expr.resolve_measurement_reference(
+                self._active_run, temp_text)
+        else:
+            try:
+                reference_temp = float(temp_text)
+            except ValueError:
+                raise Exception(f"CAL_TEMP invalid reference_temp: '{temp_text}'")
+
+        write_reg, read_reg = self._bq_registers(addr, adapter, "CAL_TEMP")
+
+        measured_temp = read_reg(sensor["reading"], 2) / 10 - 273.15
+        temp_diff = int(round((reference_temp - measured_temp) * 10))
+
+        calibration = sensor["calibration"]
+        addr_low = calibration & 0xFF
+        addr_high = (calibration >> 8) & 0xFF
+        checksum = (~(temp_diff + addr_low + addr_high)) & 0xFF
+
+        write_reg(0x3E, addr_low)
+        write_reg(0x3F, addr_high)
+        time.sleep(0.5)
+        write_reg(0x40, temp_diff & 0xFF)
+        write_reg(0x60, checksum)
+        write_reg(0x61, 2 + 1 + 2)
+        time.sleep(1)
+
+        calibrated_temp = read_reg(sensor["reading"], 2) / 10 - 273.15
+
+        result.response = f"{calibrated_temp:.2f}"
+        result.measurement_items = [sensor_name]
+        result.measurement_values = [calibrated_temp]
+        result.measurement_units = ["C"]
+        result.lower_limits = [None]
+        result.upper_limits = [None]
+        result.metadata["all_measurements"] = [
+            {"item": sensor_name, "unit": "C", "value": calibrated_temp,
+             "lower_limit": None, "higher_limit": None}
+        ]
+        result.result = "PASS"
+        result.info = (f"CAL_TEMP {sensor_name} reference={reference_temp} C, "
+                       f"measured={measured_temp:.2f} C, "
+                       f"calibrated={calibrated_temp:.2f} C")
+
+    def _cal_fg_temp(self, step, result, addr, adapter):
+        """BQ34110 temperature calibration for IntTemp/ExtTemp."""
+        parts = [part.strip() for part in (step.command or "").split(",")]
+        if len(parts) != 2 or not parts[0] or not parts[1]:
+            raise Exception("CAL_TEMP format: 'sensor,reference_temp' "
+                            "(e.g. 'IntTemp,25.5')")
+
+        sensor_name = parts[0]
+        sensor = self.FG_TEMP_SENSORS.get(sensor_name.upper())
+        if sensor is None:
+            raise Exception(f"CAL_TEMP unknown sensor: '{sensor_name}'. Supported: "
+                            f"{', '.join(sorted(self.FG_TEMP_SENSORS))}")
+
+        temp_text = parts[1]
+        if re.fullmatch(r'\[(\d+)\]', temp_text):
+            actual_temp, _measurement = expr.resolve_measurement_reference(
+                self._active_run, temp_text)
+        else:
+            try:
+                actual_temp = float(temp_text)
+            except ValueError:
+                raise Exception(f"CAL_TEMP invalid reference_temp: '{temp_text}'")
+
+        write_reg, read_reg = self._bq_registers(addr, adapter, "CAL_TEMP")
+
+        measured_list = []
+        for _ in range(5):
+            measured_list.append((read_reg(sensor["raw_count_reg"], 2) - 2731.5) / 10.0)
+            time.sleep(0.5)
+        measured = sum(measured_list) / len(measured_list)
+
+        temp_offset = round((actual_temp - measured) * 10) & 0xFF
+        calibration_reg = sensor["calibration_reg"]
+        cal_low = calibration_reg & 0xFF
+        cal_high = (calibration_reg >> 8) & 0xFF
+        checksum = (~(temp_offset + cal_low + cal_high)) & 0xFF
+
+        write_reg(0x3E, cal_low)
+        write_reg(0x3F, cal_high)
+        time.sleep(0.5)
+        write_reg(0x40, temp_offset)
+        write_reg(0x60, checksum)
+        write_reg(0x61, 0x05)
+        time.sleep(0.5)
+
+        result.response = f"{measured:.2f}"
+        result.measurement_items = [sensor_name]
+        result.measurement_values = [measured]
+        result.measurement_units = ["C"]
+        result.lower_limits = [None]
+        result.upper_limits = [None]
+        result.metadata["all_measurements"] = [
+            {"item": sensor_name, "unit": "C", "value": measured,
+             "lower_limit": None, "higher_limit": None}
+        ]
+        result.result = "PASS"
+        result.info = (f"CAL_TEMP {sensor_name} actual={actual_temp} C, "
+                       f"measured={measured:.2f} C")
+
+    def _run_cal_vol_step(self, step, result, limits=None):
+        """Calibrate a voltage on the chip the Device column names.
+
+        On the BQ34110 (0x55) this calibrates the voltage divider and the command is
+        the applied voltage in volts. On the BQ76952 (0x08) it calibrates one
+        cell/Pack/TOS/LD sensor: 'sensor,voltage_v'.
+        """
+        addr, adapter = self._bq_chip(step, "CAL_VOL")
+        if addr not in (0x08, 0x55):
+            raise Exception("CAL_VOL is only available for Device='MCP:0x08' "
+                            "or 'MCP:0x55'")
+        if addr == 0x55:
+            self._cal_fg_voltage_divider(step, result, addr, adapter)
+            return
+
+        parts = [part.strip() for part in (step.command or "").split(",")]
+        if len(parts) != 2 or not parts[0] or not parts[1]:
+            raise Exception("CAL_VOL format on MCP:0x08: 'sensor,voltage_v' "
+                            "(e.g. 'cell_1,3.0' or 'pack,48.0')")
+        sensor_name = parts[0].lower()
+        voltage = self._resolve_applied_voltage("CAL_VOL", parts[1])
+        cell_no, pack_sensor = self._resolve_volt_sensor("CAL_VOL", sensor_name)
+        write_reg, read_reg = self._bq_registers(addr, adapter, "CAL_VOL")
+
+        if cell_no is not None:
+            # Cell: 24-bit ADC, voltage in mV. The five samples are taken again while
+            # they scatter by more than 2% - a gain computed from a moving reading is
+            # worse than none.
+            read_addr = 0x40 + ((cell_no - 1) % 4) * 8
+            write_reg(0x3E, 0x71 + (cell_no - 1) // 4)
+            write_reg(0x3F, 0x00)
+            time.sleep(0.1)
+            samples = []
+            while not samples:
+                if self._should_abort():
+                    raise Exception("CAL_VOL aborted while sampling the cell ADC")
+                samples = [read_reg(read_addr, 4) for _ in range(5)]
+                mean = statistics.mean(samples)
+                if mean and 100 * statistics.pstdev(samples) / mean > 0.02:
+                    samples = []
+            adc = sum(samples) // len(samples)
+            if adc >= 0x80000000:
+                adc -= 0x100000000
+        else:
+            # Pack/TOS/LD: 16-bit ADC.
+            write_reg(0x3E, 0x81)
+            write_reg(0x3F, 0xF0)
+            time.sleep(0.1)
+            adc = read_reg(pack_sensor["read_addr"], 2)
+            if adc >= 0x8000:
+                adc -= 0x10000
+
+        self._apply_ccgain_calibration("CAL_VOL", addr, adapter, sensor_name, cell_no,
+                                       pack_sensor, voltage, adc, result, output_adc=True)
+
+    def _cal_fg_voltage_divider(self, step, result, addr, adapter):
+        """Calibrate the BQ34110 voltage divider; the command is the applied voltage."""
+        voltage_applied = 1000 * self._resolve_applied_voltage("CAL_VOL", step.command)
+        write_reg, read_reg = self._bq_registers(addr, adapter, "CAL_VOL")
+
+        avg_raw_voltage = self._sample_avg_raw_voltage(lambda: read_reg(0x7C, 2))
+
+        # The divider currently in DF 0x4010.
+        write_reg(0x3E, 0x10)
+        write_reg(0x3F, 0x40)
+        current_divider = read_reg(0x40, 2, byte_order='big')
+
+        new_divider = int((current_divider * voltage_applied) / avg_raw_voltage)
+        low = new_divider & 0xFF
+        high = (new_divider >> 8) & 0xFF
+        write_reg(0x3E, 0x10)
+        write_reg(0x3F, 0x40)
+        time.sleep(0.5)
+        write_reg(0x40, high)
+        write_reg(0x41, low)
+        checksum = (~((low + high + 0x10 + 0x40) & 0xFF)) & 0xFF
+        write_reg(0x60, checksum)
+        write_reg(0x61, 0x06)
+
+        result.response = str(new_divider)
+        result.measurement_items = ["VoltageDivider"]
+        result.measurement_values = [new_divider]
+        result.measurement_units = [""]
+        result.lower_limits = [None]
+        result.upper_limits = [None]
+        result.metadata["all_measurements"] = [
+            {"item": "VoltageDivider", "unit": "", "value": new_divider,
+             "lower_limit": None, "higher_limit": None}
+        ]
+        result.result = "PASS"
+        result.info = (f"CAL_VOL new_voltage_divider={new_divider} "
+                       f"(avg_raw_voltage={avg_raw_voltage:.2f})")
+
+    @staticmethod
+    def _float_to_bq34110_f4(value):
+        """Convert a float to the BQ34110's proprietary F4 format (four bytes)."""
+        if value == 0:
+            return [0x00, 0x00, 0x00, 0x00]
+        number = float(value)
+        sign = 0
+        if number < 0:
+            sign = 1
+            number = -number
+
+        scaled = number * (1 + 2 ** -25)
+        exponent = 0
+        if scaled < 0.5:
+            while scaled < 0.5:
+                scaled *= 2
+                exponent -= 1
+        elif scaled >= 1.0:
+            while scaled >= 1.0:
+                scaled /= 2
+                exponent += 1
+        exponent = max(-128, min(127, exponent))
+
+        scaled *= 2 ** 8
+        byte2 = int(scaled)
+        scaled = 256 * (scaled - byte2)
+        byte1 = int(scaled)
+        scaled = 256 * (scaled - byte1)
+        byte0 = int(scaled)
+
+        byte2 &= 0x7F
+        if sign:
+            byte2 |= 0x80
+        return [exponent + 128, byte2, byte1, byte0]
+
+    def _run_cal_curr_step(self, step, result, limits=None):
+        """Calibrate the CC gain and CC delta on the BQ34110 (0x55).
+
+        The command is the applied current in amperes, or a '[StepNumber]' reference.
+        """
+        addr, adapter = self._bq_chip(step, "CAL_CURR")
+        if addr != 0x55:
+            raise Exception("CAL_CURR is only available for Device='MCP:0x55'")
+
+        current_text = (step.command or "").strip()
+        if re.fullmatch(r'\[(\d+)\]', current_text):
+            applied_current, _measurement = expr.resolve_measurement_reference(
+                self._active_run, current_text)
+        else:
+            try:
+                applied_current = float(current_text)
+            except ValueError:
+                raise Exception(f"CAL_CURR invalid applied current: '{current_text}'")
+
+        write_reg, read_reg = self._bq_registers(addr, adapter, "CAL_CURR")
+
+        def read_df_int16(address):
+            write_reg(0x3E, address & 0xFF)
+            write_reg(0x3F, (address >> 8) & 0xFF)
+            value = read_reg(0x40, 2, byte_order='big')
+            return value - 0x10000 if value >= 0x8000 else value
+
+        def read_df_int8(address):
+            write_reg(0x3E, address & 0xFF)
+            write_reg(0x3F, (address >> 8) & 0xFF)
+            value = read_reg(0x40, 1)
+            return value - 0x100 if value >= 0x80 else value
+
+        def write_df_block(address, data_bytes):
+            addr_low = address & 0xFF
+            addr_high = (address >> 8) & 0xFF
+            write_reg(0x3E, addr_low)
+            write_reg(0x3F, addr_high)
+            for index, byte in enumerate(data_bytes):
+                write_reg(0x40 + index, byte)
+            checksum = (~((addr_low + addr_high + sum(data_bytes)) & 0xFF)) & 0xFF
+            write_reg(0x60, checksum)
+            write_reg(0x61, 0x08)
+            time.sleep(0.1)
+
+        # Average five signed 16-bit current samples.
+        samples = []
+        for _ in range(5):
+            raw = read_reg(0x7A, 2)
+            samples.append(raw - 0x10000 if raw >= 0x8000 else raw)
+            time.sleep(1)
+        avg_raw_current = sum(samples) / len(samples)
+
+        cc_offset = read_df_int16(0x4008)
+        board_offset = read_df_int8(0x400C) / 1000.0
+
+        compensated_raw = avg_raw_current - (cc_offset + board_offset) / 16
+        if compensated_raw != 0:
+            cc_gain = applied_current / compensated_raw
+        else:
+            cc_gain = applied_current / avg_raw_current
+        cc_delta = cc_gain * 1193046.0
+
+        write_df_block(0x4000, self._float_to_bq34110_f4(cc_gain))
+        write_df_block(0x4004, self._float_to_bq34110_f4(cc_delta))
+
+        result.response = f"cc_gain={cc_gain:.6f}, cc_delta={cc_delta:.6f}"
+        result.measurement_items = ["CCGain", "CCDelta"]
+        result.measurement_values = [cc_gain, cc_delta]
+        result.measurement_units = ["", ""]
+        result.lower_limits = [None, None]
+        result.upper_limits = [None, None]
+        result.metadata["all_measurements"] = [
+            {"item": "CCGain", "unit": "", "value": cc_gain,
+             "lower_limit": None, "higher_limit": None},
+            {"item": "CCDelta", "unit": "", "value": cc_delta,
+             "lower_limit": None, "higher_limit": None},
+        ]
+        result.result = "PASS"
+        result.info = (f"CAL_CURR cc_gain={cc_gain:.6f}, cc_delta={cc_delta:.6f}")
 
     # -- waiting for a device to be plugged in ---------------------------
 

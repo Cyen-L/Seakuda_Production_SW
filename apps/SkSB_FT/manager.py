@@ -1,9 +1,9 @@
 """Device discovery, connection and health checks for the FT station.
 
 Trimmed from BTS's DeviceManager: only the device families the FT programs use
-are recognised - serial/VISA instruments (DMM/PSU/ELD/UPS) and the MCP2221 I2C
-bridge. The relay boxes, BPS/CAN supplies, RMC and DSP flashing are not part of
-this station, so they are not here.
+are recognised - serial/VISA instruments (DMM/PSU/ELD/PWA/UPS), the MCP2221 I2C
+bridge and the BPS supplies on the CAN bus. The relay boxes, RMC and DSP flashing
+are not part of this station, so they are not here.
 
 This module is Qt-free: it does blocking I/O and is driven from a worker thread
 by station.py.
@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 import serial
 import serial.tools.list_ports
 
+import bps
 import expressions
 import usb_ids
 from devices import (DeviceAdapter, MCPService, ModbusRelayAdapter, USBRelay8Adapter,
@@ -32,8 +33,12 @@ except Exception:  # pragma: no cover
 # GSC is a general serial controller: it takes commands and answers none, so it is
 # known from its port (USB ids) or its name, never by asking it who it is. LCD_DATA
 # is the LCD module's own data channel: the same shape of silent board, on a port
-# of its own.
-DEVICE_TYPES = ("DMM", "UPS", "PSU", "ELD", "LCD", "LCD_DATA", "RLB", "GSC")
+# of its own. PWA is a power analyser (AC volts, watts, frequency in one reading);
+# RMC is the relay controller board, which takes 'ON6'/'OFF_ALL'/'TEMP' as text;
+# BPS is a bidirectional supply that answers raw command codes on a CAN channel and
+# has no port at all.
+DEVICE_TYPES = ("DMM", "UPS", "PSU", "ELD", "PWA", "LCD", "LCD_DATA", "RLB", "RMC",
+                "GSC", "BPS")
 
 # (manufacturer, model, device type) recognised on a port that identifies itself.
 # The USB relay boards are a special case: they have no port and do not answer
@@ -75,8 +80,9 @@ AUTO_CONNECT_VID_PID = {
 # from the port descriptor instead, and the health check only touches the port.
 # GSC is the same shape of device pinned outright in [devices]: a voltage controller
 # or the like, which only ever needs the port to be there. LCD_DATA is the LCD's data
-# channel: the same board, so the same rule.
-NO_IDENTIFICATION_TYPES = frozenset({"LCD", "LCD_DATA", "GSC"})
+# channel: the same board, so the same rule. RMC is a relay controller sketch: it
+# would answer '*IDN?' with an error line and treat the question as a command.
+NO_IDENTIFICATION_TYPES = frozenset({"LCD", "LCD_DATA", "GSC", "RMC"})
 
 # Baud rates tried while identifying a serial port. Only the two rates this station's
 # instruments speak: every rate costs a timeout on a port that stays silent, and a
@@ -88,11 +94,17 @@ DEFAULT_PARAMS = {
     "UPS": {"baudrate": 9600, "timeout": 1.0},
     "PSU": {"baudrate": 9600, "timeout": 1.0},
     "ELD": {"baudrate": 9600, "timeout": 1.0},
+    "PWA": {"baudrate": 9600, "timeout": 1.0},
     "LCD": {"baudrate": 9600, "timeout": 1.0},
     "LCD_DATA": {"baudrate": 9600, "timeout": 1.0},
     "GSC": {"baudrate": 9600, "timeout": 1.0},
+    "RMC": {"baudrate": 9600, "timeout": 1.0},
     "MCP": {"i2c_speed": 100000},
     "RLB": {"channels": 8},
+    # A BPS lives on a PCAN channel rather than a port; the channel is what its
+    # "port" holds, and the supply's own address is the low three bits of the CAN id.
+    "BPS": {"interface": "pcan", "channel": "PCAN_USBBUS1", "address": 0,
+            "bitrate": 250000, "timeout": 1.0},
 }
 
 # How long an identification probe waits for a reply before trying the next baud.
@@ -114,7 +126,8 @@ def token_type(token: str):
         return "LCD_DATA"
     for key, device_type in (("dmm", "DMM"), ("ups", "UPS"), ("psu", "PSU"),
                              ("eld", "ELD"), ("pwa", "PWA"), ("lcd", "LCD"),
-                             ("rlb", "RLB"), ("gsc", "GSC")):
+                             ("rlb", "RLB"), ("gsc", "GSC"), ("bps", "BPS"),
+                             ("rmc", "RMC")):
         if key in normalized:
             return device_type
     return None
@@ -122,6 +135,22 @@ def token_type(token: str):
 
 def is_mcp_token(token: str) -> bool:
     return (token or '').strip().upper().startswith("MCP")
+
+
+def relay_channel_count(name: str, default: int = 8) -> int:
+    """How many channels a relay board has, read from the name a rig gives it.
+
+    A rig names its boards by what they are (RLB32-1, RLB8-2), and a command for
+    channel 20 is refused by an 8-channel board - while devices.csv has no column to
+    say how many there are. A name without a count keeps the type's default, so
+    RLB1 (board one) stays an 8-channel board.
+    """
+    match = re.search(r'rlb\s*(\d+)[-_]', (name or '').strip().lower())
+    if match:
+        channels = int(match.group(1))
+        if channels > 0:
+            return channels
+    return default
 
 
 class DeviceManager:
@@ -330,6 +359,33 @@ class DeviceManager:
             self.log(f"[Devices] {name} connected (relay board on {port})", "INFO")
             return True
 
+        if device_type == "BPS":
+            # 'port' is the PCAN channel here, not a serial port: the supply is
+            # registered now and opened per step by the step that talks to it, so two
+            # supplies on one channel never hold the bus at the same time.
+            adapter = bps.BPSAdapter(
+                name,
+                log_fn=lambda message: self.log(f"[Devices] {message}"),
+                interface=params.get('interface', 'pcan'),
+                channel=port,
+                address=int(params.get('address', 0)),
+                bitrate=int(params.get('bitrate', 250000)),
+                timeout=float(params.get('timeout', 1.0)),
+            )
+            try:
+                adapter.open(port)
+                model = adapter.model_suffix()
+            except Exception as exc:
+                self.log(f"[Devices] {name} failed to open CAN channel {port}: {exc}",
+                         "WARNING")
+                adapter.close()
+                return False
+            adapter.close()
+            self.adapters[name] = adapter
+            self.types[name] = device_type
+            self.log(f"[Devices] {name} connected on {port} (BPS-{model or '?'})", "INFO")
+            return True
+
         adapter = DeviceAdapter(
             name,
             manufacturer=info.get('manufacturer', 'Unknown'),
@@ -361,7 +417,7 @@ class DeviceManager:
         def log_fn(message):
             self.log(f"[Devices] {message}")
 
-        channels = int(params.get('channels', 8))
+        channels = relay_channel_count(name, int(params.get('channels', 8)))
         if relay_port_is_modbus(port):
             return ModbusRelayAdapter(
                 name, log_fn=log_fn, channels=channels,
@@ -544,6 +600,19 @@ class DeviceManager:
         if not missing:
             return
 
+        # A BPS has no port to discover: it answers on a PCAN channel, and the model
+        # it reports there is what tells two supplies on one rig apart.
+        for token, device_type in missing:
+            if device_type != "BPS" or token in self.adapters:
+                continue
+            channel = self._bps_channel_for(token)
+            if channel:
+                self.connect_device(token, device_type, channel)
+
+        missing = self._missing_instruments(tokens)
+        if not missing:
+            return
+
         self.refresh_ports()
         pinned = self._pinned_tokens(tokens)
         for token, device_type in missing:
@@ -628,6 +697,30 @@ class DeviceManager:
             if not self.is_connected(token):
                 missing.append((token, device_type))
         return missing
+
+    def _bps_channel_for(self, token: str):
+        """The free PCAN channel holding the supply this token names (BPS-48 -> '48').
+
+        Two supplies on one rig report their model on whichever channel they are
+        wired to, so the token's own suffix is what picks one; a token written
+        without a suffix takes the first channel that answers.
+        """
+        match = re.search(r'(\d+)\s*$', token or '')
+        wanted = match.group(1) if match else None
+        taken = {adapter.channel for adapter in self.adapters.values()
+                 if isinstance(adapter, bps.BPSAdapter)}
+        try:
+            channels = bps.list_channels()
+        except Exception as exc:
+            self.log(f"[Devices] BPS discovery unavailable: {exc}", "WARNING")
+            return None
+        for channel in channels:
+            if channel in taken:
+                continue
+            model = bps.probe_model(channel)
+            if model is not None and (wanted is None or model == wanted):
+                return channel
+        return None
 
     def _find_port_for_type(self, device_type: str):
         """A free port that can serve the wanted type.

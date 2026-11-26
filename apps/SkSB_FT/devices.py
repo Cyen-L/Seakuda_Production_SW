@@ -23,10 +23,16 @@ try:
 except Exception:  # pragma: no cover - a rig without VISA still drives serial devices
     pyvisa = None
 
+class _NoSuchError(Exception):
+    """Stands in for EasyMCP2221's NotAckError when the package is absent."""
+
+
 try:
     import EasyMCP2221
+    from EasyMCP2221 import NotAckError as MCP_NOT_ACK
 except Exception:  # pragma: no cover - a rig without an MCP2221 still runs
     EasyMCP2221 = None
+    MCP_NOT_ACK = _NoSuchError
 
 
 # ----------------------------------------------------------------------
@@ -852,6 +858,73 @@ class MCPService:
                      f"error={exc}", "ERROR")
             self._reset_connection()
             return False
+
+    def write_subcommand(self, unit, subcommand) -> bool:
+        """Write a 16-bit subcommand to 0x3E (low byte) and 0x3F (high byte).
+
+        Both bytes go out in one I2C transaction, so the target reads them as one
+        subcommand rather than as two register writes.
+        """
+        if not self._ensure_connected():
+            self.log("[MCPService] Subcommand write rejected: not connected", "ERROR")
+            return False
+        if not isinstance(subcommand, int) or not 0 <= subcommand <= 0xFFFF:
+            raise ValueError(f"MCP subcommand must be 0-0xFFFF, got {subcommand!r}")
+        low = subcommand & 0xFF
+        high = (subcommand >> 8) & 0xFF
+        try:
+            with self._lock:
+                if not self._enabled or self.mcp is None:
+                    return False
+                slave = self._get_or_create_slave(unit)
+                slave.write_register(0x3E, bytes([low, high]))
+            return True
+        except Exception as exc:
+            self.log(f"[MCPService] Subcommand write failed: unit={unit}, "
+                     f"subcommand=0x{subcommand:04X}, error={exc}", "ERROR")
+            self._reset_connection()
+            return False
+
+    def write_register_with_fallback(self, unit, register, data,
+                                     fallback_unit=0x0B) -> bool:
+        """Write a byte, retrying once at fallback_unit when the chip refuses.
+
+        The BQ34110 answers at 0x0B while it is in ROM mode, so a write that is
+        not acknowledged at its normal address is tried there before it counts as
+        a failure.
+        """
+        if not self._ensure_connected():
+            self.log("[MCPService] Write rejected: not connected", "ERROR")
+            return False
+        if not isinstance(data, int) or not 0 <= data <= 0xFF:
+            raise ValueError(f"MCP write data must be a byte (0-255), got {data!r}")
+        for address in (unit, fallback_unit):
+            try:
+                with self._lock:
+                    if not self._enabled or self.mcp is None:
+                        return False
+                    slave = self._get_or_create_slave(address)
+                    slave.write_register(register, data)
+                return True
+            except MCP_NOT_ACK:
+                continue
+        return False
+
+    def read_register_with_fallback(self, unit, register, length, fallback_unit=0x0B):
+        """Read bytes, retrying once at fallback_unit when the chip refuses."""
+        if not self._ensure_connected():
+            return None
+        for address in (unit, fallback_unit):
+            try:
+                with self._lock:
+                    if not self._enabled or self.mcp is None:
+                        return None
+                    slave = self._get_or_create_slave(address)
+                    data = slave.read_register(register, length)
+                return int.from_bytes(data, byteorder='little', signed=False)
+            except MCP_NOT_ACK:
+                continue
+        return None
 
     def shutdown(self):
         self.disable()

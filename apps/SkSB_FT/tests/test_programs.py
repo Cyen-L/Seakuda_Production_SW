@@ -1,0 +1,100 @@
+"""The step tables that ship with the station all load, and every action is handled.
+
+A program that names an action this station has no handler for is refused when it
+is loaded, so this is the check that the actions ported from BTS stayed complete -
+both the loader's list and the runner's registry have to carry every one.
+
+    env\\Scripts\\python.exe -m unittest discover -s apps/SkSB_FT/tests -t apps/SkSB_FT
+"""
+import os
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import loader  # noqa: E402
+import paths  # noqa: E402
+from runner import TestRunner  # noqa: E402
+
+STEP_FOLDER = paths.app_dir() / "test_step"
+
+# functional/905021 is the one program whose limits are still unfilled: no limits
+# file in the repository carries its MB_ values. It loads, and its steps pass
+# unjudged until someone fills them in, so it is named here rather than hidden.
+PENDING_LIMITS = "functional/905021/test_step.csv"
+
+
+def shipped_programs():
+    return sorted(STEP_FOLDER.glob("*/*/test_step.csv"))
+
+
+def limits_beside(steps_path):
+    """The limits file a program is judged by: its own, else the shared one."""
+    own = steps_path.parent / "limits.csv"
+    return own if own.is_file() else STEP_FOLDER / "limits.csv"
+
+
+class ShippedProgramTests(unittest.TestCase):
+    def test_every_program_loads(self):
+        programs = shipped_programs()
+        self.assertTrue(programs, "no step tables were found")
+        for steps_path in programs:
+            name = steps_path.relative_to(STEP_FOLDER).as_posix()
+            with self.subTest(program=name):
+                steps, _limits, _missing = loader.load_program(
+                    steps_path, limits_beside(steps_path))
+                self.assertTrue(any(step.enabled for step in steps),
+                                f"{name} has no enabled step")
+
+    def test_every_program_has_the_limits_it_names(self):
+        for steps_path in shipped_programs():
+            name = steps_path.relative_to(STEP_FOLDER).as_posix()
+            _steps, _limits, missing = loader.load_program(
+                steps_path, limits_beside(steps_path))
+            if name == PENDING_LIMITS:
+                self.assertIn("MB_Pack_Voltage", missing)
+                continue
+            with self.subTest(program=name):
+                self.assertEqual(missing, [])
+
+    def test_every_action_the_loader_accepts_has_a_handler(self):
+        self.assertEqual(loader.SUPPORTED_ACTIONS, set(TestRunner.ACTION_HANDLERS))
+
+    def test_a_device_type_is_named_for_every_installed_program(self):
+        """Every Device token a shipped program uses resolves to a family it drives."""
+        try:
+            import manager
+        except ImportError as exc:  # pyserial/pyvisa live in the station's env
+            self.skipTest(f"the device layer needs its libraries: {exc}")
+
+        for steps_path in shipped_programs():
+            steps, _limits, _missing = loader.load_program(
+                steps_path, limits_beside(steps_path))
+            for token in loader.device_tokens(steps):
+                device_type = manager.token_type(token)
+                with self.subTest(program=steps_path.parent.name, token=token):
+                    if manager.is_mcp_token(token):
+                        self.assertEqual(device_type, "MCP")
+                        continue
+                    self.assertIn(device_type, manager.DEVICE_TYPES)
+
+
+class RelayNameTests(unittest.TestCase):
+    """A relay board's channel count is what its own name says it is."""
+
+    def test_the_name_carries_the_channel_count(self):
+        try:
+            import manager
+        except ImportError as exc:  # pyserial lives in the station's env
+            self.skipTest(f"the device layer needs its libraries: {exc}")
+
+        self.assertEqual(manager.relay_channel_count("RLB32-1"), 32)
+        self.assertEqual(manager.relay_channel_count("RLB8-2"), 8)
+        # 'RLB1' is board one, not a one-channel board.
+        self.assertEqual(manager.relay_channel_count("RLB1"), 8)
+        self.assertEqual(manager.relay_channel_count("RLB"), 8)
+
+
+if __name__ == "__main__":
+    unittest.main()
