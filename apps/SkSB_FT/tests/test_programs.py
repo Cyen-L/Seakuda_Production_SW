@@ -10,6 +10,7 @@ import os
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -132,6 +133,50 @@ class DeviceDiscoveryTests(unittest.TestCase):
         """Its sketch is 115200 on the PC side; at 9600 a read comes back as noise."""
         self.assertEqual(
             self.manager_module.DEFAULT_PARAMS["RMC"]["baudrate"], 115200)
+
+
+class VisaTimeoutTests(unittest.TestCase):
+    """A measurement may take seconds; asking the instrument who it is may not."""
+
+    def setUp(self):
+        try:
+            import devices
+        except ImportError as exc:  # pyserial/pyvisa live in the station's env
+            self.skipTest(f"the device layer needs its libraries: {exc}")
+        self.devices = devices
+
+    def test_a_measurement_gets_seconds_and_a_probe_a_second(self):
+        self.assertEqual(self.devices.VisaBackend.TIMEOUT_MS, 5000)
+        self.assertEqual(self.devices.VisaBackend.PROBE_TIMEOUT_MS, 1000)
+
+    def test_set_timeout_reaches_the_open_resource(self):
+        backend = self.devices.VisaBackend("USB0::TEST::INSTR")
+        backend._conn = SimpleNamespace(timeout=None)
+
+        backend.set_timeout(1000)
+
+        self.assertEqual(backend._conn.timeout, 1000)
+
+    def test_the_health_check_asks_with_the_short_timeout(self):
+        backend = self.devices.VisaBackend("USB0::TEST::INSTR")
+        backend._conn = SimpleNamespace(timeout=self.devices.VisaBackend.TIMEOUT_MS)
+        seen = []
+
+        adapter = self.devices.DeviceAdapter("DMM1", "Rigol Technologies", "DM3058E", "SN")
+        adapter._backend = backend
+
+        def query(_data, delay=0.1):
+            seen.append(backend._conn.timeout)
+            return "Rigol Technologies,DM3058E,SN,1.0"
+
+        adapter.query = query
+
+        connected, _detail = adapter.probe()
+
+        self.assertTrue(connected)
+        self.assertEqual(seen, [self.devices.VisaBackend.PROBE_TIMEOUT_MS])
+        # The measurement allowance is put back for the steps that follow.
+        self.assertEqual(backend._conn.timeout, self.devices.VisaBackend.TIMEOUT_MS)
 
 
 if __name__ == "__main__":

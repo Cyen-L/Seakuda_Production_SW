@@ -137,13 +137,18 @@ fight the step for the same port.
 
 The pass is kept short: the devices are asked at the same time rather than one
 after another, a port that has already said who it is is not interviewed again
-(only silence is retried), and every wait is a fraction of a second - a VISA read
-gives up after one, an identification after 0.2 s per baud rate, and only 9600
-and 115200 are tried.
+(only silence is retried), and every wait in it is a fraction of a second - an
+identification after 0.2 s per baud rate, only 9600 and 115200 tried, and the
+*IDN? that follows gets one second. A step's own read is given longer - 5 s -
+because a measurement the instrument runs itself (:MEASure:RESistance? on an open
+circuit autoranges and integrates for a while) takes seconds, and a shorter wait
+fails the step on its first honest answer.
 
 Auto connect recognises an instrument by manufacturer and model (Rigol DM3058E,
-ITECH IT6154/IT8702, GWInstek APS7100/GPM8213), a USB HID relay board by its
-serial number, and the LCD module by the USB ids of its adapter (1027:24577 for
+ITECH IT6154/IT8702, GWInstek APS7100/GPM8213), the relay controller by the
+Arduino vendor id (0x2341 - Windows calls its port "USB Serial Device", so no
+model name can be matched), a USB HID relay board by its serial number, and the
+LCD module by the USB ids of its adapter (1027:24577 for
 the FTDI one, or 1A86:55D3 for a CH343 one - the same CH343 id the PCBA rig's
 relay board wears, so the token's own type decides which of the two that port
 serves). LCD_DATA, the LCD's own data channel, is an STM32 virtual COM port

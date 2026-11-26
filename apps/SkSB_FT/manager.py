@@ -333,7 +333,8 @@ class DeviceManager:
         if not resource_manager:
             return info
         try:
-            instrument = resource_manager.open_resource(resource, timeout=VisaBackend.TIMEOUT_MS)
+            instrument = resource_manager.open_resource(
+                resource, timeout=VisaBackend.PROBE_TIMEOUT_MS)
             try:
                 parts = instrument.query('*IDN?').split(',')
                 info['manufacturer'] = parts[0] if len(parts) > 0 else ''

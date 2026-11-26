@@ -183,10 +183,15 @@ class SerialBackend:
 class VisaBackend:
     """VISA transport for instruments behind a GPIB/USB-TMC resource."""
 
-    # How long one read may wait. A probe on a silent instrument blocks for exactly
-    # this long, on every health-check cycle, so it stays at a second rather than the
-    # five it used to be.
-    TIMEOUT_MS = 1000
+    # How long one read may wait. A measurement the instrument runs itself takes
+    # seconds: :MEASure:RESistance? on an open circuit autoranges and integrates for
+    # a while, and 5 s is what the tester allowed it. A shorter one fails the step on
+    # the instrument's first honest answer.
+    TIMEOUT_MS = 5000
+
+    # What the health check pays when an instrument has gone silent, so a missing DMM
+    # does not hold up every cycle by the measurement allowance above.
+    PROBE_TIMEOUT_MS = 1000
 
     def __init__(self, resource_name, resource_manager=None):
         self.resource = resource_name
@@ -194,6 +199,7 @@ class VisaBackend:
         # One ResourceManager for the whole application: building a new one per
         # instrument re-scans every VISA layer on Windows and costs about a second.
         self._rm = resource_manager
+        self._timeout_ms = self.TIMEOUT_MS
 
     def open(self):
         if pyvisa is None:
@@ -201,7 +207,13 @@ class VisaBackend:
         if self._rm is None:
             self._rm = pyvisa.ResourceManager()
         self._conn = self._rm.open_resource(self.resource)
-        self._conn.timeout = self.TIMEOUT_MS
+        self._conn.timeout = self._timeout_ms
+
+    def set_timeout(self, timeout_ms):
+        """Change how long a read may wait, for the calls that need a different one."""
+        self._timeout_ms = int(timeout_ms)
+        if self._conn is not None:
+            self._conn.timeout = self._timeout_ms
 
     def close(self):
         if self._conn:
@@ -376,10 +388,18 @@ class DeviceAdapter:
         """
         if not self.identify:
             return self.probe_port()
+        # A silent instrument would otherwise cost the whole measurement allowance on
+        # every health-check cycle, so the question is asked with the short timeout.
+        fast_probe = getattr(self._backend, 'set_timeout', None)
+        if callable(fast_probe):
+            fast_probe(VisaBackend.PROBE_TIMEOUT_MS)
         try:
             response = self.query("*IDN?")
         except Exception as exc:
             return False, str(exc)
+        finally:
+            if callable(fast_probe):
+                fast_probe(VisaBackend.TIMEOUT_MS)
         if response:
             return True, response
         if self.answers_identification:
