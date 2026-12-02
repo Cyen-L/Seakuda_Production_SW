@@ -599,6 +599,110 @@ def test_write_bytes_sends_every_byte_and_no_newline():
     assert sent == [b"\x00\x01\xa0", b"5\n"], sent
 
 
+class _NotAck(Exception):
+    """Stands in for EasyMCP2221's NotAckError: the chip did not answer."""
+
+
+class _FakeChip:
+    """An I2C target whose presence the test script sets."""
+
+    def __init__(self, present):
+        self.present = present
+
+    def is_present(self):
+        return self.present
+
+
+class _FakeBridge:
+    """An MCP2221 handle: 'silent' is a chip that NACKs, 'gone' is a dead USB handle."""
+
+    def __init__(self, failure=None):
+        self.failure = failure
+        self.closed = False
+
+    def go_dead(self):
+        """Windows re-enumerated the device: the handle keeps answering nothing."""
+        self.failure = 'gone'
+
+    def I2C_speed(self, _speed):
+        if self.failure == 'gone':
+            raise OSError("hid device has gone away")
+
+    def I2C_Slave(self, _unit, force=False, reg_bytes=1, reg_byteorder="little"):
+        if self.failure == 'gone':
+            raise OSError("hid device has gone away")
+        return _FakeChip(self.failure != 'silent')
+
+    def close(self):
+        self.closed = True
+
+
+class _FakeEasyMCP:
+    """Stands in for the EasyMCP2221 module, handing out one scripted bridge."""
+
+    def __init__(self, bridge):
+        self.bridge = bridge
+        self.opens = 0
+
+    def Device(self):
+        self.opens += 1
+        if isinstance(self.bridge, Exception):
+            raise self.bridge
+        return self.bridge
+
+
+class _FakeMCPModule:
+    """Swap devices.py's EasyMCP2221 / NotAckError for the test's stand-ins."""
+
+    def __init__(self, bridge):
+        self.fake = _FakeEasyMCP(bridge)
+
+    def __enter__(self):
+        self._easy = devices_module.EasyMCP2221
+        self._notack = devices_module.MCP_NOT_ACK
+        devices_module.EasyMCP2221 = self.fake
+        devices_module.MCP_NOT_ACK = _NotAck
+        return self.fake
+
+    def __exit__(self, *_exc):
+        devices_module.EasyMCP2221 = self._easy
+        devices_module.MCP_NOT_ACK = self._notack
+
+
+def test_a_chip_that_does_not_answer_keeps_the_bridge():
+    """A BMS that is still unpowered is a red row, not a reason to reopen the bridge."""
+    from devices import MCPService
+
+    with _FakeMCPModule(_FakeBridge('silent')) as fake:
+        service = MCPService()
+        service.enable()
+        assert service.check_connection(0x08) is False
+        assert service.is_connected(), "the bridge itself still answers"
+        assert fake.opens == 1
+
+
+def test_a_bridge_that_was_re_enumerated_is_reopened():
+    """Windows replugged the MCP2221; its old handle must not stay in the way."""
+    from devices import MCPService
+
+    logs = []
+    with _FakeMCPModule(_FakeBridge()) as fake:
+        service = MCPService(log_fn=lambda message, level="INFO": logs.append(message))
+        service.enable()
+        assert service.connect(force=True) is True
+        assert service.check_connection(0x08) is True
+
+        fake.bridge.go_dead()
+        assert service.check_connection(0x08) is False
+        assert service.is_connected() is False, "the dead handle was dropped"
+
+        # The device is back on the bus; the next pass opens it again.
+        fake.bridge = _FakeBridge()
+        assert service.check_connection(0x08) is True
+        assert fake.opens == 2
+    assert any("Bridge lost" in message for message in logs), logs
+
+
 if __name__ == '__main__':
     test_an_identified_port_is_not_asked_again()
     test_a_silent_port_is_asked_again_on_the_next_pass()
@@ -632,4 +736,6 @@ if __name__ == '__main__':
     test_a_serial_controller_is_never_asked_who_it_is()
     test_a_serial_controller_is_written_a_line_at_a_time()
     test_the_lcd_health_check_touches_the_port_without_writing()
+    test_a_chip_that_does_not_answer_keeps_the_bridge()
+    test_a_bridge_that_was_re_enumerated_is_reopened()
     print('ALL TESTS PASSED')

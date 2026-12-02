@@ -764,9 +764,20 @@ class MCPService:
             with self._lock:
                 if not self._enabled or self.mcp is None:
                     return False
-                self.mcp.I2C_Slave(unit, reg_bytes=1)
-            return True
-        except Exception:
+                # force=True so a chip that does not answer comes back as False;
+                # a bridge that has gone away still raises (OSError / TimeoutError).
+                slave = self.mcp.I2C_Slave(unit, force=True, reg_bytes=1)
+                return bool(slave.is_present())
+        except MCP_NOT_ACK:
+            return False
+        except Exception as exc:
+            # Windows re-enumerates the MCP2221 (a replug, or a hub reset when the
+            # board is powered) and the old handle then answers nothing: the chip
+            # reads as missing and the panel stays red until the app restarts.
+            # Drop the handle so the next pass opens the device again; this pass
+            # reports the target missing either way.
+            self.log(f"[MCPService] Bridge lost: error={exc}", "WARNING")
+            self._reset_connection()
             return False
 
     def _ensure_connected(self) -> bool:
