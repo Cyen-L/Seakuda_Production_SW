@@ -5,7 +5,7 @@ Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,Pass
 4,1,LCD_DATA,WAIT_DEVICE,Powering up - waiting for the panel|0483:5740;30,,,STOP,,0.1,1,LCD: Power up the data channel,Waits for the panel to appear after the PSU output is switched on
 5,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,LCD_5V,0.1,1,Measure voltage,Measures the DC voltage on the load after enabling the PSU output.
 6,1,ELD1,QUERY,:MEASure:CURRent:DC?,Current:A,,STOP,LCD_No_Load_Current,0.1,1,Measure current,Measures the DC current on the load after enabling the PSU output.
-7,1,ELD1,WRITE,CURR 1,,,STOP,,0.1,1,ELD: Set Current to 1,Set the Current of ELD to 1 Amps
+7,1,ELD1,WRITE,CURR 3,,,STOP,,0.1,1,ELD: Set Current to 1,Set the Current of ELD to 1 Amps
 8,1,ELD1,WRITE,INPut ON,,,STOP,,0.1,1,Enable ELD Load,Enables the electronic load input to begin drawing current.
 9,1,GSC,WRITE,5,,,STOP,,10,1,Set voltage to 5,"Sends control value ""5"" to the decoy module."
 10,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,LCD_5V,0.1,1,Measure voltage,Measures the DC voltage at the load input for control level 5.
@@ -38,27 +38,35 @@ Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,Pass
 37,1,,CALCULATE,=0.1*[36]/[34],Current:A,,STOP,LCD_Load_Current_20V,0.1,1,Convert to Current,Convert the Power from LCD to Current
 38,1,,CALCULATE,=([37]-[35])/[37],,,STOP,LCD_Curr_Diff,0.1,1,Calculate the differences,Calculate the current differences between ELD and LCD
 39,1,ELD1,WRITE,INPut OFF,,,STOP,,0.1,1,Disable ELD Load,Disables the electronic load input from drawing current.
-40,1,GSC,WRITE,5,,,STOP,,0.1,1,Set voltage to 5,"Sends control value ""5"" to the decoy module."
-41,1,,VISUAL_CHECK,init,,,STOP,,0,1,Check initial screen,Make sure initial screen is displayed on LCD
-42,1,LCD,WRITE,red,,,STOP,,1,1,LCD: Display red screen,Set the LDC to display red screen
-43,1,,VISUAL_CHECK,red,,,STOP,,0,1,Check red screen,Make sure red screen is displayed on LCD
-44,1,LCD,WRITE,green,,,STOP,,1,1,LCD: Display green screen,Set the LDC to display green screen
-45,1,,VISUAL_CHECK,green,,,STOP,,0,1,Check green screen,Make sure green screen is displayed on LCD
-46,1,LCD,WRITE,blue,,,STOP,,1,1,LCD: Display blue screen,Set the LDC to display blue screen
-47,1,,VISUAL_CHECK,blue,,,STOP,,0,1,Check blue screen,Make sure blue screen is displayed on LCD
-48,1,LCD,WRITE,close,,,STOP,,0.1,1,LCD: Exit color test mode,Quit the color test mode on the LCD
-49,1,LCD,BUTTON_CHECK,x01U,,,STOP,,5,1,LCD: Check button functionality,Make sure the LCD button is functioning
-50,1,LCD,HEX2BYTE,FC 08 00 00 01 00 00 00 00 00 00 00 00 00 00 00 E8 03 00 00 01 00 0C 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 3C 00 00 00 00 00 00 00 00 00 3C 00 A0 00,,,STOP,,0,1,Convert hex to bytes,Convert to LCD readable BYTES format
-51,1,LCD,WRITE,[50],,,STOP,,1,1,LCD: Display AC screen,Set the LDC to display AC screen
-52,1,,VISUAL_CHECK,ac,,,STOP,,0,1,Check AC screen,Make sure AC screen is displayed on LCD
-53,1,LCD,HEX2BYTE,00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 E8 03 00 00 01 00 0E 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 3C 00 00 00 00 00 00 00 00 00 3C 00 A0 00,,,STOP,,0,1,Convert hex to bytes,Convert to LCD readable BYTES format
-54,1,LCD,WRITE,[53],,,STOP,,1,1,LCD: Display MB screen,Set the LDC to display MB screen
-55,1,,VISUAL_CHECK,mb,,,STOP,,0,1,Check MB screen,Make sure MC screen is displayed on LCD
-56,1,LCD,HEX2BYTE,00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 E8 03 00 00 00 00 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 3C 00 A0 00,,,STOP,,0,1,Convert hex to bytes,Convert to LCD readable BYTES format
-57,1,LCD,WRITE,[56],,,STOP,,1,1,LCD: Display BUB screen,Set the LDC to display BUB screen
-58,1,,VISUAL_CHECK,bub,,,STOP,,0,1,Check BUB screen,Make sure BUB screen is displayed on LCD
-59,1,LCD,WRITE,SN:{ProductSerial},,,STOP,,0.5,1,Write Serial,Write Serial Number into LCD
-60,1,LCD,QUERY,READ_SN,,,STOP,*={ProductSerial},0.5,1,Read Serial,Read Serial from LCD
-61,1,PSU1,WRITE,OUTPut OFF,,,FINAL,,0.1,1,PSU Output OFF,Disables the power supply output to provide power to the circuit.
-62,1,ELD1,WRITE,INPut OFF,,,FINAL,,0.1,1,Disable ELD Load,Disables the electronic load input to begin drawing current.
-63,1,GSC,WRITE,5,,,FINAL,,0.1,1,Set voltage to 5,"Sends control value ""5"" to the decoy module."
+40,1,ELD1,WRITE,3,,,STOP,,0.1,1,Set PSU Current,Configures the PSU output current limit to 4 Amperes.
+41,1,ELD1,WRITE,INPut ON,,,STOP,,1,1,Enable ELD Load,Enables the electronic load input to begin drawing current.
+42,1,ELD1,QUERY,:MEASure:CURRent:DC?,,,STOP,LCD_Load_Current_20V,0.1,1,Measure current,Measures the DC current at the load input for 3A 20V.
+43,1,ELD1,WRITE,CURR 4,,,STOP,,1,1,Set PSU Current,Configures the PSU output current limit to 4 Amperes.
+44,1,ELD1,QUERY,:MEASure:CURRent:DC?,,,STOP,LCD_No_Load_Current,0.1,1,Measure current,Measures the DC current at the load input for 4A 20V.
+45,1,ELD1,WRITE,CURR 3,,,STOP,,1,1,Set PSU Current,Configures the PSU output current limit to 3 Amperes.
+46,1,ELD1,QUERY,:MEASure:CURRent:DC?,,,STOP,LCD_Load_Current_20V,0.1,1,Measure current,Measures the DC current at the load input for 3A 20V.
+47,1,ELD1,WRITE,INPut OFF,,,STOP,,1,1,Disable ELD Load,Disables the electronic load input from drawing current.
+48,1,GSC,WRITE,5,,,STOP,,0.1,1,Set voltage to 5,"Sends control value ""5"" to the decoy module."
+49,1,,VISUAL_CHECK,init,,,STOP,,0,1,Check initial screen,Make sure initial screen is displayed on LCD
+50,1,LCD,WRITE,red,,,STOP,,1,1,LCD: Display red screen,Set the LDC to display red screen
+51,1,,VISUAL_CHECK,red,,,STOP,,0,1,Check red screen,Make sure red screen is displayed on LCD
+52,1,LCD,WRITE,green,,,STOP,,1,1,LCD: Display green screen,Set the LDC to display green screen
+53,1,,VISUAL_CHECK,green,,,STOP,,0,1,Check green screen,Make sure green screen is displayed on LCD
+54,1,LCD,WRITE,blue,,,STOP,,1,1,LCD: Display blue screen,Set the LDC to display blue screen
+55,1,,VISUAL_CHECK,blue,,,STOP,,0,1,Check blue screen,Make sure blue screen is displayed on LCD
+56,1,LCD,WRITE,close,,,STOP,,0.1,1,LCD: Exit color test mode,Quit the color test mode on the LCD
+57,1,LCD,BUTTON_CHECK,x01U,,,STOP,,5,1,LCD: Check button functionality,Make sure the LCD button is functioning
+58,1,LCD,HEX2BYTE,FC 08 00 00 01 00 00 00 00 00 00 00 00 00 00 00 E8 03 00 00 01 00 0C 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 3C 00 00 00 00 00 00 00 00 00 3C 00 A0 00,,,STOP,,0,1,Convert hex to bytes,Convert to LCD readable BYTES format
+59,1,LCD,WRITE,[58],,,STOP,,1,1,LCD: Display AC screen,Set the LDC to display AC screen
+60,1,,VISUAL_CHECK,ac,,,STOP,,0,1,Check AC screen,Make sure AC screen is displayed on LCD
+61,1,LCD,HEX2BYTE,00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 E8 03 00 00 01 00 0E 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 3C 00 00 00 00 00 00 00 00 00 3C 00 A0 00,,,STOP,,0,1,Convert hex to bytes,Convert to LCD readable BYTES format
+62,1,LCD,WRITE,[61],,,STOP,,1,1,LCD: Display MB screen,Set the LDC to display MB screen
+63,1,,VISUAL_CHECK,mb,,,STOP,,0,1,Check MB screen,Make sure MC screen is displayed on LCD
+64,1,LCD,HEX2BYTE,00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 E8 03 00 00 00 00 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 3C 00 A0 00,,,STOP,,0,1,Convert hex to bytes,Convert to LCD readable BYTES format
+65,1,LCD,WRITE,[64],,,STOP,,1,1,LCD: Display BUB screen,Set the LDC to display BUB screen
+66,1,,VISUAL_CHECK,bub,,,STOP,,0,1,Check BUB screen,Make sure BUB screen is displayed on LCD
+67,1,LCD,WRITE,SN:{ProductSerial},,,STOP,,0.5,1,Write Serial,Write Serial Number into LCD
+68,1,LCD,QUERY,READ_SN,,,STOP,*={ProductSerial},0.5,1,Read Serial,Read Serial from LCD
+69,1,PSU1,WRITE,OUTPut OFF,,,FINAL,,0.1,1,PSU Output OFF,Disables the power supply output to provide power to the circuit.
+70,1,ELD1,WRITE,INPut OFF,,,FINAL,,0.1,1,Disable ELD Load,Disables the electronic load input to begin drawing current.
+71,1,GSC,WRITE,5,,,FINAL,,0.1,1,Set voltage to 5,"Sends control value ""5"" to the decoy module."

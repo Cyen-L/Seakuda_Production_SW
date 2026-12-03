@@ -1,50 +1,50 @@
-Step,Enabled,Note,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription
-1,1,1,PSU1,WRITE,*RST,,,RUN,,0.1,1,PSU Reset,Reset the PSU to its default configuration.
-2,1,1,ELD1,WRITE,*RST,,,RUN,,0.1,1,ELD Reset,Reset the ELD to its default configuration.
-3,1,1,DMM1,WRITE,*RST,,,RUN,,3,1,DMM Reset,Reset DMM1 to its default configuration.
-4,1,1,RLB1,TOGGLE,"all,OFF",,,RUN,,0.1,1,RLB Reset,Reset RLB switch off all relay.
-5,1,1,PSU1,WRITE,CURR 3,,,RUN,,0.1,1,Set PSU Current,Configures the PSU output current limit to 3 Amperes.
-6,1,1,PSU1,WRITE,VOLT 48,,,RUN,,0.1,1,Set PSU Voltage,Configures the PSU output voltage to 48 Volts.
-7,1,1,ELD1,WRITE,CURR 1,,,RUN,,0.1,1,Set ELD Current,Sets the electronic load's current limit to 1 Amperes.
-8,1,1,DMM1,WRITE,:FUNCtion:RESistance,,,RUN,,0.1,1,Set DMM to measure resistance,Set the DMM to measure resistance
-9,1,1,RLB1,TOGGLE,"1,ON",,,RUN,,3,1,RelayBox Channel 1 - On,Switch on channel 1 (TP1) Relay Box
-10,1,1,DMM1,QUERY,:MEASure:RESistance?,Resistance:Ohm,,RUN,Test_Point_Resistance,0.1,1,measure resistance,Read TP1 Resistance
-11,1,1,RLB1,TOGGLE,"1,OFF",,,RUN,,0.1,1,RelayBox Channel 1 - Off,Switch off channel 1 (TP1) of Relay Box
-12,1,1,RLB1,TOGGLE,"3,ON",,,RUN,,3,1,RelayBox Channel 1 - On,Switch on channel 3 (TP31) of Relay Box
-13,1,1,DMM1,QUERY,:MEASure:RESistance?,Resistance:Ohm,,RUN,Test_Point_Resistance,0.1,1,measure resistance,Read TP31 Resistance
-14,1,1,RLB1,TOGGLE,"3,OFF",,,RUN,,0.1,1,RelayBox Channel 1 - Off,Switch off channel 3 (TP31) of Relay Box
-15,1,1,RLB1,TOGGLE,"2,ON",,,RUN,,3,1,RelayBox Channel 1 - On,Switch on channel 2 (TP7) of Relay Box
-16,1,1,DMM1,QUERY,:MEASure:RESistance?,Resistance:Ohm,,RUN,Test_Point_Resistance,0.1,1,measure resistance,Read TP31 Resistance
-17,1,1,RLB1,TOGGLE,"2,OFF",,,RUN,,0.1,1,RelayBox Channel 1 - Off,Switch off channel 2 (TP7) of Relay Box
-18,1,1,RLB1,TOGGLE,"all,OFF",,,RUN,,0.1,1,RLB Reset,Reset RLB switch off all relay.
-19,1,1,DMM1,WRITE,:FUNCtion:VOLTage:DC,,,RUN,,0.1,1,DMM1 - DC Current,Set the DMM to Direct Current Mode
-20,0,0,,SCRIPTING,image_loader,,,RUN,,0.1,1,Flash bootloader,Flash the LCD with DTG_custome_bootloader_V4.bin
-21,1,0,,SCRIPTING,fw_loader,,,RUN,,0.1,1,Flash image,Flash the LCD with the LittleFS image
-22,1,1,PSU1,WRITE,OUTPut ON,,,RUN,,20,1,PSU Output ON,Enables the power supply output
-23,1,1,RLB1,TOGGLE,"3,ON",,,RUN,,3,1,RelayBox Channel 1 - On,Switch on channel 3 (TP31) of Relay Box
-24,1,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,RUN,LCD_24V_Rail,0.1,1,Measure voltage,Read TP31 Voltage
-25,1,1,RLB1,TOGGLE,"3,OFF",,,RUN,,0.1,1,RelayBox Channel 1 - Off,Switch off channel 3 (TP31) of Relay Box
-26,1,1,RLB1,TOGGLE,"2,ON",,,RUN,,3,1,RelayBox Channel 1 - On,Switch on channel 2 (TP7) of Relay Box
-27,1,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,RUN,LCD_3.3V_Rail,0.1,1,Measure voltage,Read TP7 Resistance
-28,1,1,RLB1,TOGGLE,"2,OFF",,,RUN,,3,1,RelayBox Channel 1 - Off,Switch off channel 2 (TP7) of Relay Box
-29,1,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,RUN,LCD_5V,0.1,1,Measure voltage,Measures the DC voltage on the load after enabling the PSU output.
-30,1,1,ELD1,QUERY,:MEASure:CURRent:DC?,Current:A,,RUN,LCD_No_Load_Current,0.1,1,Measure current,Measures the DC current on the load after enabling the PSU output.
-31,1,1,ELD1,WRITE,INPut ON,,,RUN,,0.1,1,Enable ELD Load,Enables the electronic load input to begin drawing current.
-32,1,1,GSC,WRITE,5,,,RUN,,3,1,Set voltage to 5,"Sends control value ""5"" to the decoy module."
-33,1,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,RUN,LCD_5V,0.1,1,Measure voltage,Measures the DC voltage at the load input for control level 5.
-34,1,1,ELD1,QUERY,:MEASure:CURRent:DC?,Current:A,,RUN,LCD_Load_Current,0.1,1,Measure current,Measures the DC current at the load input for control level 5.
-35,1,1,GSC,WRITE,9,,,RUN,,3,1,Set voltage to 9,"Sends control value ""9"" to the decoy module."
-36,1,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,RUN,LCD_9V,0.1,1,Measure voltage,Measures the DC voltage at the load input for control level 9.
-37,1,1,ELD1,QUERY,:MEASure:CURRent:DC?,Current:A,,RUN,LCD_Load_Current,0.1,1,Measure current,Measures the DC current at the load input for control level 9.
-38,1,1,GSC,WRITE,12,,,RUN,,3,1,Set voltage to 12,"Sends control value ""12"" to the decoy module."
-39,1,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,RUN,LCD_12V,0.1,1,Measure voltage,Measures the DC voltage at the load input for control level 12.
-40,1,1,ELD1,QUERY,:MEASure:CURRent:DC?,Current:A,,RUN,LCD_Load_Current,0.1,1,Measure current,Measures the DC current at the load input for control level 12.
-41,1,1,GSC,WRITE,15,,,RUN,,3,1,Set voltage to 15,"Sends control value ""15"" to the decoy module."
-42,1,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,RUN,LCD_15V,0.1,1,Measure voltage,Measures the DC voltage at the load input for control level 15.
-43,1,1,ELD1,QUERY,:MEASure:CURRent:DC?,Current:A,,RUN,LCD_Load_Current,0.1,1,Measure current,Measures the DC current at the load input for control level 15.
-44,1,1,GSC,WRITE,20,,,RUN,,3,1,Set voltage to 20,"Sends control value ""20"" to the decoy module."
-45,1,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,RUN,LCD_20V,0.1,1,Measure voltage,Measures the DC voltage at the load input for control level 20.
-46,1,1,ELD1,QUERY,:MEASure:CURRent:DC?,Current:A,,RUN,LCD_Load_Current,0.1,1,Measure current,Measures the DC current at the load input for control level 20.
-47,1,1,GSC,WRITE,5,,,RUN,,0.1,1,Set voltage to 5,"Sends control value ""5"" to the decoy module."
-48,1,0,PSU1,WRITE,OUTPut OFF,,,RUN,,0.1,1,PSU Output OFF,Disables the power supply output to provide power to the circuit.
-49,1,1,ELD1,WRITE,INPut OFF,,,RUN,,0.1,1,Disable ELD Load,Disables the electronic load input to begin drawing current.
+Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription
+1,1,PSU1,WRITE,*RST,,,STOP,,0.1,1,PSU Reset,Reset the PSU to its default configuration.
+2,1,ELD1,WRITE,*RST,,,STOP,,0.1,1,ELD Reset,Reset the ELD to its default configuration.
+3,1,DMM1,WRITE,*RST,,,STOP,,3,1,DMM Reset,Reset DMM1 to its default configuration.
+4,1,RLB1,TOGGLE,"all,OFF",,,STOP,,0.1,1,RLB Reset,Reset RLB switch off all relay.
+5,1,PSU1,WRITE,CURR 3,,,STOP,,0.1,1,Set PSU Current,Configures the PSU output current limit to 3 Amperes.
+6,1,PSU1,WRITE,VOLT 48,,,STOP,,0.1,1,Set PSU Voltage,Configures the PSU output voltage to 48 Volts.
+7,1,ELD1,WRITE,CURR 1,,,STOP,,0.1,1,Set ELD Current,Sets the electronic load's current limit to 1 Amperes.
+8,1,DMM1,WRITE,:FUNCtion:RESistance,,,STOP,,0.1,1,Set DMM to measure resistance,Set the DMM to measure resistance
+9,1,RLB1,TOGGLE,"1,ON",,,STOP,,3,1,RelayBox Channel 1 - On,Switch on channel 1 (TP1) Relay Box
+10,1,DMM1,QUERY,:MEASure:RESistance?,Resistance:Ohm,,STOP,Test_Point_Resistance,0.1,1,measure resistance,Read TP1 Resistance
+11,1,RLB1,TOGGLE,"1,OFF",,,STOP,,0.1,1,RelayBox Channel 1 - Off,Switch off channel 1 (TP1) of Relay Box
+12,1,RLB1,TOGGLE,"3,ON",,,STOP,,3,1,RelayBox Channel 1 - On,Switch on channel 3 (TP31) of Relay Box
+13,1,DMM1,QUERY,:MEASure:RESistance?,Resistance:Ohm,,STOP,Test_Point_Resistance,0.1,1,measure resistance,Read TP31 Resistance
+14,1,RLB1,TOGGLE,"3,OFF",,,STOP,,0.1,1,RelayBox Channel 1 - Off,Switch off channel 3 (TP31) of Relay Box
+15,1,RLB1,TOGGLE,"2,ON",,,STOP,,3,1,RelayBox Channel 1 - On,Switch on channel 2 (TP7) of Relay Box
+16,1,DMM1,QUERY,:MEASure:RESistance?,Resistance:Ohm,,STOP,Test_Point_Resistance,0.1,1,measure resistance,Read TP31 Resistance
+17,1,RLB1,TOGGLE,"2,OFF",,,STOP,,0.1,1,RelayBox Channel 1 - Off,Switch off channel 2 (TP7) of Relay Box
+18,1,RLB1,TOGGLE,"all,OFF",,,STOP,,0.1,1,RLB Reset,Reset RLB switch off all relay.
+19,1,DMM1,WRITE,:FUNCtion:VOLTage:DC,,,STOP,,0.1,1,DMM1 - DC Current,Set the DMM to Direct Current Mode
+20,1,,SCRIPTING,image_loader,,,STOP,,0.1,1,Flash bootloader,Flash the LCD with DTG_custome_bootloader_V4.bin
+21,1,,SCRIPTING,fw_loader,,,STOP,,0.1,1,Flash image,Flash the LCD with the LittleFS image
+22,1,PSU1,WRITE,OUTPut ON,,,STOP,,20,1,PSU Output ON,Enables the power supply output
+23,1,RLB1,TOGGLE,"3,ON",,,STOP,,3,1,RelayBox Channel 1 - On,Switch on channel 3 (TP31) of Relay Box
+24,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,LCD_24V_Rail,0.1,1,Measure voltage,Read TP31 Voltage
+25,1,RLB1,TOGGLE,"3,OFF",,,STOP,,0.1,1,RelayBox Channel 1 - Off,Switch off channel 3 (TP31) of Relay Box
+26,1,RLB1,TOGGLE,"2,ON",,,STOP,,3,1,RelayBox Channel 1 - On,Switch on channel 2 (TP7) of Relay Box
+27,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,LCD_3.3V_Rail,0.1,1,Measure voltage,Read TP7 Resistance
+28,1,RLB1,TOGGLE,"2,OFF",,,STOP,,3,1,RelayBox Channel 1 - Off,Switch off channel 2 (TP7) of Relay Box
+29,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,LCD_5V,0.1,1,Measure voltage,Measures the DC voltage on the load after enabling the PSU output.
+30,1,ELD1,QUERY,:MEASure:CURRent:DC?,Current:A,,STOP,LCD_No_Load_Current,0.1,1,Measure current,Measures the DC current on the load after enabling the PSU output.
+31,1,ELD1,WRITE,INPut ON,,,STOP,,0.1,1,Enable ELD Load,Enables the electronic load input to begin drawing current.
+32,1,GSC,WRITE,5,,,STOP,,3,1,Set voltage to 5,"Sends control value ""5"" to the decoy module."
+33,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,LCD_5V,0.1,1,Measure voltage,Measures the DC voltage at the load input for control level 5.
+34,1,ELD1,QUERY,:MEASure:CURRent:DC?,Current:A,,STOP,LCD_Load_Current,0.1,1,Measure current,Measures the DC current at the load input for control level 5.
+35,1,GSC,WRITE,9,,,STOP,,3,1,Set voltage to 9,"Sends control value ""9"" to the decoy module."
+36,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,LCD_9V,0.1,1,Measure voltage,Measures the DC voltage at the load input for control level 9.
+37,1,ELD1,QUERY,:MEASure:CURRent:DC?,Current:A,,STOP,LCD_Load_Current,0.1,1,Measure current,Measures the DC current at the load input for control level 9.
+38,1,GSC,WRITE,12,,,STOP,,3,1,Set voltage to 12,"Sends control value ""12"" to the decoy module."
+39,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,LCD_12V,0.1,1,Measure voltage,Measures the DC voltage at the load input for control level 12.
+40,1,ELD1,QUERY,:MEASure:CURRent:DC?,Current:A,,STOP,LCD_Load_Current,0.1,1,Measure current,Measures the DC current at the load input for control level 12.
+41,1,GSC,WRITE,15,,,STOP,,3,1,Set voltage to 15,"Sends control value ""15"" to the decoy module."
+42,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,LCD_15V,0.1,1,Measure voltage,Measures the DC voltage at the load input for control level 15.
+43,1,ELD1,QUERY,:MEASure:CURRent:DC?,Current:A,,STOP,LCD_Load_Current,0.1,1,Measure current,Measures the DC current at the load input for control level 15.
+44,1,GSC,WRITE,20,,,STOP,,3,1,Set voltage to 20,"Sends control value ""20"" to the decoy module."
+45,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,LCD_20V,0.1,1,Measure voltage,Measures the DC voltage at the load input for control level 20.
+46,1,ELD1,QUERY,:MEASure:CURRent:DC?,Current:A,,STOP,LCD_Load_Current,0.1,1,Measure current,Measures the DC current at the load input for control level 20.
+47,1,GSC,WRITE,5,,,STOP,,0.1,1,Set voltage to 5,"Sends control value ""5"" to the decoy module."
+48,1,PSU1,WRITE,OUTPut OFF,,,FINAL,,0.1,1,PSU Output OFF,Disables the power supply output to provide power to the circuit.
+49,1,ELD1,WRITE,INPut OFF,,,FINAL,,0.1,1,Disable ELD Load,Disables the electronic load input to begin drawing current.

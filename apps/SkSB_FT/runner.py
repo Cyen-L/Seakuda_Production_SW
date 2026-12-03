@@ -560,7 +560,7 @@ class TestRunner:
                 length = int(parts[value_start_idx + 1], 0)
             except ValueError:
                 raise Exception(f"Invalid MCP_READ length in command: '{cmd}'")
-
+            time.sleep(0.1)
             value = adapter.read_register(addr, reg, length, reg_bytes, reg_byte_order)
             if value is None:
                 result.result = "FAIL"

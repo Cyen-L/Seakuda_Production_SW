@@ -1,534 +1,549 @@
-Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription,,,,,,
-1,1,PSU1,WRITE,*RST,,,RUN,,0,1,PSU: Reset,Reset the power supply.,,,,,,
-2,1,ELD1,WRITE,*RST,,,RUN,,0,1,ELD: Reset,Reset the electronic load.,,,,,,
-3,1,DMM1,WRITE,*RST,,,RUN,,0,1,DMM: Reset,Reset the DMM.,,,,,,
-4,1,BPS-12,BPS_WRITE,"0x0000,0,1",,,RUN,,0,1,BPS-12: Off,Off on the BPS-12 supply.,,,,,,
-5,1,BPS-48,BPS_WRITE,"0x0000,0,1",,,RUN,,0,1,BPS-48: Off,Off on the BPS-48 supply.,,,,,,
-6,1,RLB32-1,TOGGLE,"all,OFF",,,RUN,,0,1,RLB32: Reset,Turn off all relays using the relay board.,,,,,,
-7,1,RLB8-1,TOGGLE,"all,OFF",,,RUN,,0,1,,,,,,,,
-8,1,RLB8-2,TOGGLE,"all,OFF",,,RUN,,0,1,,,,,,,,
-9,1,RMC1,WRITE,OFF_ALL,,,RUN,,0,1,RMC: Reset,Turn off all relays using the relay controller.,,,,,,
-10,1,ELD1,WRITE,CHAN 5,,,RUN,,0,1,ELD: Switch channel 5,Switch channel 5 on the electronic load.,,,,,,
-12,1,,GET_INFO,ProductID,,,RUN,,0,1,Get serial number,Get serial number.,,,,,,
-13,1,,GET_INFO,TestStepFile,,,RUN,,0.1,1,Get Firmware Version,Get Firmware Version.,,,,,,
-14,1,RMC1,QUERY,TEMP,Temp:C,,RUN,Ambient_Temp,0,1,RMC: Temperature,Temperature on the relay controller.,,,,,,
-15,1,DMM1,WRITE,:RATE:VOLTage:DC S,,,RUN,,0.1,1,DMM: Set voltage DC measure rate,Set voltage DC measure rate on the DMM.,,,,,,
-16,1,DMM1,WRITE,:RATE:VOLTage:AC S,,,RUN,,0.1,1,DMM: Set voltage AC measure rate,Set voltage AC measure rate on the DMM.,,,,,,
-17,1,DMM1,WRITE,:RATE:CURRent:DC S,,,RUN,,0.1,1,DMM: Set current DC measure rate,Set current DC measure rate on the DMM.,,,,,,
-18,1,DMM1,WRITE,:RATE:CURRent:AC S,,,RUN,,0.1,1,DMM: Set current AC measure rate,Set current AC measure rate on the DMM.,,,,,,
-19,1,DMM1,WRITE,:RATE:RESistance S,,,RUN,,0.1,1,DMM: Set 2 Wire resistance measure rate,Set 2 Wire resistance measure rate on the DMM.,,,,,,
-20,1,DMM1,WRITE,:RATE:FRESistance S,,,RUN,,0.1,1,DMM: Set 4 Wire resistance measure rate,Set 4 Wire resistance measure rate on the DMM.,,,,,,
-21,1,DMM1,WRITE,:TRIGger:SOURce IMMediate,,,RUN,,0.1,1,DMM: Set immediate trigger,Set immediate trigger on the DMM.,,,,,,
-22,1,DMM1,WRITE,:FUNCtion:RESistance,,,RUN,,0,1,DMM: Resistance Mode,Resistance Mode on the DMM.,,,,,,
-23,1,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Open_Resistance,0,1,DMM: Measure resistance,Open resistance.,,,,,,
-24,1,RMC1,WRITE,OFF15,,,RUN,,0.1,1,RLB32: Turn off BAT-R,Change DMM Ground.,,,,,,
-25,1,RMC1,WRITE,ON16,,,RUN,,0.1,1,RLB32: Activate TP3R,Change DMM Ground.,,,,,,
-26,1,RLB32-1,TOGGLE,"19,ON",,,RUN,,3,1,RLB32: Activate TP2,Read TP2 resistance.,,,,,,
-27,1,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,1,DMM: Measure resistance,Read TP2 resistance.,,,,,,
-28,1,RMC1,WRITE,OFF16,,,RUN,,0.1,1,RLB32: Turn off TP-3R,Change DMM Ground.,,,,,,
-29,1,RMC1,WRITE,ON15,,,RUN,,0.1,1,RLB32: Turn on BAT-R,Change DMM Ground.,,,,,,
-30,1,RLB32-1,TOGGLE,"19,OFF",,,RUN,,0.1,1,RLB32: Turn off TP2,Read TP28 resistance.,,,,,,
-31,1,RLB32-1,TOGGLE,"25,ON",,,RUN,,3,1,RLB32: Turn on TP28,Read TP28 resistance.,,,,,,
-32,1,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,1,DMM: Measure resistance,Read TP28 resistance.,,,,,,
-33,1,RLB32-1,TOGGLE,"25,OFF",,,RUN,,0.1,1,RLB32: Turn off TP28,Read TP12 resistance.,,,,,,
-34,1,RLB32-1,TOGGLE,"27,ON",,,RUN,,3,1,RLB32: Turn on TP12,Read TP12 resistance.,,,,,,
-35,1,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,1,DMM: Measure resistance,Read TP12 resistance.,,,,,,
-36,1,RLB32-1,TOGGLE,"27,OFF",,,RUN,,0.1,1,RLB32: Turn off TP12,Read BAT-4+ resistance.,,,,,,
-37,1,RLB32-1,TOGGLE,"26,ON",,,RUN,,3,1,RLB32: Turn on BAT4+,Read BAT-4+ resistance.,,,,,,
-38,1,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,1,DMM: Measure resistance,Read BAT-4+ resistance.,,,,,,
-39,1,RLB32-1,TOGGLE,"26,OFF",,,RUN,,0.1,1,RLB32: Turn off BAT4+,Read TP23 resistance.,,,,,,
-40,1,RLB32-1,TOGGLE,"23,ON",,,RUN,,3,1,RLB32: Turn on TP23,Read TP23 resistance.,,,,,,
-41,1,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,1,DMM: Measure resistance,Read TP23 resistance.,,,,,,
-42,1,RLB32-1,TOGGLE,"23,OFF",,,RUN,,0.1,1,RLB32: Turn off TP23,Read BAT+ resistance.,,,,,,
-43,1,RLB32-1,TOGGLE,"29,ON",,,RUN,,3,1,RLB32: Turn on BAT+,Read BAT+ resistance.,,,,,,
-44,1,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,1,DMM: Measure resistance,Read BAT+ resistance.,,,,,,
-45,1,RLB32-1,TOGGLE,"29,OFF",,,RUN,,0.1,1,RLB32: Turn off BAT+,Read TP5 resistance.,,,,,,
-46,1,RLB32-1,TOGGLE,"32,ON",,,RUN,,3,1,RLB32: Turn on TP5,Read TP5 resistance.,,,,,,
-47,1,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,1,DMM: Measure resistance,Read TP5 resistance.,,,,,,
-48,1,RLB32-1,TOGGLE,"32,OFF",,,RUN,,0.1,1,RLB32: Turn off TP5,Read TP4 resistance.,,,,,,
-49,1,RLB32-1,TOGGLE,"1,ON",,,RUN,,3,1,RLB32: Turn on TP4,Read TP4 resistance.,,,,,,
-50,1,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,1,DMM: Measure resistance,Read TP4 resistance.,,,,,,
-51,1,RLB32-1,TOGGLE,"1,OFF",,,RUN,,0.1,1,RLB32: Turn off TP4,Read TP6 resistance.,,,,,,
-52,1,RLB32-1,TOGGLE,"31,ON",,,RUN,,3,1,RLB32: Turn on TP6,Read TP6 resistance.,,,,,,
-53,1,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,1,DMM: Measure resistance,Read TP6 resistance.,,,,,,
-54,1,RLB32-1,TOGGLE,"31,OFF",,,RUN,,0.1,1,RLB32: Turn off TP6,Read TP7 resistance.,,,,,,
-55,1,RLB32-1,TOGGLE,"30,ON",,,RUN,,3,1,RLB32: Turn on TP7,Read TP7 resistance.,,,,,,
-56,1,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,1,DMM: Measure resistance,Read TP7 resistance.,,,,,,
-57,1,RLB32-1,TOGGLE,"30,OFF",,,RUN,,0.1,1,RLB32: Turn off TP7,Read TP8 resistance.,,,,,,
-58,1,RLB32-1,TOGGLE,"21,ON",,,RUN,,3,1,RLB32: Turn on TP8,Read TP8 resistance.,,,,,,
-59,1,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,1,DMM: Measure resistance,Read TP8 resistance.,,,,,,
-60,1,RLB32-1,TOGGLE,"21,OFF",,,RUN,,0.1,1,RLB32: Turn off TP8,Read TP24 resistance.,,,,,,
-61,1,RLB32-1,TOGGLE,"28,ON",,,RUN,,3,1,RLB32: Turn on TP24,Read TP24 resistance.,,,,,,
-62,1,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,1,DMM: Measure resistance,Read TP24 resistance.,,,,,,
-63,1,RLB32-1,TOGGLE,"28,OFF",,,RUN,,0.1,1,RLB32: Turn off TP24,Read TP26 resistance.,,,,,,
-64,1,RLB32-1,TOGGLE,"20,ON",,,RUN,,3,1,RLB32: Turn on TP26,Read TP26 resistance.,,,,,,
-65,1,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,1,DMM: Measure resistance,Read TP26 resistance.,,,,,,
-66,1,RLB32-1,TOGGLE,"20,OFF",,,RUN,,0.1,1,RLB32: Turn off TP26,Read TP27 resistance.,,,,,,
-67,1,RLB32-1,TOGGLE,"22,ON",,,RUN,,3,1,RLB32: Turn on TP27,Read TP27 resistance.,,,,,,
-68,1,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,1,DMM: Measure resistance,Read TP27 resistance.,,,,,,
-69,1,RLB32-1,TOGGLE,"22,OFF",,,RUN,,0.1,1,RLB32: Turn off TP27,Turn off TP27 using the relay board.,,,,,,
-71,1,BPS-48,BPS_WRITE,"0x0000,1,1",,,RUN,,3,1,BPS-48: On,On on the BPS-48 supply.,,,,,,
-999,1,MCP:0x08,CHECK_CONNECTION,,,,RUN,,0.1,1,BMS: Check connection,,,,,,,
-998,1,MCP:0x55,CHECK_CONNECTION,,,,RUN,,0.1,1,FG: Check connection,,,,,,,
-72,1,MCP:0x08,MCP_WRITE,"0x3E,0x14,little",,,RUN,,0.1,1,BMS: Enter UNSEAL,Enter UNSEAL on the BMS.,,,,,,
-73,1,MCP:0x08,MCP_WRITE,"0x3F,0x04,little",,,RUN,,0.1,1,BMS: Enter UNSEAL,Enter UNSEAL on the BMS.,,,,,,
-74,1,MCP:0x08,MCP_WRITE,"0x3E,0x72,little",,,RUN,,0.1,1,BMS: Enter UNSEAL,Enter UNSEAL on the BMS.,,,,,,
-75,1,MCP:0x08,MCP_WRITE,"0x3F,0x36,little",,,RUN,,0.1,1,BMS: Enter UNSEAL,Enter UNSEAL on the BMS.,,,,,,
-76,1,MCP:0x08,MCP_WRITE,"0x3E,0xFF,little",,,RUN,,0.1,1,BMS: Enter FULLACCESS,Enter FULLACCESS on the BMS.,,,,,,
-77,1,MCP:0x08,MCP_WRITE,"0x3F,0xFF,little",,,RUN,,0.1,1,BMS: Enter FULLACCESS,Enter FULLACCESS on the BMS.,,,,,,
-78,1,MCP:0x08,MCP_WRITE,"0x3E,0xFF,little",,,RUN,,0.1,1,BMS: Enter FULLACCESS,Enter FULLACCESS on the BMS.,,,,,,
-79,1,MCP:0x08,MCP_WRITE,"0x3F,0xFF,little",,,RUN,,0.1,1,BMS: Enter FULLACCESS,Enter FULLACCESS on the BMS.,,,,,,
-80,1,MCP:0x08,MCP_WRITE,"0x3E,0x12,little",,,RUN,,0.1,1,BMS: Full reset,Full reset on the BMS.,,,,,,
-81,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,RUN,,0.1,1,BMS: Full reset,Full reset on the BMS.,,,,,,
-995,1,MCP:0x08,MCP_WRITE,"0x3E,0x9A,little",,,RUN,,0.1,1,BMS: Disable Sleep mode,Disable Sleep Mode on the BMS.,,,,,,
-994,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,RUN,,0,1,BMS: Disable Sleep mode,Disable Sleep Mode on the BMS.,,,,,,
-82,1,DMM1,WRITE,:FUNCtion:VOLTage:DC,,,RUN,,1,1,DMM: Direct current,Direct current on the DMM.,,,,,,
-83,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,RUN,,0,1,BMS: Read pack voltage,Read pack voltage.,,,,,,
-84,1,,CALCULATE,=[83]/100,Pack Voltage: V,,RUN,,0,1,Calculate result,Calculate result.,,,,,,
-85,1,MCP:0x08,FLASH_IMAGE,260915-MB-35-TS1TS3.gm.fs,,,RUN,,1,1,BMS: Flash stream,Flash firmware image 260828_BMS_TS1&TS3.gm.fs to the BMS.,,,,,,
-86,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,RUN,,0,1,BMS: Read pack voltage,Read pack voltage.,,,,,,
-87,1,,CALCULATE,=[86]/100,Pack Voltage: V,,RUN,Pack_Voltage,0,1,Calculate result,Calculate result.,,,,,,
-89,1,RLB32-1,TOGGLE,"20,ON",,,RUN,,5,1,RLB32: Turn on TP26R,Turn on TP26R using the relay board.,,,,,,
-90,1,DMM1,QUERY,:MEASure:VOLTage:DC?,,,RUN,MOSFET_Precharge,0.5,1,DMM: Measure voltage,Read MOSFET driver voltage in Pre charge condition.,,,,,,
-91,1,RLB32-1,TOGGLE,"20,OFF",,,RUN,,1,1,RLB32: Turn off TP26R,Turn off TP26R using the relay board.,,,,,,
-92,1,RLB32-1,TOGGLE,"28,ON",,,RUN,,5,1,RLB32: Turn on TP24R,Turn on TP24R using the relay board.,,,,,,
-93,0,DMM1,QUERY,:MEASure:VOLTage:DC?,,,RUN,MOSFET_Charge,0.5,1,DMM: Measure voltage,Read MOSFET driver voltage in charge condition.,,,,,,
-94,1,RLB32-1,TOGGLE,"28,OFF",,,RUN,,1,1,RLB32: Turn off TP24R,Turn off TP24R using the relay board.,,,,,,
-95,1,RLB32-1,TOGGLE,"22,ON",,,RUN,,5,1,RLB32: Turn on TP27R,Turn on TP27R using the relay board.,,,,,,
-96,1,DMM1,QUERY,:MEASure:VOLTage:DC?,,,RUN,MOSFET_Disharge,0.5,1,DMM: Measure voltage,Read MOSFET driver voltage in discharge condition.,,,,,,
-97,1,RLB32-1,TOGGLE,"22,OFF",,,RUN,,1,1,RLB32: Turn off TP27R,Turn off TP27R using the relay board.,,,,,,
-98,1,RLB32-1,TOGGLE,"21,ON",,,RUN,,5,1,RLB32: Turn on TP8R,Turn on TP8R using the relay board.,,,,,,
-99,1,DMM1,QUERY,:MEASure:VOLTage:DC?,,,RUN,5V-3V_Converter_Volt,0.5,1,DMM: Measure voltage,Read voltage for 5V to 3.3V converter.,,,,,,
-100,1,RLB32-1,TOGGLE,"21,OFF",,,RUN,,0.5,1,RLB32: Turn off TP8R,Turn off TP8R using the relay board.,,,,,,
-101,1,RLB32-1,TOGGLE,"31,ON",,,RUN,,5,1,RLB32: Turn on TP6R,Turn on TP6R using the relay board.,,,,,,
-102,1,DMM1,QUERY,:MEASure:VOLTage:DC?,,,RUN,60V-5V_Converter_Volt,0.5,1,DMM: Measure voltage,Read voltage for 60V to 5V power converter.,,,,,,
-103,0,MCP:0x08,WRITE_SERIAL,[12],,,STOP,,0.5,1,BMS: Write serial number,Write serial number.,,,,,,
-104,0,MCP:0x08,READ_SERIAL,,,,STOP,,0.5,1,BMS: Read serial number,Read serial number.,,,,,,
-105,1,MCP:0x08,CAL_BOARD_OFFSET,,,,STOP,,0.5,1,BMS: Board offset calibration,Run board offset calibration.,,,,,,
-106,1,MCP:0x08,GET_RAW_ADC,,,,STOP,,0.5,1,BMS: CC gain and Capacity gain calibration,Run cc gain and capacity gain calibration.,,,,,,
-107,1,RMC1,WRITE,ON6,,,STOP,,0.5,1,RMC: Turn on relay 6,Turn on relay 6.,,,,,,
-108,1,ELD1,WRITE,FUNC CURR,,,STOP,,0.5,1,ELD: Constant current,FUNC CURR.,,,,,,
-109,1,ELD1,WRITE,CURR 1,,,STOP,,0.5,1,ELD: Current 1A,CURR 1.,,,,,,
-110,1,ELD1,WRITE,INP ON,,,STOP,,10,1,ELD: Input on,Turn on the output.,,,,,,
-112,1,MCP:0x08,CAL_CCC,[106],,,STOP,,10,1,BMS: Current calibration,Pack current calibration.,,,,,,
-113,1,MCP:0x08,MCP_READ,"0x3A,2,little",,,STOP,,0.5,1,BMS: Read current,Read pack current via I²C.,,,,,,
-115,1,ELD1,QUERY,MEASure:CURRent?,Current:A,,STOP,,0.5,1,ELD: Measure current,Measure current using the electronic load.,,,,,,
-114,1,,CALCULATE,"=IF([113]>=32768,([113]-65536)*0.01,[113]*0.01)",Curent:A,,STOP,Pack_Curr_Cal_Eload-ON,0.5,1,Convert to amps,Read pack current via I²C.,,,,,,
-116,1,,CALCULATE,=[115]+[114],Current Diff:A,,STOP,ELD_Diff,0.5,1,Calculate E-load difference,Calculate E-load difference.,,,,,,
-117,1,ELD1,WRITE,INP OFF,,,STOP,,3,1,ELD: Input off,Input off on the electronic load.,,,,,,
-118,1,MCP:0x08,MCP_READ,"0x3A,2,little",,,STOP,,0.5,1,BMS: Read current,Read pack current via I²C.,,,,,,
-119,1,,CALCULATE,=[118]/100,Curent:A,,STOP,Pack_Curr_Cal_Eload-OFF,0.5,1,Convert to amps,Read pack current via I²C.,,,,,,
-120,1,ELD1,QUERY,MEASure:CURRent?,Current:A,,STOP,,0.5,1,ELD: Measure current,Measure current using the electronic load.,,,,,,
-121,1,,CALCULATE,=[120]+[119],Current Diff:A,,STOP,ELD_Diff,0.5,1,Calculate E-load difference,Calculate E-load difference.,,,,,,
-122,1,MCP:0x08,CAL_TEMP,"DCHG,24.94",,,STOP,,0.5,1,BMS: DCHG temperature calibration,"Temperature calibration for DCHG, HDQ, TS1,TS3.",,,,,,
-123,1,,CALCULATE,[14]*1,,,STOP,,0.5,1,Apply temperature Factor,Apply temperature Factor.,,,,,,
-124,1,MCP:0x08,CAL_TEMP,"HDQ,[123]",,,STOP,,0.5,1,BMS: HDQ temperature calibration,"Temperature calibration for DCHG, HDQ, TS1,TS3.",,,,,,
-125,1,MCP:0x08,CAL_TEMP,"TS1,[123]",,,STOP,,0.5,1,BMS: TS1 temperature calibration,"Temperature calibration for DCHG, HDQ, TS1,TS3.",,,,,,
-126,1,MCP:0x08,CAL_TEMP,"TS3,[123]",,,STOP,,0.5,1,BMS: TS3 temperature calibration,"Temperature calibration for DCHG, HDQ, TS1,TS3.",,,,,,
-127,1,MCP:0x08,MCP_READ,"0x78,2,little",,,STOP,,0.5,1,BMS: Read DCHG Temp,"Read DCHG, HDQ, TS1,TS3.",,,,,,
-128,1,,CALCULATE,=([127]/10)-273.15,DCHG Temp:C,,STOP,Ambient_Temp,0.5,1,Convert into Celsius,Convert to Celsius.,,,,,,
-129,1,,CALCULATE,=[128]-[123],Temp Diff:C,,STOP,Temp_Diff,0.5,1,Calculate TS3 Temp difference,Calculate TS3 Temp difference.,,,,,,
-130,1,MCP:0x08,MCP_READ,"0x76,2,little",,,STOP,,0.5,1,BMS: Read HDQ Temp,"Read DCHG, HDQ, TS1,TS3.",,,,,,
-131,1,,CALCULATE,=([130]/10)-273.15,HDQ Temp:C,,STOP,Ambient_Temp,0.5,1,Convert into Celsius,Convert to Celsius.,,,,,,
-132,1,,CALCULATE,=[131]-[123],Temp Diff:C,,STOP,Temp_Diff,0.5,1,Calculate TS3 Temp difference,Calculate TS3 Temp difference.,,,,,,
-133,1,MCP:0x08,MCP_READ,"0x70,2,little",,,STOP,,0.5,1,BMS: Read TS1 Temp,"Read DCHG, HDQ, TS1,TS3.",,,,,,
-134,1,,CALCULATE,=([133]/10)-273.15,TS1 Temp:C,,STOP,Ambient_Temp,0.5,1,Convert into Celsius,Convert to Celsius.,,,,,,
-135,1,,CALCULATE,=[134]-[123],Temp Diff:C,,STOP,Temp_Diff,0.5,1,Calculate TS3 Temp difference,Calculate TS3 Temp difference.,,,,,,
-136,1,MCP:0x08,MCP_READ,"0x74,2,little",,,STOP,,0.5,1,BMS: Read TS3 Temp,"Read DCHG, HDQ, TS1,TS3.",,,,,,
-137,1,,CALCULATE,=([136]/10)-273.15,TS3 Temp:C,,STOP,Ambient_Temp,0.5,1,Convert into Celsius,Convert to Celsius.,,,,,,
-138,1,,CALCULATE,=[137]-[123],Temp Diff:C,,STOP,Temp_Diff,0.5,1,Calculate TS3 Temp difference,Calculate TS3 Temp difference.,,,,,,
-139,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,1,1,RLB32: Turn off TP6R,Turn off all relays using the relay board.,,,,,,
-140,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-141,1,RMC1,WRITE,ON15,,,STOP,,0,1,RLB32: Turn on BAT-R,Turn on BAT-R using the relay board.,,,,,,
-142,1,RLB32-1,TOGGLE,"9,ON",,,STOP,,5,1,RLB32: Turn on C1R,Read Cell 1 voltage via I²C.,,,,,,
-143,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-144,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Cell 1 Voltage:V,,RUN,Cell_Voltage,0,1,DMM: Measure voltage,Read Cell 1 voltage via I²C.,,,,,,
-145,1,MCP:0x08,CAL_VOL,"cell_1,[144]",,,STOP,,1,1,BMS: Cell 1 voltage calibration,Distributed into single cell voltage and calibration.,,,,,,
-148,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,1,1,RLB32: Turn off all,Turn off all relays using the relay board.,,,,,,
-997,1,RMC1,WRITE,OFF15,,,STOP,,0,1,RLB32: Turn off BAT-R,Turn off BAT-R using the relay board.,,,,,,
-146,1,MCP:0x08,MCP_READ,"0x14,2,little",Cell 1 Voltage:mV,,STOP,,0,1,BMS: Cell 1 voltage,Read all cell voltage via I²C.,,,,,,
-147,1,,CALCULATE,=[146]/1000,Cell 1 Voltage:V,,RUN,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.,,,,,,
-149,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-150,1,RLB8-1,TOGGLE,"1,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,Turn on C1 using the relay board.,,,,,,
-151,1,RLB32-1,TOGGLE,"3,ON",,,STOP,,5,1,RLB32: Turn on C2R,Read Cell 2 voltage via DMM.,,,,,,
-152,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-153,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 2 voltage via DMM.,,,,,,
-154,1,MCP:0x08,CAL_VOL,"cell_2,[153]",,,STOP,,1,1,BMS: Cell 2 voltage calibration,Distributed into single cell voltage and calibration.,,,,,,
-157,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.,,,,,,
-158,1,RLB8-1,TOGGLE,"all,OFF",,,STOP,,1,1,,,,,,,,
-155,1,MCP:0x08,MCP_READ,"0x16,2,little",Cell 2 Voltage:mV,,STOP,,0,1,BMS: Cell 2 voltage,Read all cell voltage via I²C.,,,,,,
-156,1,,CALCULATE,=[155]/1000,Cell 2 Voltage:V,,RUN,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.,,,,,,
-159,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-160,1,RLB8-1,TOGGLE,"2,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,,,,,,,
-161,1,RLB32-1,TOGGLE,"10,ON",,,STOP,,5,1,RLB32: Turn on C3R and deactivate previous and measure voltage,Read Cell 3 voltage via DMM.,,,,,,
-162,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-163,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 3 voltage via DMM.,,,,,,
-164,1,MCP:0x08,CAL_VOL,"cell_3,[163]",,,STOP,,1,1,BMS: Cell 3 voltage calibration,Distributed into single cell voltage and calibration.,,,,,,
-167,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.,,,,,,
-168,1,RLB8-1,TOGGLE,"all,OFF",,,STOP,,1,1,,,,,,,,
-165,1,MCP:0x08,MCP_READ,"0x18,2,little",Cell 3 Voltage:mV,,STOP,,0,1,BMS: Cell 3 voltage,Read all cell voltage via I²C.,,,,,,
-166,1,,CALCULATE,=[165]/1000,Cell 3 Voltage:V,,RUN,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.,,,,,,
-169,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-170,1,RLB8-1,TOGGLE,"3,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,,,,,,,
-171,1,RLB32-1,TOGGLE,"2,ON",,,STOP,,5,1,RLB32: Turn on C4R,Read Cell 4 voltage via DMM.,,,,,,
-172,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-173,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 4 voltage via DMM.,,,,,,
-174,1,MCP:0x08,CAL_VOL,"cell_4,[173]",,,STOP,,1,1,BMS: Cell 4 voltage calibration,Distributed into single cell voltage and calibration.,,,,,,
-177,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.,,,,,,
-178,1,RLB8-1,TOGGLE,"all,OFF",,,STOP,,1,1,,,,,,,,
-175,1,MCP:0x08,MCP_READ,"0x1A,2,little",Cell 4 Voltage:mV,,STOP,,0,1,BMS: Cell 4 voltage,Read all cell voltage via I²C.,,,,,,
-176,1,,CALCULATE,=[175]/1000,Cell 4 Voltage:V,,RUN,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.,,,,,,
-179,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-180,1,RLB8-1,TOGGLE,"4,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,,,,,,,
-181,1,RLB32-1,TOGGLE,"15,ON",,,STOP,,5,1,RLB32: Turn on C5R,Read Cell 5 voltage via DMM.,,,,,,
-182,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-183,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 5 voltage via DMM.,,,,,,
-184,1,MCP:0x08,CAL_VOL,"cell_5,[183]",,,STOP,,0,1,BMS: Cell 5 voltage calibration,Distributed into single cell voltage and calibration.,,,,,,
-187,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.,,,,,,
-188,1,RLB8-1,TOGGLE,"all,OFF",,,STOP,,1,1,,,,,,,,
-185,1,MCP:0x08,MCP_READ,"0x1C,2,little",Cell 5 Voltage:mV,,STOP,,1,1,BMS: Cell 5 voltage,Read all cell voltage via I²C.,,,,,,
-186,1,,CALCULATE,=[185]/1000,Cell 5 Voltage:V,,RUN,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.,,,,,,
-189,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-190,1,RLB8-1,TOGGLE,"5,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,,,,,,,
-191,1,RLB32-1,TOGGLE,"4,ON",,,STOP,,5,1,RLB32: Turn on C6R,Read Cell 6 voltage via DMM.,,,,,,
-192,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-193,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 6 voltage via DMM.,,,,,,
-194,1,MCP:0x08,CAL_VOL,"cell_6,[193]",,,STOP,,1,1,BMS: Cell 6 voltage calibration,Distributed into single cell voltage and calibration.,,,,,,
-197,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.,,,,,,
-198,1,RLB8-1,TOGGLE,"all,OFF",,,STOP,,1,1,,,,,,,,
-195,1,MCP:0x08,MCP_READ,"0x1E,2,little",Cell 6 Voltage:mV,,STOP,,0,1,BMS: Cell 6 voltage,Read all cell voltage via I²C.,,,,,,
-196,1,,CALCULATE,=[195]/1000,Cell 6 Voltage:V,,RUN,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.,,,,,,
-199,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-200,1,RLB8-1,TOGGLE,"6,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,,,,,,,
-201,1,RLB32-1,TOGGLE,"8,ON",,,STOP,,5,1,RLB32: Turn on C7R,Read Cell 7 voltage via DMM.,,,,,,
-202,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-203,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 7 voltage via DMM.,,,,,,
-204,1,MCP:0x08,CAL_VOL,"cell_7,[203]",,,STOP,,1,1,BMS: Cell 7 voltage calibration,Distributed into single cell voltage and calibration.,,,,,,
-207,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.,,,,,,
-208,1,RLB8-1,TOGGLE,"all,OFF",,,STOP,,1,1,,,,,,,,
-205,1,MCP:0x08,MCP_READ,"0x20,2,little",Cell 7 Voltage:mV,,STOP,,0,1,BMS: Cell 7 voltage,Read all cell voltage via I²C.,,,,,,
-206,1,,CALCULATE,=[205]/1000,Cell 7 Voltage:V,,RUN,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.,,,,,,
-209,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-210,1,RLB8-1,TOGGLE,"7,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,,,,,,,
-211,1,RLB32-1,TOGGLE,"11,ON",,,STOP,,5,1,RLB32: Turn on C8R,Read Cell 8 voltage via DMM.,,,,,,
-212,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-213,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 8 voltage via DMM.,,,,,,
-214,1,MCP:0x08,CAL_VOL,"cell_8,[213]",,,STOP,,1,1,BMS: Cell 8 voltage calibration,Distributed into single cell voltage and calibration.,,,,,,
-217,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.,,,,,,
-218,1,RLB8-1,TOGGLE,"all,OFF",,,STOP,,1,1,,,,,,,,
-215,1,MCP:0x08,MCP_READ,"0x22,2,little",Cell 8 Voltage:mV,,STOP,,0,1,BMS: Cell 8 voltage,Read all cell voltage via I²C.,,,,,,
-216,1,,CALCULATE,=[215]/1000,Cell 8 Voltage:V,,RUN,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.,,,,,,
-219,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-220,1,RLB8-1,TOGGLE,"8,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,,,,,,,
-221,1,RLB32-1,TOGGLE,"14,ON",,,STOP,,5,1,RLB32: Turn on C9R,Read Cell 9 voltage via DMM.,,,,,,
-222,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-223,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 9 voltage via DMM.,,,,,,
-224,1,MCP:0x08,CAL_VOL,"cell_9,[223]",,,STOP,,1,1,BMS: Cell 9 voltage calibration,Distributed into single cell voltage and calibration.,,,,,,
-227,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.,,,,,,
-228,1,RLB8-1,TOGGLE,"all,OFF",,,STOP,,1,1,,,,,,,,
-225,1,MCP:0x08,MCP_READ,"0x24,2,little",Cell 9 Voltage:mV,,STOP,,0,1,BMS: Cell 9 voltage,Read all cell voltage via I²C.,,,,,,
-226,1,,CALCULATE,=[225]/1000,Cell 9 Voltage:V,,RUN,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.,,,,,,
-229,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-230,1,RLB8-2,TOGGLE,"1,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,,,,,,,
-231,1,RLB32-1,TOGGLE,"5,ON",,,STOP,,5,1,RLB32: Turn on C10R,Read Cell 10 voltage via DMM.,,,,,,
-232,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-233,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 10 voltage via DMM.,,,,,,
-234,1,MCP:0x08,CAL_VOL,"cell_10,[233]",,,STOP,,1,1,BMS: Cell 10 voltage calibration,Distributed into single cell voltage and calibration.,,,,,,
-237,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.,,,,,,
-238,1,RLB8-2,TOGGLE,"all,OFF",,,STOP,,1,1,,,,,,,,
-235,1,MCP:0x08,MCP_READ,"0x26,2,little",Cell 10 Voltage:mV,,STOP,,0,1,BMS: Cell 10 voltage,Read all cell voltage via I²C.,,,,,,
-236,1,,CALCULATE,=[235]/1000,Cell 10 Voltage:V,,RUN,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.,,,,,,
-239,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-240,1,RLB8-2,TOGGLE,"2,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,,,,,,,
-241,1,RLB32-1,TOGGLE,"7,ON",,,STOP,,5,1,RLB32: Turn on C11R,Read Cell 11 voltage via DMM.,,,,,,
-242,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-243,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 11 voltage via DMM.,,,,,,
-244,1,MCP:0x08,CAL_VOL,"cell_11,[243]",,,STOP,,1,1,BMS: Cell 11 voltage calibration,Distributed into single cell voltage and calibration.,,,,,,
-247,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.,,,,,,
-248,1,RLB8-2,TOGGLE,"all,OFF",,,STOP,,1,1,,,,,,,,
-245,1,MCP:0x08,MCP_READ,"0x28,2,little",Cell 11 Voltage:mV,,STOP,,0,1,BMS: Cell 11 voltage,Read all cell voltage via I²C.,,,,,,
-246,1,,CALCULATE,=[245]/1000,Cell 11 Voltage:V,,RUN,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.,,,,,,
-249,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-250,1,RLB8-2,TOGGLE,"3,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,,,,,,,
-251,1,RLB32-1,TOGGLE,"12,ON",,,STOP,,5,1,RLB32: Turn on C12R,Read Cell 12 voltage via DMM.,,,,,,
-252,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-253,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 12 voltage via DMM.,,,,,,
-254,1,MCP:0x08,CAL_VOL,"cell_12,[253]",,,STOP,,1,1,BMS: Cell 12 voltage calibration,Distributed into single cell voltage and calibration.,,,,,,
-257,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.,,,,,,
-258,1,RLB8-2,TOGGLE,"all,OFF",,,STOP,,1,1,,,,,,,,
-255,1,MCP:0x08,MCP_READ,"0x2A,2,little",Cell 12 Voltage:mV,,STOP,,0,1,BMS: Cell 12 voltage,Read all cell voltage via I²C.,,,,,,
-256,1,,CALCULATE,=[255]/1000,Cell 12 Voltage:V,,RUN,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.,,,,,,
-259,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-260,1,RLB8-2,TOGGLE,"4,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,,,,,,,
-261,1,RLB32-1,TOGGLE,"13,ON",,,STOP,,5,1,RLB32: Turn on C13R,Read Cell 13 voltage via DMM.,,,,,,
-262,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-263,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 13 voltage via DMM.,,,,,,
-264,1,MCP:0x08,CAL_VOL,"cell_13,[263]",,,STOP,,1,1,BMS: Cell 13 voltage calibration,Distributed into single cell voltage and calibration.,,,,,,
-267,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.,,,,,,
-268,1,RLB8-2,TOGGLE,"all,OFF",,,STOP,,1,1,,,,,,,,
-265,1,MCP:0x08,MCP_READ,"0x2C,2,little",Cell 13 Voltage:mV,,STOP,,0,1,BMS: Cell 13 voltage,Read all cell voltage via I²C.,,,,,,
-266,1,,CALCULATE,=[265]/1000,Cell 13 Voltage:V,,RUN,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.,,,,,,
-269,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-270,1,RLB8-2,TOGGLE,"5,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,,,,,,,
-271,1,RLB32-1,TOGGLE,"6,ON",,,STOP,,5,1,RLB32: Turn on C14R,Read Cell 14 voltage via DMM.,,,,,,
-272,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-273,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 14 voltage via DMM.,,,,,,
-274,1,MCP:0x08,CAL_VOL,"cell_14,[273]",,,STOP,,1,1,BMS: Cell 14 voltage calibration,Distributed into single cell voltage and calibration.,,,,,,
-276,1,RLB8-2,TOGGLE,"all,OFF",,,STOP,,1,1,,,,,,,,
-277,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,1,1,,,,,,,,
-275,1,MCP:0x08,MCP_READ,"0x2E,2,little",Cell 14 Voltage:mV,,STOP,,0,1,BMS: Cell 14 voltage,Read all cell voltage via I²C.,,,,,,
-278,1,,CALCULATE,=[275]/1000,Cell 14 Voltage:V,,RUN,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.,,,,,,
-279,1,,CALCULATE,=[144]-[147],Cell 1 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 1 difference,Cell 1 difference.,,,,,,
-280,1,,CALCULATE,=[153]-[156],Cell 2 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 2 difference,Cell 2 difference.,,,,,,
-281,1,,CALCULATE,=[163]-[166],Cell 3 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 3 difference,Cell 3 difference.,,,,,,
-282,1,,CALCULATE,=[173]-[176],Cell 4 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 4 difference,Cell 4 difference.,,,,,,
-283,1,,CALCULATE,=[183]-[186],Cell 5 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 5 difference,Cell 5 difference.,,,,,,
-284,1,,CALCULATE,=[193]-[196],Cell 6 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 6 difference,Cell 6 difference.,,,,,,
-285,1,,CALCULATE,=[203]-[206],Cell 7 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 7 difference,Cell 7 difference.,,,,,,
-286,1,,CALCULATE,=[213]-[216],Cell 8 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 8 difference,Cell 8 difference.,,,,,,
-287,1,,CALCULATE,=[223]-[226],Cell 9 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 9 difference,Cell 9 difference.,,,,,,
-288,1,,CALCULATE,=[233]-[236],Cell 10 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 10 difference,Cell 10 difference.,,,,,,
-289,1,,CALCULATE,=[243]-[246],Cell 11 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 11 difference,Cell 11 difference.,,,,,,
-290,1,,CALCULATE,=[253]-[256],Cell 12 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 12 difference,Cell 12 difference.,,,,,,
-291,1,,CALCULATE,=[263]-[266],Cell 13 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 13 difference,Cell 13 difference.,,,,,,
-292,1,,CALCULATE,=[273]-[278],Cell 14 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 14 difference,Cell 14 difference.,,,,,,
-293,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage.,,,,,,
-294,1,RMC1,WRITE,ON15,,,STOP,,0,1,RMC: Turn on BAT-R,Turn on BAT-R using the relay board.,,,,,,
-295,1,RLB32-1,TOGGLE,"29,ON",,,STOP,,5,1,RLB32: Turn on BAT+R,Turn on BAT+R using the relay board.,,,,,,
-296,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Stack Voltage:V,,STOP,Stack_Voltage,0.1,1,DMM: Measure voltage,Measure voltage using the DMM.,,,,,,
-297,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read pack voltage.,,,,,,
-298,1,MCP:0x08,CAL_VOL,"tos,[296]",,,STOP,,0.1,1,BMS: Stack voltage calibration,Stack voltage calibration.,,,,,,
-299,1,MCP:0x08,MCP_READ,"0x34,2,little",Stack Voltage:cV,,STOP,,0.1,1,BMS: Stack voltage,Read stack voltage.,,,,,,
-300,1,,CALCULATE,=[299]/100,Stack Voltage:V,,STOP,,0.1,1,CV to V conversion,CV to V conversion.,,,,,,
-301,1,,CALCULATE,=[300]-[296],Stack Voltage Diff:V,,STOP,Stack_Voltage_Diff,0.1,1,Calculate stack voltage difference,Calculate stack voltage difference.,,,,,,
-302,1,RMC1,WRITE,OFF15,,,STOP,,0.1,1,RMC: Turn off BAT-R,Change DMM Ground.,,,,,,
-303,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read pack voltage.,,,,,,
-304,1,RMC1,WRITE,ON16,,,STOP,,0.1,1,RLB32: Turn on TP3-R,Change DMM Ground.,,,,,,
-305,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read pack voltage.,,,,,,
-306,1,RLB32-1,TOGGLE,"29,OFF",,,STOP,,0.1,1,RLB32: Deactivate BAT+R,Deactivate BAT+R using the relay board.,,,,,,
-307,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read pack voltage.,,,,,,
-308,1,RLB32-1,TOGGLE,"19,ON",,,STOP,,5,1,RLB32: Turn on TP2,Turn on TP2 using the relay board.,,,,,,
-309,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Pack Voltage:V,,STOP,,0.1,1,DMM: Measure voltage,Measure voltage using the DMM.,,,,,,
-310,1,MCP:0x08,CAL_VOL,"pack,[309]",,,STOP,,0.1,1,BMS: Pack voltage calibration,Pack voltage calibration.,,,,,,
-311,1,MCP:0x08,CAL_VOL,"ld,[309]",,,STOP,,0.1,1,BMS: Load voltage calibration,Load voltage calibration.,,,,,,
-312,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read pack voltage.,,,,,,
-313,1,,CALCULATE,=[312]/100,Pack Voltage: V,,STOP,Pack_Voltage,0.1,1,CV to V conversion,CV to V conversion.,,,,,,
-314,1,,CALCULATE,=[313]-[309],Pack Voltage Diff:V,,STOP,PackLoad_Voltage_Diff,0.1,1,Calculate stack voltage difference,Calculate stack voltage difference.,,,,,,
-315,1,MCP:0x08,MCP_READ,"0x38,2,little",Load Voltage:cV,,STOP,,0.1,1,BMS: Read Load voltage,Read Load voltage.,,,,,,
-316,1,,CALCULATE,=[315]/100,Load Voltage:V,,STOP,Load_Voltage,0.1,1,CV to V conversion,CV to V conversion.,,,,,,
-317,1,,CALCULATE,=[316]-[309],Load Voltage Diff:V,,STOP,PackLoad_Voltage_Diff,0.1,1,Calculate stack voltage difference,Calculate stack voltage difference.,,,,,,
-318,1,RLB32-1,TOGGLE,"19,OFF",,,STOP,,0.1,1,RLB32: Turn off TP2,Leave DMM in OPEN.,,,,,,
-319,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-320,1,RMC1,WRITE,OFF16,,,STOP,,0.1,1,RLB32: Turn off TP3R,Change DMM Ground.,,,,,,
-321,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-322,1,RMC1,WRITE,ON15,,,STOP,,0.1,1,RLB32: Turn on BAT-R,Turn on BAT-R using the relay board.,,,,,,
-323,1,MCP:0x08,MCP_READ,"0x14,2,little",Cell 1 Voltage:mV,,STOP,,0.5,1,BMS: Cell 1 voltage,Cell 1 voltage on the BMS.,,,,,,
-324,1,MCP:0x08,MCP_READ,"0x16,2,little",Cell 2 Voltage:mV,,STOP,,0.5,1,BMS: Cell 2 voltage,Cell 2 voltage on the BMS.,,,,,,
-325,1,MCP:0x08,MCP_READ,"0x18,2,little",Cell 3 Voltage:mV,,STOP,,0.5,1,BMS: Cell 3 voltage,Cell 3 voltage on the BMS.,,,,,,
-326,1,MCP:0x08,MCP_READ,"0x1A,2,little",Cell 4 Voltage:mV,,STOP,,0.5,1,BMS: Cell 4 voltage,Cell 4 voltage on the BMS.,,,,,,
-327,1,MCP:0x08,MCP_READ,"0x1C,2,little",Cell 5 Voltage:mV,,STOP,,0.5,1,BMS: Cell 5 voltage,Cell 5 voltage on the BMS.,,,,,,
-328,1,MCP:0x08,MCP_READ,"0x1E,2,little",Cell 6 Voltage:mV,,STOP,,0.5,1,BMS: Cell 6 voltage,Cell 6 voltage on the BMS.,,,,,,
-329,1,MCP:0x08,MCP_READ,"0x20,2,little",Cell 7 Voltage:mV,,STOP,,0.5,1,BMS: Cell 7 voltage,Cell 7 voltage on the BMS.,,,,,,
-330,1,MCP:0x08,MCP_READ,"0x22,2,little",Cell 8 Voltage:mV,,STOP,,0.5,1,BMS: Cell 8 voltage,Cell 8 voltage on the BMS.,,,,,,
-331,1,MCP:0x08,MCP_READ,"0x24,2,little",Cell 9 Voltage:mV,,STOP,,0.5,1,BMS: Cell 9 voltage,Cell 9 voltage on the BMS.,,,,,,
-332,1,MCP:0x08,MCP_READ,"0x26,2,little",Cell 10 Voltage:mV,,STOP,,0.5,1,BMS: Cell 10 voltage,Cell 10 voltage on the BMS.,,,,,,
-333,1,MCP:0x08,MCP_READ,"0x28,2,little",Cell 11 Voltage:mV,,STOP,,0.5,1,BMS: Cell 11 voltage,Cell 11 voltage on the BMS.,,,,,,
-334,1,MCP:0x08,MCP_READ,"0x2A,2,little",Cell 12 Voltage:mV,,STOP,,0.5,1,BMS: Cell 12 voltage,Cell 12 voltage on the BMS.,,,,,,
-335,1,MCP:0x08,MCP_READ,"0x2C,2,little",Cell 13 Voltage:mV,,STOP,,0.5,1,BMS: Cell 13 voltage,Cell 13 voltage on the BMS.,,,,,,
-336,1,MCP:0x08,MCP_READ,"0x2E,2,little",Cell 14 Voltage:mV,,STOP,,0.5,1,BMS: Cell 14 voltage,Cell 14 voltage on the BMS.,,,,,,
-337,1,MCP:0x08,MCP_READ,"0x34,2,little",Stack voltage:cV,,STOP,,0.5,1,BMS: Stack voltage,Stack voltage on the BMS.,,,,,,
-338,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.5,1,BMS: Pack voltage,Pack voltage on the BMS.,,,,,,
-339,1,MCP:0x08,MCP_READ,"0x70,2,little",TS1 Temp:dK,,STOP,,0.5,1,BMS: TS1 Temp,TS1 Temp on the BMS.,,,,,,
-340,1,MCP:0x08,MCP_READ,"0x74,2,little",TS3 Temp:dK,,STOP,,0.5,1,BMS: TS3 Temp,TS3 Temp on the BMS.,,,,,,
-341,1,MCP:0x08,MCP_READ,"0x76,2,little",HDQ Temp:dK,,STOP,,0.5,1,BMS: HDQ Temp,HDQ Temp on the BMS.,,,,,,0+C345:M345
-342,1,MCP:0x08,MCP_READ,"0x78,2,little",DCHG Temp:dK,,STOP,,0.5,1,BMS: DCHG Temp,DCHG Temp on the BMS.,,,,,,
-996,1,RMC1,WRITE,OFF15,,,RUN,,0.1,1,RLB32: Turn off BAT-R,Change DMM Ground.,,,,,,
-343,0,RMC1,WRITE,OFF6,,,STOP,,0.5,1,RMC: Turn off Relay6,Turn off Relay6 using the relay controller.,,,,,,
-344,0,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-345,0,RMC1,WRITE,ON4,,,STOP,,0.1,1,RMC: Turn on BATR,Turn on BATR using the relay controller.,,,,,,
-346,0,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read pack voltage using the BMS.,,,,,,
-347,0,BPS-12,BPS_WRITE,"0x0000,1,1",,,STOP,,0.1,1,BPS-12: On,On on the BPS-12 supply.,,,,,,
-348,0,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read pack voltage.,,,,,,
-349,0,BPS-48,BPS_WRITE,"0x0000,0,1",,,STOP,,15,1,BPS-48: Off,Off on the BPS-48 supply.,,,,,,
-350,0,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read pack voltage.,,,,,,
-351,0,MCP:0x08,MCP_WRITE,"0x3E,0x90,little",,,STOP,,0.1,1,BMS: Enter CONFIG UPDATE,Enter CONFIG UPDATE on the BMS.,,,,,,
-352,0,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,STOP,,0.1,1,BMS: Enter CONFIG UPDATE,Enter CONFIG UPDATE on the BMS.,,,,,,
-353,0,MCP:0x08,WRITE_OTP,,,,STOP,,1,1,BMS: Write OTP,Write OTP on the BMS.,,,,,,
-354,0,MCP:0x08,MCP_WRITE,"0x3E,0x92,little",,,STOP,,0.1,1,BMS: Exit CONFIG UPDATE,Exit CONFIG UPDATE on the BMS.,,,,,,
-355,0,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,STOP,,0.1,1,BMS: Exit CONFIG UPDATE,Exit CONFIG UPDATE on the BMS.,,,,,,
-356,0,BPS-12,BPS_WRITE,"0x0000,0,1",,,STOP,,0.1,1,BPS-12: Off,Off on the BPS-12 supply.,,,,,,
-357,0,RMC1,WRITE,OFF4,,,STOP,,15,1,RMC: Turn off BATR,Turn off BATR using the relay controller.,,,,,,
-358,0,BPS-48,BPS_WRITE,"0x0000,1,1",,,STOP,,0.1,1,BPS-48: On,On on the BPS-48 supply.,,,,,,
-359,0,MCP:0x08,MCP_WRITE,"0x3E,0x12,little",,,STOP,,0,1,BMS: Reset,Reset the BMS.,,,,,,
-360,0,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,STOP,,3,1,BMS: Reset,Reset the BMS.,,,,,,
-361,0,RMC1,WRITE,ON6,,,STOP,,1,1,RMC: Turn on relay 6,Turn on relay 6 using the relay controller.,,,,,,
-362,0,MCP:0x08,MCP_READ,"0x14,2,little",Cell 1 Voltage:mV,,STOP,,0.1,1,BMS: Cell 1 voltage,Cell 1 voltage on the BMS.,,,,,,
-363,0,MCP:0x08,MCP_READ,"0x16,2,little",Cell 2 Voltage:mV,,STOP,,0.1,1,BMS: Cell 2 voltage,Cell 2 voltage on the BMS.,,,,,,
-364,0,MCP:0x08,MCP_READ,"0x18,2,little",Cell 3 Voltage:mV,,STOP,,0.1,1,BMS: Cell 3 voltage,Cell 3 voltage on the BMS.,,,,,,
-365,0,MCP:0x08,MCP_READ,"0x1A,2,little",Cell 4 Voltage:mV,,STOP,,0.1,1,BMS: Cell 4 voltage,Cell 4 voltage on the BMS.,,,,,,
-366,0,MCP:0x08,MCP_READ,"0x1A,2,little",Cell 5 Voltage:mV,,STOP,,0.1,1,BMS: Cell 5 voltage,Cell 5 voltage on the BMS.,,,,,,
-367,0,MCP:0x08,MCP_READ,"0x1E,2,little",Cell 6 Voltage:mV,,STOP,,0.1,1,BMS: Cell 6 voltage,Cell 6 voltage on the BMS.,,,,,,
-368,0,MCP:0x08,MCP_READ,"0x20,2,little",Cell 7 Voltage:mV,,STOP,,0.1,1,BMS: Cell 7 voltage,Cell 7 voltage on the BMS.,,,,,,
-369,0,MCP:0x08,MCP_READ,"0x22,2,little",Cell 8 Voltage:mV,,STOP,,0.1,1,BMS: Cell 8 voltage,Cell 8 voltage on the BMS.,,,,,,
-370,0,MCP:0x08,MCP_READ,"0x24,2,little",Cell 9 Voltage:mV,,STOP,,0.1,1,BMS: Cell 9 voltage,Cell 9 voltage on the BMS.,,,,,,
-371,0,MCP:0x08,MCP_READ,"0x26,2,little",Cell 10 Voltage:mV,,STOP,,0.1,1,BMS: Cell 10 voltage,Cell 10 voltage on the BMS.,,,,,,
-372,0,MCP:0x08,MCP_READ,"0x28,2,little",Cell 11 Voltage:mV,,STOP,,0.1,1,BMS: Cell 11 voltage,Cell 11 voltage on the BMS.,,,,,,
-373,0,MCP:0x08,MCP_READ,"0x2A,2,little",Cell 12 Voltage:mV,,STOP,,0.1,1,BMS: Cell 12 voltage,Cell 12 voltage on the BMS.,,,,,,
-374,0,MCP:0x08,MCP_READ,"0x2C,2,little",Cell 13 Voltage:mV,,STOP,,0.1,1,BMS: Cell 13 voltage,Cell 13 voltage on the BMS.,,,,,,
-375,0,MCP:0x08,MCP_READ,"0x2E,2,little",Cell 14 Voltage:mV,,STOP,,0.1,1,BMS: Cell 14 voltage,Cell 14 voltage on the BMS.,,,,,,
-376,0,MCP:0x08,MCP_READ,"0x34,2,little",Stack voltage:cV,,STOP,,0.1,1,BMS: Stack voltage,Stack voltage on the BMS.,,,,,,
-377,0,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Pack voltage,Pack voltage on the BMS.,,,,,,
-378,0,MCP:0x08,MCP_READ,"0x70,2,little",TS1 Temp:dK,,STOP,,0.1,1,BMS: TS1 Temp,TS1 Temp on the BMS.,,,,,,
-379,0,MCP:0x08,MCP_READ,"0x74,2,little",TS3 Temp:dK,,STOP,,0.1,1,BMS: TS3 Temp,TS3 Temp on the BMS.,,,,,,
-380,0,MCP:0x08,MCP_READ,"0x76,2,little",HDQ Temp:dK,,STOP,,0.1,1,BMS: HDQ Temp,HDQ Temp on the BMS.,,,,,,
-381,0,MCP:0x08,MCP_READ,"0x78,2,little",DCHG Temp:dK,,STOP,,0.1,1,BMS: DCHG Temp,DCHG Temp on the BMS.,,,,,,
-382,0,,CALCULATE,=[323]/[362],Cell 1 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 1 voltage,Compare differences in Cell 1 voltage.,,,,,,
-383,0,,CALCULATE,=[324]/[363],Cell 2 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 2 voltage,Compare differences in Cell 2 voltage.,,,,,,
-384,0,,CALCULATE,=[325]/[364],Cell 3 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 3 voltage,Compare differences in Cell 3 voltage.,,,,,,
-385,0,,CALCULATE,=[326]/[365],Cell 4 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 4 voltage,Compare differences in Cell 4 voltage.,,,,,,
-386,0,,CALCULATE,=[327]/[366],Cell 5 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 5 voltage,Compare differences in Cell 5 voltage.,,,,,,
-387,0,,CALCULATE,=[328]/[367],Cell 6 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 6 voltage,Compare differences in Cell 6 voltage.,,,,,,
-388,0,,CALCULATE,=[329]/[368],Cell 7 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 7 voltage,Compare differences in Cell 7 voltage.,,,,,,
-389,0,,CALCULATE,=[330]/[369],Cell 8 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 8 voltage,Compare differences in Cell 8 voltage.,,,,,,
-390,0,,CALCULATE,=[331]/[370],Cell 9 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 9 voltage,Compare differences in Cell 9 voltage.,,,,,,
-391,0,,CALCULATE,=[332]/[371],Cell 10 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 10 voltage,Compare differences in Cell 10 voltage.,,,,,,
-392,0,,CALCULATE,=[333]/[372],Cell 11 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 11 voltage,Compare differences in Cell 11 voltage.,,,,,,
-393,0,,CALCULATE,=[334]/[373],Cell 12 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 12 voltage,Compare differences in Cell 12 voltage.,,,,,,
-394,0,,CALCULATE,=[335]/[374],Cell 13 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 13 voltage,Compare differences in Cell 13 voltage.,,,,,,
-395,0,,CALCULATE,=[336]/[375],Cell 14 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 14 voltage,Compare differences in Cell 14 voltage.,,,,,,
-396,0,,CALCULATE,=[337]/[376],Stack voltage Diff:cV,,STOP,Diff_Threshold,0.1,1,Compare differences in stack voltage,Compare differences in stack voltage.,,,,,,
-397,0,,CALCULATE,=[338]/[377],Pack Voltage Diff: cV,,STOP,Diff_Threshold,0.1,1,Compare differences in pack voltage,Compare differences in pack voltage.,,,,,,
-398,0,,CALCULATE,=[339]/[378],TS1 Temp Diff:dK,,STOP,Diff_Threshold,0.1,1,Compare differences in TS1 Temp,Compare differences in TS1 Temp.,,,,,,
-399,0,,CALCULATE,=[340]/[379],TS3 Temp Diff:dK,,STOP,Diff_Threshold,0.1,1,Compare differences in TS3 Temp,Compare differences in TS3 Temp.,,,,,,
-400,0,,CALCULATE,=[341]/[380],HDQ Temp Diff:dK,,STOP,Diff_Threshold,0.1,1,Compare differences in HDQ Temp,Compare differences in HDQ Temp.,,,,,,
-401,0,,CALCULATE,=[342]/[381],DCHG Temp Diff:dK,,STOP,Diff_Threshold,0.1,1,Compare differences in DCHG Temp,Compare differences in DCHG Temp.,,,,,,
-402,0,MCP:0x08,CHECK_SAFETY_A,CUV,,,STOP,==0,0.1,1,BMS: Check Cell Under voltage State,Verify the state is under voltage.,,,,,,
-403,0,RMC1,WRITE,ON5,,,STOP,,10,1,RMC: Activate B15R,Close the switch at Cell 15 in parallel.,,,,,,
-404,0,MCP:0x08,CHECK_SAFETY_A,CUV,,,STOP,==1,0.1,1,BMS: Check Cell Under voltage State,Verify the state is under voltage.,,,,,,
-405,0,RMC1,WRITE,OFF5,,,STOP,,0.1,1,RMC: Deactivate B15R,Deactivate B15R using the relay controller.,,,,,,
-406,0,MCP:0x08,MCP_WRITE,"0x3E,0x12,little",,,STOP,,0,1,BMS: Reset,Reset the BMS.,,,,,,
-407,0,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,STOP,,3,1,BMS: Reset,Reset the BMS.,,,,,,
-408,0,RMC1,WRITE,OFF6,,,STOP,,0.1,1,RMC: Deactivate relay 6 (Solid state),Deactivate relay 6 (Solid state) using the relay controller.,,,,,,
-409,0,RMC1,WRITE,ON2,,,STOP,,0.1,1,RMC: Activate PSR,Activate PSR using the relay controller.,,,,,,
-410,0,PSU1,WRITE,VOLT 49.6,,,STOP,,0.1,1,PSU: Turn on power supply output and supply 1A in CC mode,Set voltage 49.6V.,,,,,,
-411,0,PSU1,WRITE,CURR 3,,,STOP,,0.1,1,PSU: Turn on power supply output and supply 1A in CC mode,Set current 1A.,,,,,,
-412,0,PSU1,WRITE,OUTP ON,,,STOP,,3,1,PSU: Turn on power supply output and supply 1A in CC mode,On output.,,,,,,
-413,0,PSU1,QUERY,MEAS:VOLT?,Charge Voltage:V,,STOP,BCV_Voltage,0.1,1,PSU: Battery Charge voltage PSU (Control Power),Read the voltage when charging at 100W via PSU.,,,,,,
-414,0,PSU1,QUERY,MEAS:CURR?,Charge Current:A,,STOP,BCV_Current,0.1,1,PSU: Battery Charge current PSU (Control Power),Read the current draw when charging at 100W via PSU.,,,,,,
-415,0,PSU1,QUERY,MEAS:POW?,Charge Power:W,,STOP,BCV_Power,0.1,1,PSU: Battery Charge Power PSU (Control Power),Read the power when charging at 100W via PSU.,,,,,,
-416,0,MCP:0x08,MCP_READ,"0x34,2,little",Stack Voltage:cV,,STOP,,0.1,1,BMS: Battery Charge voltage I²C (Control Power) - TOS,Read the voltage when charging at 100W via I²C.,,,,,,
-417,0,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read the voltage when charging at 100W via I²C.,,,,,,
-418,0,MCP:0x08,MCP_READ,"0x38,2,little",Load Voltage:cV,,STOP,,0.1,1,BMS: Battery Charge voltage I²C (Control Power) - LD,Read the voltage when charging at 100W via I²C.,,,,,,
-419,0,,CALCULATE,=[418]/100,Load Voltage:V,,STOP,BCV_Voltage,0.1,1,CV to V conversion,CV to V conversion.,,,,,,
-420,0,MCP:0x08,MCP_READ,"0x3A,2,little",Current:cA,,STOP,,0.1,1,BMS: Battery Charge current I²C (Control Power),Read the current draw when charging at 100W via I²C.,,,,,,
-421,0,,CALCULATE,=[420]/100,Current:A,,STOP,BCV_Current,0.1,1,CA to A conversion,CA to A conversion.,,,,,,
-422,0,,CALCULATE,=[418]*[420]/10000,Power: W,,STOP,BCV_Power,0.1,1,Battery Charge Power I²C (Control Power),Read the power when charging at 100W via I²C.,,,,,,
-423,0,PSU1,WRITE,OUTP OFF,,,STOP,,0.1,1,PSU: Turn off power supply output,Turn off power supply output using the power supply.,,,,,,
-424,0,RMC1,WRITE,OFF2,,,STOP,,0.1,1,RMC: Deactivate PSR,Deactivate PSR using the relay controller.,,,,,,
-425,0,RMC1,WRITE,ON6,,,STOP,,3,1,RMC: Activate relay 6,Activate relay 6 using the relay controller.,,,,,,
-426,0,ELD1,QUERY,MEASure:VOLTage?,No lad Voltage:V,,STOP,BNL_Voltage,0.1,1,ELD: Battery No Load voltage E-load,Read the voltage when open circuit via E-load.,,,,,,
-427,0,ELD1,QUERY,MEASure:CURRent?,No load Current:A,,STOP,BNL_Current,0.1,1,ELD: Battery No Load current E-load,Read the current draw when open circuit via E-load.,,,,,,
-428,0,ELD1,QUERY,MEASure:POWer?,No load Power:W,,STOP,BNL_Power,0.1,1,ELD: Battery No Load Power E-load,Read the power when open circuit via E-load.,,,,,,
-429,0,MCP:0x08,MCP_READ,"0x34,2,little",Stack Voltage:cV,,STOP,,0.1,1,BMS: Read pack voltage,Read the voltage when open circuit via I²C.,,,,,,
-430,0,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read the voltage when open circuit via I²C.,,,,,,
-431,0,MCP:0x08,MCP_READ,"0x38,2,little",Load Voltage:cV,,STOP,,0.1,1,BMS: Battery No Load voltage I²C - LD,Read the voltage when open circuit via I²C.,,,,,,
-432,0,,CALCULATE,=[431]/100,Load Voltage:V,,STOP,BNL_Voltage,0.1,1,CV to V conversion,CV to V conversion.,,,,,,
-433,0,MCP:0x08,MCP_READ,"0x3A,2,little",Current:cA,,STOP,,0.1,1,BMS: Battery No Load current I²C,Read the current draw when open circuit via I²C.,,,,,,
-434,0,,CALCULATE,=[433]/100,Current:A,,STOP,BNL_Current,0.1,1,CA to A conversion,CA to A conversion.,,,,,,
-435,0,,CALCULATE,=[431]*[433]/1000000,Power: W,,STOP,BNL_Power,0.1,1,Battery No Load Power I²C,Read the power when open circuit via I²C.,,,,,,
-436,0,ELD1,WRITE,FUNC POW,,,STOP,,0.1,1,ELD: Turn on E-load output and load 250W in CW mode,Set CP Mode.,,,,,,
-437,0,ELD1,WRITE,POW 250,,,STOP,,0.1,1,ELD: Turn on E-load output and load 250W in CW mode,Set Power 250W.,,,,,,
-438,0,ELD1,WRITE,INP ON,,,STOP,,3,1,ELD: Turn on E-load output and load 250W in CW mode,Output On.,,,,,,
-439,0,ELD1,QUERY,MEASure:VOLTage?,Discharge Voltage:V,,STOP,BDV_Voltage,0.1,1,ELD: Battery Discharge voltage E-load (Control Power),Read the voltage when discharging at 250W via E-load.,,,,,,
-440,0,ELD1,QUERY,MEASure:CURRent?,Discharge Current:A,,STOP,BDV_Current_ELD,0.1,1,ELD: Battery Discharge current E-load (Control Power),Read the current draw when discharging at 250W via E-load.,,,,,,
-441,0,ELD1,QUERY,MEASure:POWer?,Discharge Power:W,,STOP,BDV_Power_ELD,0.1,1,ELD: Battery Discharge Power E-load (Control Power),Read the power when discharging at 250W via E-load.,,,,,,
-442,0,MCP:0x08,MCP_READ,"0x34,2,little",Stack Voltage:cV,,STOP,,0.1,1,BMS: Read pack voltage,Read the voltage when discharging at 250W via I²C.,,,,,,
-443,0,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read the voltage when discharging at 250W via I²C.,,,,,,
-444,0,MCP:0x08,MCP_READ,"0x38,2,little",Load Voltage:cV,,STOP,,0.1,1,BMS: Battery Discharge voltage I²C - LD,Read the voltage when discharging at 250W via I²C.,,,,,,
-445,0,,CALCULATE,=[444]/100,Load Voltage:V,,STOP,BDV_Voltage,0.1,1,CV to V conversion,CV to V conversion.,,,,,,
-446,0,MCP:0x08,MCP_READ,"0x3A,2,little",Current:cA,,STOP,,0.1,1,BMS: Battery Discharge current I²C,Read the current draw when discharging at 250W via I²C.,,,,,,
-447,0,,CALCULATE,"=IF([446]>=32768,([446]-65536)*0.01,[446]*0.01)",Current:A,,STOP,BDV_Current_BMS,0.1,1,CA to A conversion,CA to A conversion.,,,,,,
-448,0,,CALCULATE,=[447]*[445],Power: W,,STOP,BDV_Power_BMS,0.1,1,Battery Discharge Power I²C,Read the power when discharging at 250W via I²C.,,,,,,
-449,0,ELD1,WRITE,INP OFF,,,STOP,,0.1,1,ELD: Write command,Input off.,,,,,,
-450,0,MCP:0x08,CHECK_SAFETY_A,OCD1,,,STOP,==0,0.1,1,BMS: Check SODC,Check SODC using the BMS.,,,,,,
-451,0,ELD1,WRITE,FUNC CURR,,,STOP,,0.1,1,ELD: Applied E-load in 17A,Set to CC.,,,,,,
-452,0,ELD1,WRITE,CURR 6,,,STOP,,0.1,1,ELD: Applied E-load in 17A,Set 9A.,,,,,,
-453,0,ELD1,WRITE,INP ON,,,STOP,,5,1,ELD: Applied E-load in 17A,Turn on.,,,,,,
-454,0,ELD1,WRITE,CHAN 3,,,STOP,,0.1,1,ELD: Set Channel 4,Set Channel 4 on the electronic load.,,,,,,
-455,0,ELD1,WRITE,FUNC CURR,,,STOP,,0.1,1,ELD: Set CC,Set CC on the electronic load.,,,,,,
-456,0,ELD1,WRITE,CURR 6,,,STOP,,0.1,1,ELD: Set 9A,Set 9A on the electronic load.,,,,,,
-457,0,ELD1,WRITE,INP ON,,,STOP,,5,1,ELD: On,On on the electronic load.,,,,,,
-458,0,ELD1,WRITE,CHAN 1,,,STOP,,0.1,1,ELD: Set Channel 2,Set Channel 2 on the electronic load.,,,,,,
-459,0,ELD1,WRITE,FUNC CURR,,,STOP,,0.1,1,ELD: Set CC,Set CC on the electronic load.,,,,,,
-460,0,ELD1,WRITE,CURR 6,,,STOP,,0.1,1,ELD: Set 9A,Set 9A on the electronic load.,,,,,,
-461,0,ELD1,WRITE,INP ON,,,STOP,,5,1,ELD: On,On on the electronic load.,,,,,,
-462,0,MCP:0x08,CHECK_SAFETY_A,OCD1,,,STOP,==1,0.1,1,BMS: Check Battery overcurrent discharging status,Verify the battery state is overcurrent discharging.,,,,,,
-463,0,ELD1,WRITE,CURR 0,,,STOP,,0.1,1,ELD: Change into 0A,Change into 0A on the electronic load.,,,,,,
-464,0,ELD1,WRITE,INP OFF,,,STOP,,0.1,1,ELD: Turn off E-load output,Turn off E-load output using the electronic load.,,,,,,
-465,0,ELD1,WRITE,CHAN 5,,,STOP,,0.1,1,ELD: Change Channel 5,Change Channel 5 on the electronic load.,,,,,,
-466,0,ELD1,WRITE,CURR 0,,,STOP,,0.1,1,ELD: Current 0,Current 0 on the electronic load.,,,,,,
-467,0,ELD1,WRITE,INP OFF,,,STOP,,0.1,1,ELD: Off,Off on the electronic load.,,,,,,
-468,0,ELD1,WRITE,CHAN 3,,,STOP,,0.1,1,ELD: Change Channel 3,Change Channel 3 on the electronic load.,,,,,,
-469,0,ELD1,WRITE,CURR 0,,,STOP,,0.1,1,ELD: Current 0,Current 0 on the electronic load.,,,,,,
-470,0,ELD1,WRITE,INP OFF,,,STOP,,0.1,1,ELD: Off,Off on the electronic load.,,,,,,
-471,0,RMC1,WRITE,OFF6,,,STOP,,0.1,1,RMC: Deactivate relay 6 (Solid state),Deactivate relay 6 (Solid state) using the relay controller.,,,,,,
-4443,0,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,,,,,,,,
-472,0,MCP:0x08,MCP_WRITE,"0x3E,0x12,little",,,STOP,,0,1,BMS: Reset,Reset the BMS.,,,,,,
-473,0,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,STOP,,3,1,BMS: Reset,Reset the BMS.,,,,,,
-476,0,MCP:0x55,MCP_READ,"0x2C,2,little",Relative SOC:%,,STOP,,0.1,1,FG: Read Fuel Gauge continuous monitoring (before reset),Relative state of charge %.,,,,,,
-477,0,MCP:0x55,MCP_READ,"0x28,2,little",Internal Temp:C,,STOP,,0.1,1,FG: Read Fuel Gauge continuous monitoring (before reset),Internal temperature(Celsius).,,,,,,
-478,0,MCP:0x55,MCP_READ,"0x2E,2,little",SOH:%,,STOP,,0.1,1,FG: Read Fuel Gauge continuous monitoring (before reset),State of health.,,,,,,
-479,0,MCP:0x55,MCP_WRITE,"0x3E,0x14,little",,,STOP,,0.1,1,FG: Enter UNSEAL Mode,Enter UNSEAL Mode on the fuel gauge.,,,,,,
-480,0,MCP:0x55,MCP_WRITE,"0x3F,0x04,little",,,STOP,,0.1,1,FG: Enter UNSEAL Mode,Enter UNSEAL Mode on the fuel gauge.,,,,,,
-481,0,MCP:0x55,MCP_WRITE,"0x3E,0x72,little",,,STOP,,0.1,1,FG: Enter UNSEAL Mode,Enter UNSEAL Mode on the fuel gauge.,,,,,,
-482,0,MCP:0x55,MCP_WRITE,"0x3F,0x36,little",,,STOP,,0.1,1,FG: Enter UNSEAL Mode,Enter UNSEAL Mode on the fuel gauge.,,,,,,
-483,0,MCP:0x55,MCP_WRITE,"0x3E,0xFF,little",,,STOP,,0.1,1,FG: Enter FULLACCESS Mode,Enter FULLACCESS Mode on the fuel gauge.,,,,,,
-484,0,MCP:0x55,MCP_WRITE,"0x3F,0xFF,little",,,STOP,,0.1,1,FG: Enter FULLACCESS Mode,Enter FULLACCESS Mode on the fuel gauge.,,,,,,
-485,0,MCP:0x55,MCP_WRITE,"0x3E,0xFF,little",,,STOP,,0.1,1,FG: Enter FULLACCESS Mode,Enter FULLACCESS Mode on the fuel gauge.,,,,,,
-486,0,MCP:0x55,MCP_WRITE,"0x3F,0xFF,little",,,STOP,,0.1,1,FG: Enter FULLACCESS Mode,Enter FULLACCESS Mode on the fuel gauge.,,,,,,
-487,0,MCP:0x55,MCP_WRITE,"0x3E,0x2D,little",,,STOP,,0.1,1,FG: Toggle calibration Mode,Toggle calibration Mode using the fuel gauge.,,,,,,
-488,0,MCP:0x55,MCP_WRITE,"0x3F,0x00,little",,,STOP,,0.1,1,FG: Toggle calibration Mode,Toggle calibration Mode using the fuel gauge.,,,,,,
-489,0,MCP:0x55,FLASH_IMAGE,260824_CEDV_updatedChargingVoltage_0110_0_02-bq34110.df.fs,,,STOP,,0.1,1,FG: Write stream file,Flash firmware image 260824_CEDV_updatedChargingVoltage_0110_0_02-bq34110.df.fs to the FG.,,,,,,
-490,0,RLB32-1,TOGGLE,"27,ON",,,STOP,,3,1,RLB32: Activate TP12R,Activate TP12R using the relay board.,,,,,,
-491,0,DMM1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,Regin,0.1,1,DMM: Measure voltage,Read chip Regin voltage (ChipEnable).,,,,,,
-492,0,RLB32-1,TOGGLE,"27,OFF",,,STOP,,0.1,1,RLB32: Deactivate TP12R,Deactivate TP12R using the relay board.,,,,,,
-493,0,RMC,WRITE,OFF6,,,STOP,,3,1,RMC: Deactivate relay 6 (Solid state),Deactivate relay 6 (Solid state) using the relay controller.,,,,,,
-494,0,MCP:0x55,CAL_CC_OFFSET,,,,STOP,,0.1,1,FG: CC offset calibration,CC offset calibration.,,,,,,
-495,0,MCP:0x55,CAL_BOARD_OFFSET,,,,STOP,,0.1,1,FG: Board offset calibration,Board offset calibration.,,,,,,
-496,0,RMC,WRITE,ON6,,,STOP,,0.1,1,RMC: Activate relay 6 (Solid state),Activate relay 6 (Solid state) using the relay controller.,,,,,,
-497,0,ELD1,WRITE,FUNC CURR,,,STOP,,0.1,1,ELD: Turn on E-load output,Set to CC.,,,,,,
-498,0,ELD1,WRITE,CURR 1,,,STOP,,0.1,1,ELD: Turn on E-load output,Set 1A.,,,,,,
-499,0,ELD1,WRITE,INP ON,,,STOP,,6,1,ELD: Turn on E-load output,Turn on.,,,,,,
-500,0,MCP:0x55,CAL_CURR,1000,,,STOP,,0.1,1,FG: Calibrate pack current at 1 A using E-load,Calibrate pack current using the fuel gauge.,,,,,,
-501,0,MCP:0x55,MCP_READ,"0x0C,2,little",Raw Current:mA,,STOP,,0.1,1,FG: Read pack current via I²C,Read pack current via I²C.,,,,,,
-502,0,,CALCULATE,"=IF([501]>=32768,([501]-65536)*0.001,[501]*0.001)",Current:A,,STOP,,0.1,1,Convert deciamps to amps,DA to A conversion.,,,,,,
-503,0,ELD1,QUERY,MEASure:CURRent?,Current:A,,STOP,,0.1,1,ELD: Current,Current on the electronic load.,,,,,,
-504,0,,CALCULATE,=[503]+[502],Current Diff:A,,STOP,ELD_Diff,0.1,1,Calculate difference,Calculate difference.,,,,,,
-505,0,ELD1,WRITE,INP OFF,,,STOP,,6,1,ELD: Turn off E-load output,Turn off E-load output using the electronic load.,,,,,,
-506,0,MCP:0x55,MCP_READ,"0x0C,2,little",Raw Current:mA,,STOP,,0.1,1,FG: Read pack current via I²C,Read pack current via I²C using the fuel gauge.,,,,,,
-507,0,,CALCULATE,"=IF([506]>=32768,([506]-65536)*0.001,[506]*0.001)",Current:A,,STOP,BNL_Current,0.1,1,Convert deciamps to amps,DA to A conversion.,,,,,,
-508,0,RMC1,QUERY,TEMP,Temp:C,,STOP,Ambient_Temp,0.1,1,RMC: Get Temp from Arduino,Get Temp from Arduino using the relay controller.,,,,,,
-509,0,RLB32-1,TOGGLE,"29,ON",,,STOP,,0.1,1,RLB32: Activate BAT+R,Activate BAT+R using the relay board.,,,,,,
-510,0,DMM1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,,0.1,1,DMM: Measure voltage,Measure voltage using the DMM.,,,,,,
-511,0,MCP:0x55,CAL_VOL,[510],,,STOP,,0.1,1,FG: Calibrate applied voltage,Applied voltage calibration.,,,,,,
-512,0,MCP:0x55,MCP_READ,"0x08,2,little",Voltage:mV,,STOP,,0.1,1,FG: Read voltage,Read voltage using the fuel gauge.,,,,,,
-513,0,,CALCULATE,=[512]/1000,Voltage:V,,STOP,Pack_Voltage,0.1,1,MV to V conversion,MV to V conversion.,,,,,,
-514,0,,CALCULATE,=[513]-[510],Voltage Diff:V,,STOP,PackLoad_Voltage_Diff,0.1,1,Calculate voltage difference,Calculate voltage difference.,,,,,,
-515,0,RLB32-1,TOGGLE,"29,OFF",,,STOP,,0.1,1,RLB32: Deactivate BAT+R,Deactivate BAT+R using the relay board.,,,,,,
-516,0,MCP:0x55,MCP_READ,"0x08,2,little",Voltage:mV,,STOP,,0.1,1,FG: Read applied voltage via I²C,Read stack voltage.,,,,,,
-517,0,MCP:0x55,MCP_WRITE,"0x3E,0x2D,little",,,STOP,,0.1,1,FG: Deactivate calibration toggle,Deactivate calibration toggle using the fuel gauge.,,,,,,
-518,0,MCP:0x55,MCP_WRITE,"0x3F,0x00,little",,,STOP,,0.1,1,FG: Deactivate calibration toggle,Deactivate calibration toggle using the fuel gauge.,,,,,,
-519,0,MCP:0x55,MCP_READ,"0x2C,2,little",Relative SOC:%,,STOP,,0.1,1,FG: Read Fuel Gauge continuous monitoring (before reset),Relative state of charge %.,,,,,,
-520,0,MCP:0x55,MCP_READ,"0x28,2,little",Internal Temp:C,,STOP,,0.1,1,FG: Read Fuel Gauge continuous monitoring (before reset),Internal temperature(Celsius).,,,,,,
-521,0,MCP:0x55,MCP_READ,"0x2E,2,little",SOH:%,,STOP,,0.1,1,FG: Read Fuel Gauge continuous monitoring (before reset),State of health.,,,,,,
-522,0,BPS-48,BPS_WRITE,"0x0000,0,1",,,STOP,,0.1,1,BPS-48: Reset fuel gauge,BPS off.,,,,,,
-523,0,BPS-48,BPS_WRITE,"0x0000,1,1",,,STOP,,0.1,1,BPS-48: Reset fuel gauge,BPS on.,,,,,,
-524,0,MCP:0x55,MCP_READ,"0x2C,2,little",Relative SOC:%,,STOP,,0.1,1,FG: Read Fuel Gauge continuous monitoring (after reset) and compare both,Relative state of charge %.,,,,,,
-525,0,MCP:0x55,MCP_READ,"0x28,2,little",Internal Temp:C,,STOP,,0.1,1,FG: Read Fuel Gauge continuous monitoring (after reset) and compare both,Internal temperature(Celsius).,,,,,,
-526,0,MCP:0x55,MCP_READ,"0x2E,2,little",SOH:%,,STOP,,3,1,FG: Read Fuel Gauge continuous monitoring (after reset) and compare both,State of health.,,,,,,
-540,0,ELD1,WRITE,INP OFF,,,FINAL,,0.1,1,ELD: Off,Off on the electronic load.,,,,,,
-541,0,PSU1,WRITE,OUTP OFF,,,FINAL,,0.1,1,PSU: Off,Off on the power supply.,,,,,,
-542,0,RLB32-1,TOGGLE,"all,OFF",,,FINAL,,0.1,1,RLB32: Turn off all relays,Turn off all relays using the relay board.,,,,,,
-543,0,RMC1,WRITE,OFF_ALL,,,FINAL,,7,1,RMC: Turn off all relays,Turn off all relays using the relay controller.,,,,,,
-544,0,BPS-12,BPS_WRITE,"0x0000,0,1",,,FINAL,,0.1,1,BPS-12: Off,Off on the BPS-12 supply.,,,,,,
-545,0,BPS-48,BPS_WRITE,"0x0000,0,1",,,FINAL,,0.1,1,BPS-48: Off,Off on the BPS-48 supply.,,,,,,
+Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription
+1,1,PSU1,WRITE,*RST,,,STOP,,0,1,PSU: Reset,Reset the power supply.
+2,1,ELD1,WRITE,*RST,,,STOP,,0,1,ELD: Reset,Reset the electronic load.
+3,1,DMM1,WRITE,*RST,,,STOP,,0,1,DMM: Reset,Reset the DMM.
+4,1,BPS-12,BPS_WRITE,"0x0000,0,1",,,STOP,,0,1,BPS-12: Off,Off on the BPS-12 supply.
+5,1,BPS-48,BPS_WRITE,"0x0000,0,1",,,STOP,,0,1,BPS-48: Off,Off on the BPS-48 supply.
+6,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Reset,Turn off all relays using the relay board.
+7,1,RLB8-1,TOGGLE,"all,OFF",,,STOP,,0,1,,
+8,1,RLB8-2,TOGGLE,"all,OFF",,,STOP,,0,1,,
+9,1,RMC1,WRITE,OFF_ALL,,,STOP,,0,1,RMC: Reset,Turn off all relays using the relay controller.
+10,1,ELD1,WRITE,CHAN 5,,,STOP,,0,1,ELD: Switch channel 5,Switch channel 5 on the electronic load.
+12,1,,GET_INFO,ProductID,,,STOP,,0,1,Get serial number,Get serial number.
+13,1,,GET_INFO,TestStepFile,,,STOP,,0.1,1,Get Firmware Version,Get Firmware Version.
+14,1,RMC1,QUERY,TEMP,Temp:C,,STOP,Ambient_Temp,0,1,RMC: Temperature,Temperature on the relay controller.
+15,1,DMM1,WRITE,:RATE:VOLTage:DC S,,,STOP,,0.1,1,DMM: Set voltage DC measure rate,Set voltage DC measure rate on the DMM.
+16,1,DMM1,WRITE,:RATE:VOLTage:AC S,,,STOP,,0.1,1,DMM: Set voltage AC measure rate,Set voltage AC measure rate on the DMM.
+17,1,DMM1,WRITE,:RATE:CURRent:DC S,,,STOP,,0.1,1,DMM: Set current DC measure rate,Set current DC measure rate on the DMM.
+18,1,DMM1,WRITE,:RATE:CURRent:AC S,,,STOP,,0.1,1,DMM: Set current AC measure rate,Set current AC measure rate on the DMM.
+19,1,DMM1,WRITE,:RATE:RESistance S,,,STOP,,0.1,1,DMM: Set 2 Wire resistance measure rate,Set 2 Wire resistance measure rate on the DMM.
+20,1,DMM1,WRITE,:RATE:FRESistance S,,,STOP,,0.1,1,DMM: Set 4 Wire resistance measure rate,Set 4 Wire resistance measure rate on the DMM.
+21,1,DMM1,WRITE,:TRIGger:SOURce IMMediate,,,STOP,,0.1,1,DMM: Set immediate trigger,Set immediate trigger on the DMM.
+22,1,DMM1,WRITE,:FUNCtion:RESistance,,,STOP,,0,1,DMM: Resistance Mode,Resistance Mode on the DMM.
+23,0,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,STOP,Open_Resistance,0,0,DMM: Measure resistance,Open resistance.
+24,0,RMC1,WRITE,OFF15,,,STOP,,0.1,0,RLB32: Turn off BAT-R,Change DMM Ground.
+25,0,RMC1,WRITE,ON16,,,STOP,,0.1,0,RLB32: Activate TP3R,Change DMM Ground.
+26,0,RLB32-1,TOGGLE,"19,ON",,,STOP,,3,0,RLB32: Activate TP2,Read TP2 resistance.
+27,0,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,0,DMM: Measure resistance,Read TP2 resistance.
+28,0,RMC1,WRITE,OFF16,,,RUN,,0.1,0,RLB32: Turn off TP-3R,Change DMM Ground.
+29,1,RMC1,WRITE,ON15,,,RUN,,0.1,1,RLB32: Turn on BAT-R,Change DMM Ground.
+30,0,RLB32-1,TOGGLE,"19,OFF",,,RUN,,0.1,0,RLB32: Turn off TP2,Read TP28 resistance.
+31,0,RLB32-1,TOGGLE,"25,ON",,,RUN,,3,0,RLB32: Turn on TP28,Read TP28 resistance.
+32,0,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,0,DMM: Measure resistance,Read TP28 resistance.
+33,0,RLB32-1,TOGGLE,"25,OFF",,,RUN,,0.1,0,RLB32: Turn off TP28,Read TP12 resistance.
+34,0,RLB32-1,TOGGLE,"27,ON",,,RUN,,3,0,RLB32: Turn on TP12,Read TP12 resistance.
+35,0,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,0,DMM: Measure resistance,Read TP12 resistance.
+36,0,RLB32-1,TOGGLE,"27,OFF",,,RUN,,0.1,0,RLB32: Turn off TP12,Read BAT-4+ resistance.
+37,0,RLB32-1,TOGGLE,"26,ON",,,RUN,,3,0,RLB32: Turn on BAT4+,Read BAT-4+ resistance.
+38,0,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,0,DMM: Measure resistance,Read BAT-4+ resistance.
+39,0,RLB32-1,TOGGLE,"26,OFF",,,RUN,,0.1,0,RLB32: Turn off BAT4+,Read TP23 resistance.
+40,0,RLB32-1,TOGGLE,"23,ON",,,RUN,,3,0,RLB32: Turn on TP23,Read TP23 resistance.
+41,0,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Open_Resistance,0,0,DMM: Measure resistance,Read TP23 resistance.
+42,0,RLB32-1,TOGGLE,"23,OFF",,,RUN,,0.1,0,RLB32: Turn off TP23,Read BAT+ resistance.
+43,0,RLB32-1,TOGGLE,"29,ON",,,RUN,,3,0,RLB32: Turn on BAT+,Read BAT+ resistance.
+44,0,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,0,DMM: Measure resistance,Read BAT+ resistance.
+45,0,RLB32-1,TOGGLE,"29,OFF",,,RUN,,0.1,0,RLB32: Turn off BAT+,Read TP5 resistance.
+46,0,RLB32-1,TOGGLE,"32,ON",,,RUN,,3,0,RLB32: Turn on TP5,Read TP5 resistance.
+47,0,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,0,DMM: Measure resistance,Read TP5 resistance.
+48,0,RLB32-1,TOGGLE,"32,OFF",,,RUN,,0.1,0,RLB32: Turn off TP5,Read TP4 resistance.
+49,0,RLB32-1,TOGGLE,"1,ON",,,RUN,,3,0,RLB32: Turn on TP4,Read TP4 resistance.
+50,0,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,0,DMM: Measure resistance,Read TP4 resistance.
+51,0,RLB32-1,TOGGLE,"1,OFF",,,RUN,,0.1,0,RLB32: Turn off TP4,Read TP6 resistance.
+52,0,RLB32-1,TOGGLE,"31,ON",,,RUN,,3,0,RLB32: Turn on TP6,Read TP6 resistance.
+53,0,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,0,DMM: Measure resistance,Read TP6 resistance.
+54,0,RLB32-1,TOGGLE,"31,OFF",,,RUN,,0.1,0,RLB32: Turn off TP6,Read TP7 resistance.
+55,0,RLB32-1,TOGGLE,"30,ON",,,RUN,,3,0,RLB32: Turn on TP7,Read TP7 resistance.
+56,0,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,0,DMM: Measure resistance,Read TP7 resistance.
+57,0,RLB32-1,TOGGLE,"30,OFF",,,RUN,,0.1,0,RLB32: Turn off TP7,Read TP8 resistance.
+58,0,RLB32-1,TOGGLE,"21,ON",,,RUN,,3,0,RLB32: Turn on TP8,Read TP8 resistance.
+59,0,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,0,DMM: Measure resistance,Read TP8 resistance.
+60,0,RLB32-1,TOGGLE,"21,OFF",,,RUN,,0.1,0,RLB32: Turn off TP8,Read TP24 resistance.
+61,0,RLB32-1,TOGGLE,"28,ON",,,RUN,,3,0,RLB32: Turn on TP24,Read TP24 resistance.
+62,0,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,0,DMM: Measure resistance,Read TP24 resistance.
+63,0,RLB32-1,TOGGLE,"28,OFF",,,RUN,,0.1,0,RLB32: Turn off TP24,Read TP26 resistance.
+64,0,RLB32-1,TOGGLE,"20,ON",,,RUN,,3,0,RLB32: Turn on TP26,Read TP26 resistance.
+65,0,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,Test_Point_Resistance,0,0,DMM: Measure resistance,Read TP26 resistance.
+66,0,RLB32-1,TOGGLE,"20,OFF",,,RUN,,0.1,0,RLB32: Turn off TP26,Read TP27 resistance.
+67,0,RLB32-1,TOGGLE,"22,ON",,,RUN,,3,0,RLB32: Turn on TP27,Read TP27 resistance.
+68,0,DMM1,WAIT,":MEASure:RESistance?,60",Resistance:Om,,RUN,,0,0,DMM: Measure resistance,Read TP27 resistance.
+69,0,RLB32-1,TOGGLE,"22,OFF",,,RUN,,0.1,0,RLB32: Turn off TP27,Turn off TP27 using the relay board.
+71,1,BPS-48,BPS_WRITE,"0x0000,1,1",,,RUN,,3,1,BPS-48: On,On on the BPS-48 supply.
+999,1,MCP:0x08,CHECK_CONNECTION,,,,RUN,,0.1,1,BMS: Check connection,
+998,1,MCP:0x55,CHECK_CONNECTION,,,,RUN,,0.1,1,FG: Check connection,
+72,1,MCP:0x08,MCP_WRITE,"0x3E,0x14,little",,,RUN,,0.1,1,BMS: Enter UNSEAL,Enter UNSEAL on the BMS.
+73,1,MCP:0x08,MCP_WRITE,"0x3F,0x04,little",,,RUN,,0.1,1,BMS: Enter UNSEAL,Enter UNSEAL on the BMS.
+74,1,MCP:0x08,MCP_WRITE,"0x3E,0x72,little",,,RUN,,0.1,1,BMS: Enter UNSEAL,Enter UNSEAL on the BMS.
+75,1,MCP:0x08,MCP_WRITE,"0x3F,0x36,little",,,RUN,,0.1,1,BMS: Enter UNSEAL,Enter UNSEAL on the BMS.
+76,1,MCP:0x08,MCP_WRITE,"0x3E,0xFF,little",,,RUN,,0.1,1,BMS: Enter FULLACCESS,Enter FULLACCESS on the BMS.
+77,1,MCP:0x08,MCP_WRITE,"0x3F,0xFF,little",,,RUN,,0.1,1,BMS: Enter FULLACCESS,Enter FULLACCESS on the BMS.
+78,1,MCP:0x08,MCP_WRITE,"0x3E,0xFF,little",,,RUN,,0.1,1,BMS: Enter FULLACCESS,Enter FULLACCESS on the BMS.
+79,1,MCP:0x08,MCP_WRITE,"0x3F,0xFF,little",,,RUN,,0.1,1,BMS: Enter FULLACCESS,Enter FULLACCESS on the BMS.
+80,1,MCP:0x08,MCP_WRITE,"0x3E,0x12,little",,,RUN,,0.1,1,BMS: Full reset,Full reset on the BMS.
+81,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,RUN,,0.1,1,BMS: Full reset,Full reset on the BMS.
+995,1,MCP:0x08,MCP_WRITE,"0x3E,0x9A,little",,,RUN,,0.1,1,BMS: Disable Sleep mode,Disable Sleep Mode on the BMS.
+994,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,RUN,,0,1,BMS: Disable Sleep mode,Disable Sleep Mode on the BMS.
+82,1,DMM1,WRITE,:FUNCtion:VOLTage:DC,,,RUN,,1,1,DMM: Direct current,Direct current on the DMM.
+83,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,RUN,,0,1,BMS: Read pack voltage,Read pack voltage.
+84,1,,CALCULATE,=[83]/100,Pack Voltage: V,,RUN,,0,1,Calculate result,Calculate result.
+85,1,MCP:0x08,FLASH_IMAGE,260922-MB-35-TS1TS3-v2.gm.fs,,,RUN,,1,1,BMS: Flash stream,Flash firmware image260922-MB-35-TS1TS3-v2.gm.fs to the BMS.
+86,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,RUN,,0,1,BMS: Read pack voltage,Read pack voltage.
+87,1,,CALCULATE,=[86]/100,Pack Voltage: V,,RUN,Pack_Voltage,0,1,Calculate result,Calculate result.
+89,0,RLB32-1,TOGGLE,"20,ON",,,RUN,,5,0,RLB32: Turn on TP26R,Turn on TP26R using the relay board.
+90,0,DMM1,QUERY,:MEASure:VOLTage:DC?,,,RUN,MOSFET_Precharge,0.5,0,DMM: Measure voltage,Read MOSFET driver voltage in Pre charge condition.
+91,0,RLB32-1,TOGGLE,"20,OFF",,,RUN,,1,0,RLB32: Turn off TP26R,Turn off TP26R using the relay board.
+92,0,RLB32-1,TOGGLE,"28,ON",,,RUN,,5,0,RLB32: Turn on TP24R,Turn on TP24R using the relay board.
+93,0,DMM1,QUERY,:MEASure:VOLTage:DC?,,,RUN,MOSFET_Charge,0.5,0,DMM: Measure voltage,Read MOSFET driver voltage in charge condition.
+94,0,RLB32-1,TOGGLE,"28,OFF",,,RUN,,1,0,RLB32: Turn off TP24R,Turn off TP24R using the relay board.
+95,0,RLB32-1,TOGGLE,"22,ON",,,RUN,,5,0,RLB32: Turn on TP27R,Turn on TP27R using the relay board.
+96,0,DMM1,QUERY,:MEASure:VOLTage:DC?,,,RUN,MOSFET_Disharge,0.5,0,DMM: Measure voltage,Read MOSFET driver voltage in discharge condition.
+97,0,RLB32-1,TOGGLE,"22,OFF",,,RUN,,1,0,RLB32: Turn off TP27R,Turn off TP27R using the relay board.
+98,0,RLB32-1,TOGGLE,"21,ON",,,RUN,,5,0,RLB32: Turn on TP8R,Turn on TP8R using the relay board.
+99,0,DMM1,QUERY,:MEASure:VOLTage:DC?,,,RUN,5V-3V_Converter_Volt,0.5,0,DMM: Measure voltage,Read voltage for 5V to 3.3V converter.
+100,0,RLB32-1,TOGGLE,"21,OFF",,,RUN,,0.5,0,RLB32: Turn off TP8R,Turn off TP8R using the relay board.
+101,0,RLB32-1,TOGGLE,"31,ON",,,RUN,,5,0,RLB32: Turn on TP6R,Turn on TP6R using the relay board.
+102,0,DMM1,QUERY,:MEASure:VOLTage:DC?,,,RUN,60V-5V_Converter_Volt,0.5,0,DMM: Measure voltage,Read voltage for 60V to 5V power converter.
+105,1,MCP:0x08,CAL_BOARD_OFFSET,,,,STOP,,0.5,1,BMS: Board offset calibration,Run board offset calibration.
+106,1,MCP:0x08,GET_RAW_ADC,,,,STOP,,0.5,1,BMS: CC gain and Capacity gain calibration,Run cc gain and capacity gain calibration.
+107,1,RMC1,WRITE,ON6,,,STOP,,0.5,1,RMC: Turn on relay 6,Turn on relay 6.
+108,1,ELD1,WRITE,FUNC CURR,,,STOP,,0.5,1,ELD: Constant current,FUNC CURR.
+109,1,ELD1,WRITE,CURR 1,,,STOP,,0.5,1,ELD: Current 1A,CURR 1.
+110,1,ELD1,WRITE,INP ON,,,STOP,,10,1,ELD: Input on,Turn on the output.
+112,1,MCP:0x08,CAL_CCC,[106],,,STOP,,15,1,BMS: Current calibration,Pack current calibration.
+113,1,MCP:0x08,MCP_READ,"0x3A,2,little",,,STOP,,0.5,1,BMS: Read current,Read pack current via I?C.
+115,1,ELD1,QUERY,MEASure:CURRent?,Current:A,,STOP,,0.5,1,ELD: Measure current,Measure current using the electronic load.
+114,1,,CALCULATE,"=IF([113]>=32768,([113]-65536)*0.01,[113]*0.01)",Curent:A,,STOP,Pack_Curr_Cal_Eload-ON,0.5,1,Convert to amps,Read pack current via I?C.
+116,1,,CALCULATE,=[115]+[114],Current Diff:A,,STOP,ELD_Diff,0.5,1,Calculate E-load difference,Calculate E-load difference.
+117,1,ELD1,WRITE,INP OFF,,,STOP,,3,1,ELD: Input off,Input off on the electronic load.
+118,1,MCP:0x08,MCP_READ,"0x3A,2,little",,,STOP,,0.5,1,BMS: Read current,Read pack current via I?C.
+119,1,,CALCULATE,=[118]/100,Curent:A,,STOP,Pack_Curr_Cal_Eload-OFF,0.5,1,Convert to amps,Read pack current via I?C.
+120,1,ELD1,QUERY,MEASure:CURRent?,Current:A,,STOP,,0.5,1,ELD: Measure current,Measure current using the electronic load.
+121,1,,CALCULATE,=[120]+[119],Current Diff:A,,STOP,ELD_Diff,0.5,1,Calculate E-load difference,Calculate E-load difference.
+122,1,MCP:0x08,CAL_TEMP,"DCHG,24.94",,,STOP,,0.5,1,BMS: DCHG temperature calibration,"Temperature calibration for DCHG, HDQ, TS1,TS3."
+123,1,,CALCULATE,[14]*1,,,STOP,,0.5,1,Apply temperature Factor,Apply temperature Factor.
+124,1,MCP:0x08,CAL_TEMP,"HDQ,[123]",,,STOP,,0.5,1,BMS: HDQ temperature calibration,"Temperature calibration for DCHG, HDQ, TS1,TS3."
+125,1,MCP:0x08,CAL_TEMP,"TS1,[123]",,,STOP,,0.5,1,BMS: TS1 temperature calibration,"Temperature calibration for DCHG, HDQ, TS1,TS3."
+126,1,MCP:0x08,CAL_TEMP,"TS3,[123]",,,STOP,,0.5,1,BMS: TS3 temperature calibration,"Temperature calibration for DCHG, HDQ, TS1,TS3."
+127,1,MCP:0x08,MCP_READ,"0x78,2,little",,,STOP,,0.5,1,BMS: Read DCHG Temp,"Read DCHG, HDQ, TS1,TS3."
+128,1,,CALCULATE,=([127]/10)-273.15,DCHG Temp:C,,STOP,Ambient_Temp,0.5,1,Convert into Celsius,Convert to Celsius.
+129,1,,CALCULATE,=[128]-[123],Temp Diff:C,,STOP,Temp_Diff,0.5,1,Calculate TS3 Temp difference,Calculate TS3 Temp difference.
+130,1,MCP:0x08,MCP_READ,"0x76,2,little",,,STOP,,0.5,1,BMS: Read HDQ Temp,"Read DCHG, HDQ, TS1,TS3."
+131,1,,CALCULATE,=([130]/10)-273.15,HDQ Temp:C,,STOP,Ambient_Temp,0.5,1,Convert into Celsius,Convert to Celsius.
+132,1,,CALCULATE,=[131]-[123],Temp Diff:C,,STOP,Temp_Diff,0.5,1,Calculate TS3 Temp difference,Calculate TS3 Temp difference.
+133,1,MCP:0x08,MCP_READ,"0x70,2,little",,,STOP,,0.5,1,BMS: Read TS1 Temp,"Read DCHG, HDQ, TS1,TS3."
+134,1,,CALCULATE,=([133]/10)-273.15,TS1 Temp:C,,STOP,Ambient_Temp,0.5,1,Convert into Celsius,Convert to Celsius.
+135,1,,CALCULATE,=[134]-[123],Temp Diff:C,,STOP,Temp_Diff,0.5,1,Calculate TS3 Temp difference,Calculate TS3 Temp difference.
+136,1,MCP:0x08,MCP_READ,"0x74,2,little",,,STOP,,0.5,1,BMS: Read TS3 Temp,"Read DCHG, HDQ, TS1,TS3."
+137,1,,CALCULATE,=([136]/10)-273.15,TS3 Temp:C,,STOP,Ambient_Temp,0.5,1,Convert into Celsius,Convert to Celsius.
+138,1,,CALCULATE,=[137]-[123],Temp Diff:C,,STOP,Temp_Diff,0.5,1,Calculate TS3 Temp difference,Calculate TS3 Temp difference.
+139,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,1,1,RLB32: Turn off TP6R,Turn off all relays using the relay board.
+140,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+141,1,RMC1,WRITE,ON15,,,STOP,,0,1,RLB32: Turn on BAT-R,Turn on BAT-R using the relay board.
+142,1,RLB32-1,TOGGLE,"9,ON",,,STOP,,5,1,RLB32: Turn on C1R,Read Cell 1 voltage via I?C.
+143,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+144,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Cell 1 Voltage:V,,STOP,Cell_Voltage,0,1,DMM: Measure voltage,Read Cell 1 voltage via I?C.
+145,1,MCP:0x08,CAL_VOL,"cell_1,[144]",,,STOP,,1,1,BMS: Cell 1 voltage calibration,Distributed into single cell voltage and calibration.
+148,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,1,1,RLB32: Turn off all,Turn off all relays using the relay board.
+997,1,RMC1,WRITE,OFF15,,,STOP,,0,1,RLB32: Turn off BAT-R,Turn off BAT-R using the relay board.
+146,1,MCP:0x08,MCP_READ,"0x14,2,little",Cell 1 Voltage:mV,,STOP,,0,1,BMS: Cell 1 voltage,Read all cell voltage via I?C.
+147,1,,CALCULATE,=[146]/1000,Cell 1 Voltage:V,,STOP,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.
+149,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+150,1,RLB8-1,TOGGLE,"1,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,Turn on C1 using the relay board.
+151,1,RLB32-1,TOGGLE,"3,ON",,,STOP,,5,1,RLB32: Turn on C2R,Read Cell 2 voltage via DMM.
+152,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+153,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 2 voltage via DMM.
+154,1,MCP:0x08,CAL_VOL,"cell_2,[153]",,,STOP,,1,1,BMS: Cell 2 voltage calibration,Distributed into single cell voltage and calibration.
+157,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.
+158,1,RLB8-1,TOGGLE,"all,OFF",,,STOP,,1,1,,
+155,1,MCP:0x08,MCP_READ,"0x16,2,little",Cell 2 Voltage:mV,,STOP,,0,1,BMS: Cell 2 voltage,Read all cell voltage via I?C.
+156,1,,CALCULATE,=[155]/1000,Cell 2 Voltage:V,,STOP,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.
+159,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+160,1,RLB8-1,TOGGLE,"2,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,
+161,1,RLB32-1,TOGGLE,"10,ON",,,STOP,,5,1,RLB32: Turn on C3R and deactivate previous and measure voltage,Read Cell 3 voltage via DMM.
+162,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+163,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 3 voltage via DMM.
+164,1,MCP:0x08,CAL_VOL,"cell_3,[163]",,,STOP,,1,1,BMS: Cell 3 voltage calibration,Distributed into single cell voltage and calibration.
+167,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.
+168,1,RLB8-1,TOGGLE,"all,OFF",,,STOP,,1,1,,
+165,1,MCP:0x08,MCP_READ,"0x18,2,little",Cell 3 Voltage:mV,,STOP,,0,1,BMS: Cell 3 voltage,Read all cell voltage via I?C.
+166,1,,CALCULATE,=[165]/1000,Cell 3 Voltage:V,,STOP,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.
+169,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+170,1,RLB8-1,TOGGLE,"3,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,
+171,1,RLB32-1,TOGGLE,"2,ON",,,STOP,,5,1,RLB32: Turn on C4R,Read Cell 4 voltage via DMM.
+172,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+173,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 4 voltage via DMM.
+174,1,MCP:0x08,CAL_VOL,"cell_4,[173]",,,STOP,,1,1,BMS: Cell 4 voltage calibration,Distributed into single cell voltage and calibration.
+177,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.
+178,1,RLB8-1,TOGGLE,"all,OFF",,,STOP,,1,1,,
+175,1,MCP:0x08,MCP_READ,"0x1A,2,little",Cell 4 Voltage:mV,,STOP,,0,1,BMS: Cell 4 voltage,Read all cell voltage via I?C.
+176,1,,CALCULATE,=[175]/1000,Cell 4 Voltage:V,,STOP,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.
+179,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+180,1,RLB8-1,TOGGLE,"4,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,
+181,1,RLB32-1,TOGGLE,"15,ON",,,STOP,,5,1,RLB32: Turn on C5R,Read Cell 5 voltage via DMM.
+182,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+183,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 5 voltage via DMM.
+184,1,MCP:0x08,CAL_VOL,"cell_5,[183]",,,STOP,,0,1,BMS: Cell 5 voltage calibration,Distributed into single cell voltage and calibration.
+187,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.
+188,1,RLB8-1,TOGGLE,"all,OFF",,,STOP,,1,1,,
+185,1,MCP:0x08,MCP_READ,"0x1C,2,little",Cell 5 Voltage:mV,,STOP,,1,1,BMS: Cell 5 voltage,Read all cell voltage via I?C.
+186,1,,CALCULATE,=[185]/1000,Cell 5 Voltage:V,,STOP,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.
+189,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+190,1,RLB8-1,TOGGLE,"5,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,
+191,1,RLB32-1,TOGGLE,"4,ON",,,STOP,,5,1,RLB32: Turn on C6R,Read Cell 6 voltage via DMM.
+192,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+193,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 6 voltage via DMM.
+194,1,MCP:0x08,CAL_VOL,"cell_6,[193]",,,STOP,,1,1,BMS: Cell 6 voltage calibration,Distributed into single cell voltage and calibration.
+197,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.
+198,1,RLB8-1,TOGGLE,"all,OFF",,,STOP,,1,1,,
+195,1,MCP:0x08,MCP_READ,"0x1E,2,little",Cell 6 Voltage:mV,,STOP,,0,1,BMS: Cell 6 voltage,Read all cell voltage via I?C.
+196,1,,CALCULATE,=[195]/1000,Cell 6 Voltage:V,,STOP,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.
+199,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+200,1,RLB8-1,TOGGLE,"6,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,
+201,1,RLB32-1,TOGGLE,"8,ON",,,STOP,,5,1,RLB32: Turn on C7R,Read Cell 7 voltage via DMM.
+202,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+203,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 7 voltage via DMM.
+204,1,MCP:0x08,CAL_VOL,"cell_7,[203]",,,STOP,,1,1,BMS: Cell 7 voltage calibration,Distributed into single cell voltage and calibration.
+207,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.
+208,1,RLB8-1,TOGGLE,"all,OFF",,,STOP,,1,1,,
+205,1,MCP:0x08,MCP_READ,"0x20,2,little",Cell 7 Voltage:mV,,STOP,,0,1,BMS: Cell 7 voltage,Read all cell voltage via I?C.
+206,1,,CALCULATE,=[205]/1000,Cell 7 Voltage:V,,STOP,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.
+209,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+210,1,RLB8-1,TOGGLE,"7,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,
+211,1,RLB32-1,TOGGLE,"11,ON",,,STOP,,5,1,RLB32: Turn on C8R,Read Cell 8 voltage via DMM.
+212,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+213,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 8 voltage via DMM.
+214,1,MCP:0x08,CAL_VOL,"cell_8,[213]",,,STOP,,1,1,BMS: Cell 8 voltage calibration,Distributed into single cell voltage and calibration.
+217,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.
+218,1,RLB8-1,TOGGLE,"all,OFF",,,STOP,,1,1,,
+215,1,MCP:0x08,MCP_READ,"0x22,2,little",Cell 8 Voltage:mV,,STOP,,0,1,BMS: Cell 8 voltage,Read all cell voltage via I?C.
+216,1,,CALCULATE,=[215]/1000,Cell 8 Voltage:V,,STOP,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.
+219,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+220,1,RLB8-1,TOGGLE,"8,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,
+221,1,RLB32-1,TOGGLE,"14,ON",,,STOP,,5,1,RLB32: Turn on C9R,Read Cell 9 voltage via DMM.
+222,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+223,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 9 voltage via DMM.
+224,1,MCP:0x08,CAL_VOL,"cell_9,[223]",,,STOP,,1,1,BMS: Cell 9 voltage calibration,Distributed into single cell voltage and calibration.
+227,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.
+228,1,RLB8-1,TOGGLE,"all,OFF",,,STOP,,1,1,,
+225,1,MCP:0x08,MCP_READ,"0x24,2,little",Cell 9 Voltage:mV,,STOP,,0,1,BMS: Cell 9 voltage,Read all cell voltage via I?C.
+226,1,,CALCULATE,=[225]/1000,Cell 9 Voltage:V,,STOP,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.
+229,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+230,1,RLB8-2,TOGGLE,"1,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,
+231,1,RLB32-1,TOGGLE,"5,ON",,,STOP,,5,1,RLB32: Turn on C10R,Read Cell 10 voltage via DMM.
+232,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+233,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 10 voltage via DMM.
+234,1,MCP:0x08,CAL_VOL,"cell_10,[233]",,,STOP,,1,1,BMS: Cell 10 voltage calibration,Distributed into single cell voltage and calibration.
+237,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.
+238,1,RLB8-2,TOGGLE,"all,OFF",,,STOP,,1,1,,
+235,1,MCP:0x08,MCP_READ,"0x26,2,little",Cell 10 Voltage:mV,,STOP,,0,1,BMS: Cell 10 voltage,Read all cell voltage via I?C.
+236,1,,CALCULATE,=[235]/1000,Cell 10 Voltage:V,,STOP,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.
+239,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+240,1,RLB8-2,TOGGLE,"2,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,
+241,1,RLB32-1,TOGGLE,"7,ON",,,STOP,,5,1,RLB32: Turn on C11R,Read Cell 11 voltage via DMM.
+242,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+243,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 11 voltage via DMM.
+244,1,MCP:0x08,CAL_VOL,"cell_11,[243]",,,STOP,,1,1,BMS: Cell 11 voltage calibration,Distributed into single cell voltage and calibration.
+247,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.
+248,1,RLB8-2,TOGGLE,"all,OFF",,,STOP,,1,1,,
+245,1,MCP:0x08,MCP_READ,"0x28,2,little",Cell 11 Voltage:mV,,STOP,,0,1,BMS: Cell 11 voltage,Read all cell voltage via I?C.
+246,1,,CALCULATE,=[245]/1000,Cell 11 Voltage:V,,STOP,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.
+249,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+250,1,RLB8-2,TOGGLE,"3,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,
+251,1,RLB32-1,TOGGLE,"12,ON",,,STOP,,5,1,RLB32: Turn on C12R,Read Cell 12 voltage via DMM.
+252,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+253,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 12 voltage via DMM.
+254,1,MCP:0x08,CAL_VOL,"cell_12,[253]",,,STOP,,1,1,BMS: Cell 12 voltage calibration,Distributed into single cell voltage and calibration.
+257,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.
+258,1,RLB8-2,TOGGLE,"all,OFF",,,STOP,,1,1,,
+255,1,MCP:0x08,MCP_READ,"0x2A,2,little",Cell 12 Voltage:mV,,STOP,,0,1,BMS: Cell 12 voltage,Read all cell voltage via I?C.
+256,1,,CALCULATE,=[255]/1000,Cell 12 Voltage:V,,STOP,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.
+259,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+260,1,RLB8-2,TOGGLE,"4,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,
+261,1,RLB32-1,TOGGLE,"13,ON",,,STOP,,5,1,RLB32: Turn on C13R,Read Cell 13 voltage via DMM.
+262,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+263,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 13 voltage via DMM.
+264,1,MCP:0x08,CAL_VOL,"cell_13,[263]",,,STOP,,1,1,BMS: Cell 13 voltage calibration,Distributed into single cell voltage and calibration.
+267,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,0,1,RLB32: Turn off all,Turn off all relays using the relay board.
+268,1,RLB8-2,TOGGLE,"all,OFF",,,STOP,,1,1,,
+265,1,MCP:0x08,MCP_READ,"0x2C,2,little",Cell 13 Voltage:mV,,STOP,,0,1,BMS: Cell 13 voltage,Read all cell voltage via I?C.
+266,1,,CALCULATE,=[265]/1000,Cell 13 Voltage:V,,STOP,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.
+269,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+270,1,RLB8-2,TOGGLE,"5,ON",,,STOP,,0,1,RLB32: Turn on Previous Cell Terminal,
+271,1,RLB32-1,TOGGLE,"6,ON",,,STOP,,5,1,RLB32: Turn on C14R,Read Cell 14 voltage via DMM.
+272,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+273,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Single Voltage:V,,STOP,,0,1,DMM: Measure voltage,Read Cell 14 voltage via DMM.
+274,1,MCP:0x08,CAL_VOL,"cell_14,[273]",,,STOP,,1,1,BMS: Cell 14 voltage calibration,Distributed into single cell voltage and calibration.
+276,1,RLB8-2,TOGGLE,"all,OFF",,,STOP,,1,1,,
+277,1,RLB32-1,TOGGLE,"all,OFF",,,STOP,,1,1,,
+275,1,MCP:0x08,MCP_READ,"0x2E,2,little",Cell 14 Voltage:mV,,STOP,,0,1,BMS: Cell 14 voltage,Read all cell voltage via I?C.
+278,1,,CALCULATE,=[275]/1000,Cell 14 Voltage:V,,STOP,Cell_Voltage,0,1,MV to V conversion,MV to V conversion.
+279,1,,CALCULATE,=[144]-[147],Cell 1 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 1 difference,Cell 1 difference.
+280,1,,CALCULATE,=[153]-[156],Cell 2 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 2 difference,Cell 2 difference.
+281,1,,CALCULATE,=[163]-[166],Cell 3 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 3 difference,Cell 3 difference.
+282,1,,CALCULATE,=[173]-[176],Cell 4 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 4 difference,Cell 4 difference.
+283,1,,CALCULATE,=[183]-[186],Cell 5 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 5 difference,Cell 5 difference.
+284,1,,CALCULATE,=[193]-[196],Cell 6 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 6 difference,Cell 6 difference.
+285,1,,CALCULATE,=[203]-[206],Cell 7 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 7 difference,Cell 7 difference.
+286,1,,CALCULATE,=[213]-[216],Cell 8 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 8 difference,Cell 8 difference.
+287,1,,CALCULATE,=[223]-[226],Cell 9 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 9 difference,Cell 9 difference.
+288,1,,CALCULATE,=[233]-[236],Cell 10 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 10 difference,Cell 10 difference.
+289,1,,CALCULATE,=[243]-[246],Cell 11 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 11 difference,Cell 11 difference.
+290,1,,CALCULATE,=[253]-[256],Cell 12 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 12 difference,Cell 12 difference.
+291,1,,CALCULATE,=[263]-[266],Cell 13 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 13 difference,Cell 13 difference.
+292,1,,CALCULATE,=[273]-[278],Cell 14 Voltage Diff:V,,STOP,Cell_Voltage_Diff,0,1,Cell 14 difference,Cell 14 difference.
+293,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0,1,BMS: Read pack voltage,Read pack voltage.
+294,1,RMC1,WRITE,ON15,,,STOP,,0,1,RMC: Turn on BAT-R,Turn on BAT-R using the relay board.
+295,1,RLB32-1,TOGGLE,"29,ON",,,STOP,,5,1,RLB32: Turn on BAT+R,Turn on BAT+R using the relay board.
+296,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Stack Voltage:V,,STOP,Stack_Voltage,0.1,1,DMM: Measure voltage,Measure voltage using the DMM.
+297,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read pack voltage.
+298,1,MCP:0x08,CAL_VOL,"tos,[296]",,,STOP,,0.1,1,BMS: Stack voltage calibration,Stack voltage calibration.
+299,1,MCP:0x08,MCP_READ,"0x34,2,little",Stack Voltage:cV,,STOP,,0.1,1,BMS: Stack voltage,Read stack voltage.
+300,1,,CALCULATE,=[299]/100,Stack Voltage:V,,STOP,,0.1,1,CV to V conversion,CV to V conversion.
+301,1,,CALCULATE,=[300]-[296],Stack Voltage Diff:V,,STOP,Stack_Voltage_Diff,0.1,1,Calculate stack voltage difference,Calculate stack voltage difference.
+302,1,RMC1,WRITE,OFF15,,,STOP,,0.1,1,RMC: Turn off BAT-R,Change DMM Ground.
+303,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read pack voltage.
+304,1,RMC1,WRITE,ON16,,,STOP,,0.1,1,RLB32: Turn on TP3-R,Change DMM Ground.
+305,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read pack voltage.
+306,1,RLB32-1,TOGGLE,"29,OFF",,,STOP,,0.1,1,RLB32: Deactivate BAT+R,Deactivate BAT+R using the relay board.
+307,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,5,1,BMS: Read pack voltage,Read pack voltage.
+309,1,ELD1,QUERY,MEASure:VOLTage?,Pack & LD Voltage:V,,STOP,Pack_Voltage,5,1,Read Voltage from E-Load,Read the voltage via E-Load
+310,1,MCP:0x08,CAL_VOL,"pack,[309]",,,STOP,,0.1,1,BMS: Pack voltage calibration,Pack voltage calibration.
+311,1,MCP:0x08,CAL_VOL,"ld,[309]",,,STOP,,0.1,1,BMS: Load voltage calibration,Load voltage calibration.
+312,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read pack voltage.
+313,1,,CALCULATE,=[312]/100,Pack Voltage: V,,STOP,Pack_Voltage,0.1,1,CV to V conversion,CV to V conversion.
+314,1,,CALCULATE,=[313]-[309],Pack Voltage Diff:V,,STOP,PackLoad_Voltage_Diff,0.1,1,Calculate stack voltage difference,Calculate stack voltage difference.
+315,1,MCP:0x08,MCP_READ,"0x38,2,little",Load Voltage:cV,,STOP,,0.1,1,BMS: Read Load voltage,Read Load voltage.
+316,1,,CALCULATE,=[315]/100,Load Voltage:V,,STOP,Load_Voltage,0.1,1,CV to V conversion,CV to V conversion.
+317,1,,CALCULATE,=[316]-[309],Load Voltage Diff:V,,STOP,PackLoad_Voltage_Diff,0.1,1,Calculate stack voltage difference,Calculate stack voltage difference.
+319,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+320,1,RMC1,WRITE,OFF16,,,STOP,,0.1,1,RLB32: Turn off TP3R,Change DMM Ground.
+321,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+322,1,RMC1,WRITE,ON15,,,STOP,,0.1,1,RLB32: Turn on BAT-R,Turn on BAT-R using the relay board.
+323,1,MCP:0x08,MCP_READ,"0x14,2,little",Cell 1 Voltage:mV,,STOP,,0.5,1,BMS: Cell 1 voltage,Cell 1 voltage on the BMS.
+324,1,MCP:0x08,MCP_READ,"0x16,2,little",Cell 2 Voltage:mV,,STOP,,0.5,1,BMS: Cell 2 voltage,Cell 2 voltage on the BMS.
+325,1,MCP:0x08,MCP_READ,"0x18,2,little",Cell 3 Voltage:mV,,STOP,,0.5,1,BMS: Cell 3 voltage,Cell 3 voltage on the BMS.
+326,1,MCP:0x08,MCP_READ,"0x1A,2,little",Cell 4 Voltage:mV,,STOP,,0.5,1,BMS: Cell 4 voltage,Cell 4 voltage on the BMS.
+327,1,MCP:0x08,MCP_READ,"0x1C,2,little",Cell 5 Voltage:mV,,STOP,,0.5,1,BMS: Cell 5 voltage,Cell 5 voltage on the BMS.
+328,1,MCP:0x08,MCP_READ,"0x1E,2,little",Cell 6 Voltage:mV,,STOP,,0.5,1,BMS: Cell 6 voltage,Cell 6 voltage on the BMS.
+329,1,MCP:0x08,MCP_READ,"0x20,2,little",Cell 7 Voltage:mV,,STOP,,0.5,1,BMS: Cell 7 voltage,Cell 7 voltage on the BMS.
+330,1,MCP:0x08,MCP_READ,"0x22,2,little",Cell 8 Voltage:mV,,STOP,,0.5,1,BMS: Cell 8 voltage,Cell 8 voltage on the BMS.
+331,1,MCP:0x08,MCP_READ,"0x24,2,little",Cell 9 Voltage:mV,,STOP,,0.5,1,BMS: Cell 9 voltage,Cell 9 voltage on the BMS.
+332,1,MCP:0x08,MCP_READ,"0x26,2,little",Cell 10 Voltage:mV,,STOP,,0.5,1,BMS: Cell 10 voltage,Cell 10 voltage on the BMS.
+333,1,MCP:0x08,MCP_READ,"0x28,2,little",Cell 11 Voltage:mV,,STOP,,0.5,1,BMS: Cell 11 voltage,Cell 11 voltage on the BMS.
+334,1,MCP:0x08,MCP_READ,"0x2A,2,little",Cell 12 Voltage:mV,,STOP,,0.5,1,BMS: Cell 12 voltage,Cell 12 voltage on the BMS.
+335,1,MCP:0x08,MCP_READ,"0x2C,2,little",Cell 13 Voltage:mV,,STOP,,0.5,1,BMS: Cell 13 voltage,Cell 13 voltage on the BMS.
+336,1,MCP:0x08,MCP_READ,"0x2E,2,little",Cell 14 Voltage:mV,,STOP,,0.5,1,BMS: Cell 14 voltage,Cell 14 voltage on the BMS.
+337,1,MCP:0x08,MCP_READ,"0x34,2,little",Stack voltage:cV,,STOP,,0.5,1,BMS: Stack voltage,Stack voltage on the BMS.
+338,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.5,1,BMS: Pack voltage,Pack voltage on the BMS.
+339,1,MCP:0x08,MCP_READ,"0x70,2,little",TS1 Temp:dK,,STOP,,0.5,1,BMS: TS1 Temp,TS1 Temp on the BMS.
+340,1,MCP:0x08,MCP_READ,"0x74,2,little",TS3 Temp:dK,,STOP,,0.5,1,BMS: TS3 Temp,TS3 Temp on the BMS.
+341,1,MCP:0x08,MCP_READ,"0x76,2,little",HDQ Temp:dK,,STOP,,0.5,1,BMS: HDQ Temp,HDQ Temp on the BMS.
+342,1,MCP:0x08,MCP_READ,"0x78,2,little",DCHG Temp:dK,,STOP,,0.5,1,BMS: DCHG Temp,DCHG Temp on the BMS.
+343,1,RMC1,WRITE,OFF6,,,STOP,,0.5,1,RMC: Turn off Relay6,Turn off Relay6 using the relay controller.
+344,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+345,1,RMC1,WRITE,ON4,,,STOP,,0.1,1,RMC: Turn on BATR,Turn on BATR using the relay controller.
+346,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read pack voltage using the BMS.
+347,1,BPS-12,BPS_WRITE,"0x0000,1,1",,,STOP,,0.1,1,BPS-12: On,On on the BPS-12 supply.
+348,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read pack voltage.
+349,1,BPS-48,BPS_WRITE,"0x0000,0,1",,,STOP,,15,1,BPS-48: Off,Off on the BPS-48 supply.
+350,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read pack voltage.
+351,1,MCP:0x08,MCP_WRITE,"0x3E,0x90,little",,,STOP,,0.1,1,BMS: Enter CONFIG UPDATE,Enter CONFIG UPDATE on the BMS.
+352,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,STOP,,0.1,1,BMS: Enter CONFIG UPDATE,Enter CONFIG UPDATE on the BMS.
+353,1,MCP:0x08,WRITE_OTP,,,,STOP,,1,1,BMS: Write OTP,Write OTP on the BMS.
+354,1,MCP:0x08,MCP_WRITE,"0x3E,0x92,little",,,STOP,,0.1,1,BMS: Exit CONFIG UPDATE,Exit CONFIG UPDATE on the BMS.
+355,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,STOP,,0.1,1,BMS: Exit CONFIG UPDATE,Exit CONFIG UPDATE on the BMS.
+356,1,BPS-12,BPS_WRITE,"0x0000,0,1",,,STOP,,0.1,1,BPS-12: Off,Off on the BPS-12 supply.
+357,1,RMC1,WRITE,OFF4,,,STOP,,15,1,RMC: Turn off BATR,Turn off BATR using the relay controller.
+358,1,BPS-48,BPS_WRITE,"0x0000,1,1",,,STOP,,0.1,1,BPS-48: On,On on the BPS-48 supply.
+359,1,MCP:0x08,MCP_WRITE,"0x3E,0x12,little",,,STOP,,0,1,BMS: Reset,Reset the BMS.
+360,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,STOP,,3,1,BMS: Reset,Reset the BMS.
+1998,1,MCP:0x08,MCP_WRITE,"0x3E,0x9A,little",,,STOP,,0.1,1,BMS: Disable Sleep mode,Disable Sleep Mode on the BMS.
+1999,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,STOP,,0,1,BMS: Disable Sleep mode,Disable Sleep Mode on the BMS.
+361,1,RMC1,WRITE,ON6,,,STOP,,1,1,RMC: Turn on relay 6,Turn on relay 6 using the relay controller.
+362,1,MCP:0x08,MCP_READ,"0x14,2,little",Cell 1 Voltage:mV,,STOP,,0.1,1,BMS: Cell 1 voltage,Cell 1 voltage on the BMS.
+363,1,MCP:0x08,MCP_READ,"0x16,2,little",Cell 2 Voltage:mV,,STOP,,0.1,1,BMS: Cell 2 voltage,Cell 2 voltage on the BMS.
+364,1,MCP:0x08,MCP_READ,"0x18,2,little",Cell 3 Voltage:mV,,STOP,,0.1,1,BMS: Cell 3 voltage,Cell 3 voltage on the BMS.
+365,1,MCP:0x08,MCP_READ,"0x1A,2,little",Cell 4 Voltage:mV,,STOP,,0.1,1,BMS: Cell 4 voltage,Cell 4 voltage on the BMS.
+366,1,MCP:0x08,MCP_READ,"0x1A,2,little",Cell 5 Voltage:mV,,STOP,,0.1,1,BMS: Cell 5 voltage,Cell 5 voltage on the BMS.
+367,1,MCP:0x08,MCP_READ,"0x1E,2,little",Cell 6 Voltage:mV,,STOP,,0.1,1,BMS: Cell 6 voltage,Cell 6 voltage on the BMS.
+368,1,MCP:0x08,MCP_READ,"0x20,2,little",Cell 7 Voltage:mV,,STOP,,0.1,1,BMS: Cell 7 voltage,Cell 7 voltage on the BMS.
+369,1,MCP:0x08,MCP_READ,"0x22,2,little",Cell 8 Voltage:mV,,STOP,,0.1,1,BMS: Cell 8 voltage,Cell 8 voltage on the BMS.
+370,1,MCP:0x08,MCP_READ,"0x24,2,little",Cell 9 Voltage:mV,,STOP,,0.1,1,BMS: Cell 9 voltage,Cell 9 voltage on the BMS.
+371,1,MCP:0x08,MCP_READ,"0x26,2,little",Cell 10 Voltage:mV,,STOP,,0.1,1,BMS: Cell 10 voltage,Cell 10 voltage on the BMS.
+372,1,MCP:0x08,MCP_READ,"0x28,2,little",Cell 11 Voltage:mV,,STOP,,0.1,1,BMS: Cell 11 voltage,Cell 11 voltage on the BMS.
+373,1,MCP:0x08,MCP_READ,"0x2A,2,little",Cell 12 Voltage:mV,,STOP,,0.1,1,BMS: Cell 12 voltage,Cell 12 voltage on the BMS.
+374,1,MCP:0x08,MCP_READ,"0x2C,2,little",Cell 13 Voltage:mV,,STOP,,0.1,1,BMS: Cell 13 voltage,Cell 13 voltage on the BMS.
+375,1,MCP:0x08,MCP_READ,"0x2E,2,little",Cell 14 Voltage:mV,,STOP,,0.1,1,BMS: Cell 14 voltage,Cell 14 voltage on the BMS.
+376,1,MCP:0x08,MCP_READ,"0x34,2,little",Stack voltage:cV,,STOP,,0.1,1,BMS: Stack voltage,Stack voltage on the BMS.
+377,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Pack voltage,Pack voltage on the BMS.
+378,1,MCP:0x08,MCP_READ,"0x70,2,little",TS1 Temp:dK,,STOP,,0.1,1,BMS: TS1 Temp,TS1 Temp on the BMS.
+379,1,MCP:0x08,MCP_READ,"0x74,2,little",TS3 Temp:dK,,STOP,,0.1,1,BMS: TS3 Temp,TS3 Temp on the BMS.
+380,1,MCP:0x08,MCP_READ,"0x76,2,little",HDQ Temp:dK,,STOP,,0.1,1,BMS: HDQ Temp,HDQ Temp on the BMS.
+381,1,MCP:0x08,MCP_READ,"0x78,2,little",DCHG Temp:dK,,STOP,,0.1,1,BMS: DCHG Temp,DCHG Temp on the BMS.
+382,1,,CALCULATE,=[323]/[362],Cell 1 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 1 voltage,Compare differences in Cell 1 voltage.
+383,1,,CALCULATE,=[324]/[363],Cell 2 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 2 voltage,Compare differences in Cell 2 voltage.
+384,1,,CALCULATE,=[325]/[364],Cell 3 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 3 voltage,Compare differences in Cell 3 voltage.
+385,1,,CALCULATE,=[326]/[365],Cell 4 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 4 voltage,Compare differences in Cell 4 voltage.
+386,1,,CALCULATE,=[327]/[366],Cell 5 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 5 voltage,Compare differences in Cell 5 voltage.
+387,1,,CALCULATE,=[328]/[367],Cell 6 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 6 voltage,Compare differences in Cell 6 voltage.
+388,1,,CALCULATE,=[329]/[368],Cell 7 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 7 voltage,Compare differences in Cell 7 voltage.
+389,1,,CALCULATE,=[330]/[369],Cell 8 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 8 voltage,Compare differences in Cell 8 voltage.
+390,1,,CALCULATE,=[331]/[370],Cell 9 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 9 voltage,Compare differences in Cell 9 voltage.
+391,1,,CALCULATE,=[332]/[371],Cell 10 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 10 voltage,Compare differences in Cell 10 voltage.
+392,1,,CALCULATE,=[333]/[372],Cell 11 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 11 voltage,Compare differences in Cell 11 voltage.
+393,1,,CALCULATE,=[334]/[373],Cell 12 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 12 voltage,Compare differences in Cell 12 voltage.
+394,1,,CALCULATE,=[335]/[374],Cell 13 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 13 voltage,Compare differences in Cell 13 voltage.
+395,1,,CALCULATE,=[336]/[375],Cell 14 Voltage Diff:mV,,STOP,Diff_Threshold,0.1,1,Compare differences in Cell 14 voltage,Compare differences in Cell 14 voltage.
+396,1,,CALCULATE,=[337]/[376],Stack voltage Diff:cV,,STOP,Diff_Threshold,0.1,1,Compare differences in stack voltage,Compare differences in stack voltage.
+397,1,,CALCULATE,=[338]/[377],Pack Voltage Diff: cV,,STOP,Diff_Threshold,0.1,1,Compare differences in pack voltage,Compare differences in pack voltage.
+398,1,,CALCULATE,=[339]/[378],TS1 Temp Diff:dK,,STOP,Diff_Threshold,0.1,1,Compare differences in TS1 Temp,Compare differences in TS1 Temp.
+399,1,,CALCULATE,=[340]/[379],TS3 Temp Diff:dK,,STOP,Diff_Threshold,0.1,1,Compare differences in TS3 Temp,Compare differences in TS3 Temp.
+400,1,,CALCULATE,=[341]/[380],HDQ Temp Diff:dK,,STOP,Diff_Threshold,0.1,1,Compare differences in HDQ Temp,Compare differences in HDQ Temp.
+401,1,,CALCULATE,=[342]/[381],DCHG Temp Diff:dK,,STOP,Diff_Threshold,0.1,1,Compare differences in DCHG Temp,Compare differences in DCHG Temp.
+402,1,MCP:0x08,CHECK_SAFETY_A,CUV,,,STOP,==0,0.1,1,BMS: Check Cell Under voltage State,Verify the state is under voltage.
+403,1,RMC1,WRITE,ON5,,,STOP,,10,1,RMC: Activate B15R,Close the switch at Cell 15 in parallel.
+404,1,MCP:0x08,CHECK_SAFETY_A,CUV,,,STOP,==1,0.1,1,BMS: Check Cell Under voltage State,Verify the state is under voltage.
+405,1,RMC1,WRITE,OFF5,,,STOP,,0.1,1,RMC: Deactivate B15R,Deactivate B15R using the relay controller.
+406,1,MCP:0x08,MCP_WRITE,"0x3E,0x12,little",,,STOP,,0,1,BMS: Reset,Reset the BMS.
+407,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,STOP,,3,1,BMS: Reset,Reset the BMS.
+2000,1,MCP:0x08,MCP_WRITE,"0x3E,0x9A,little",,,STOP,,0.1,1,BMS: Disable Sleep mode,Disable Sleep Mode on the BMS.
+2001,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,STOP,,0,1,BMS: Disable Sleep mode,Disable Sleep Mode on the BMS.
+408,1,RMC1,WRITE,OFF6,,,STOP,,0.1,1,RMC: Deactivate relay 6 (Solid state),Deactivate relay 6 (Solid state) using the relay controller.
+409,1,RMC1,WRITE,ON2,,,STOP,,0.1,1,RMC: Activate PSR,Activate PSR using the relay controller.
+410,1,PSU1,WRITE,VOLT 49.6,,,STOP,,0.1,1,PSU: Turn on power supply output and supply 1A in CC mode,Set voltage 49.6V.
+411,1,PSU1,WRITE,CURR 1,,,STOP,,0.1,1,PSU: Turn on power supply output and supply 1A in CC mode,Set current 1A.
+412,1,PSU1,WRITE,OUTP ON,,,STOP,,3,1,PSU: Turn on power supply output and supply 1A in CC mode,On output.
+413,1,PSU1,QUERY,MEAS:VOLT?,Charge Voltage:V,,STOP,BCV_Voltage,0.1,1,PSU: Battery Charge voltage PSU (Control Power),Read the voltage when charging  via PSU.
+414,1,PSU1,QUERY,MEAS:CURR?,Charge Current:A,,STOP,BCV_Current,0.1,1,PSU: Battery Charge current PSU (Control Power),Read the current draw when charging  via PSU.
+415,1,PSU1,QUERY,MEAS:POW?,Charge Power:W,,STOP,BCV_Power,0.1,1,PSU: Battery Charge Power PSU (Control Power),Read the power when charging  via PSU.
+416,1,MCP:0x08,MCP_READ,"0x34,2,little",Stack Voltage:cV,,STOP,,0.1,1,BMS: Battery Charge voltage I?C (Control Power) - TOS,Read the voltage when charging  via I?C.
+417,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read the voltage when charging  via I?C.
+418,1,MCP:0x08,MCP_READ,"0x38,2,little",Load Voltage:cV,,STOP,,0.1,1,BMS: Battery Charge voltage I?C (Control Power) - LD,Read the voltage when charging  via I?C.
+419,1,,CALCULATE,=[418]/100,Load Voltage:V,,STOP,BCV_Voltage,0.1,1,CV to V conversion,CV to V conversion.
+420,1,MCP:0x08,MCP_READ,"0x3A,2,little",Current:cA,,STOP,,0.1,1,BMS: Battery Charge current I?C (Control Power),Read the current draw when charging  via I?C.
+421,1,,CALCULATE,=[420]/100,Current:A,,STOP,BCV_Current,0.1,1,CA to A conversion,CA to A conversion.
+422,1,,CALCULATE,=[418]*[420]/10000,Power: W,,STOP,BCV_Power,0.1,1,Battery Charge Power I?C (Control Power),Read the power when charging  via I?C.
+423,1,PSU1,WRITE,OUTP OFF,,,STOP,,0.1,1,PSU: Turn off power supply output,Turn off power supply output using the power supply.
+424,1,RMC1,WRITE,OFF2,,,STOP,,0.1,1,RMC: Deactivate PSR,Deactivate PSR using the relay controller.
+425,1,RMC1,WRITE,ON6,,,STOP,,3,1,RMC: Activate relay 6,Activate relay 6 using the relay controller.
+426,1,ELD1,QUERY,MEASure:VOLTage?,No lad Voltage:V,,STOP,BNL_Voltage,0.1,1,ELD: Battery No Load voltage E-load,Read the voltage when open circuit via E-load.
+427,1,ELD1,QUERY,MEASure:CURRent?,No load Current:A,,STOP,BNL_Current,0.1,1,ELD: Battery No Load current E-load,Read the current draw when open circuit via E-load.
+428,1,ELD1,QUERY,MEASure:POWer?,No load Power:W,,STOP,BNL_Power,0.1,1,ELD: Battery No Load Power E-load,Read the power when open circuit via E-load.
+429,1,MCP:0x08,MCP_READ,"0x34,2,little",Stack Voltage:cV,,STOP,,0.1,1,BMS: Read pack voltage,Read the voltage when open circuit via I?C.
+430,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read the voltage when open circuit via I?C.
+431,1,MCP:0x08,MCP_READ,"0x38,2,little",Load Voltage:cV,,STOP,,0.1,1,BMS: Battery No Load voltage I?C - LD,Read the voltage when open circuit via I?C.
+432,1,,CALCULATE,=[431]/100,Load Voltage:V,,STOP,BNL_Voltage,0.1,1,CV to V conversion,CV to V conversion.
+433,1,MCP:0x08,MCP_READ,"0x3A,2,little",Current:cA,,STOP,,0.1,1,BMS: Battery No Load current I?C,Read the current draw when open circuit via I?C.
+434,1,,CALCULATE,=[433]/100,Current:A,,STOP,BNL_Current,0.1,1,CA to A conversion,CA to A conversion.
+435,1,,CALCULATE,=[431]*[433]/1000000,Power: W,,STOP,BNL_Power,0.1,1,Battery No Load Power I?C,Read the power when open circuit via I?C.
+436,1,ELD1,WRITE,FUNC POW,,,STOP,,0.1,1,ELD: Turn on E-load output and load 250W in CW mode,Set CP Mode.
+437,1,ELD1,WRITE,POW 250,,,STOP,,0.1,1,ELD: Turn on E-load output and load 250W in CW mode,Set Power 250W.
+438,1,ELD1,WRITE,INP ON,,,STOP,,3,1,ELD: Turn on E-load output and load 250W in CW mode,Output On.
+439,1,ELD1,QUERY,MEASure:VOLTage?,Discharge Voltage:V,,STOP,BDV_Voltage,0.1,1,ELD: Battery Discharge voltage E-load (Control Power),Read the voltage when discharging at 250W via E-load.
+440,1,ELD1,QUERY,MEASure:CURRent?,Discharge Current:A,,STOP,BDV_Current_ELD,0.1,1,ELD: Battery Discharge current E-load (Control Power),Read the current draw when discharging at 250W via E-load.
+441,1,ELD1,QUERY,MEASure:POWer?,Discharge Power:W,,STOP,BDV_Power_ELD,0.1,1,ELD: Battery Discharge Power E-load (Control Power),Read the power when discharging at 250W via E-load.
+442,1,MCP:0x08,MCP_READ,"0x34,2,little",Stack Voltage:cV,,STOP,,0.1,1,BMS: Read pack voltage,Read the voltage when discharging at 250W via I?C.
+443,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,BMS: Read pack voltage,Read the voltage when discharging at 250W via I?C.
+444,1,MCP:0x08,MCP_READ,"0x38,2,little",Load Voltage:cV,,STOP,,0.1,1,BMS: Battery Discharge voltage I?C - LD,Read the voltage when discharging at 250W via I?C.
+445,1,,CALCULATE,=[444]/100,Load Voltage:V,,STOP,BDV_Voltage,0.1,1,CV to V conversion,CV to V conversion.
+446,1,MCP:0x08,MCP_READ,"0x3A,2,little",Current:cA,,STOP,,0.1,1,BMS: Battery Discharge current I?C,Read the current draw when discharging at 250W via I?C.
+447,1,,CALCULATE,"=IF([446]>=32768,([446]-65536)*0.01,[446]*0.01)",Current:A,,STOP,BDV_Current_BMS,0.1,1,CA to A conversion,CA to A conversion.
+448,1,,CALCULATE,=[447]*[445],Power: W,,STOP,BDV_Power_BMS,0.1,1,Battery Discharge Power I?C,Read the power when discharging at 250W via I?C.
+449,1,ELD1,WRITE,INP OFF,,,STOP,,0.1,1,ELD: Write command,Input off.
+450,1,MCP:0x08,CHECK_SAFETY_A,OCD1,,,STOP,==0,0.1,1,BMS: Check SODC,Check SODC using the BMS.
+451,1,ELD1,WRITE,FUNC CURR,,,STOP,,0.1,1,ELD: Applied E-load in 17A,Set to CC.
+452,1,ELD1,WRITE,CURR 6,,,STOP,,0.1,1,ELD: Applied E-load in 17A,Set 9A.
+453,1,ELD1,WRITE,INP ON,,,STOP,,5,1,ELD: Applied E-load in 17A,Turn on.
+454,1,ELD1,WRITE,CHAN 3,,,STOP,,0.1,1,ELD: Set Channel 4,Set Channel 4 on the electronic load.
+455,1,ELD1,WRITE,FUNC CURR,,,STOP,,0.1,1,ELD: Set CC,Set CC on the electronic load.
+456,1,ELD1,WRITE,CURR 6,,,STOP,,0.1,1,ELD: Set 9A,Set 9A on the electronic load.
+457,1,ELD1,WRITE,INP ON,,,STOP,,5,1,ELD: On,On on the electronic load.
+458,1,ELD1,WRITE,CHAN 1,,,STOP,,0.1,1,ELD: Set Channel 2,Set Channel 2 on the electronic load.
+459,1,ELD1,WRITE,FUNC CURR,,,STOP,,0.1,1,ELD: Set CC,Set CC on the electronic load.
+460,1,ELD1,WRITE,CURR 6,,,STOP,,0.1,1,ELD: Set 9A,Set 9A on the electronic load.
+461,1,ELD1,WRITE,INP ON,,,STOP,,5,1,ELD: On,On on the electronic load.
+462,1,MCP:0x08,CHECK_SAFETY_A,OCD1,,,STOP,==1,0.1,1,BMS: Check Battery overcurrent discharging status,Verify the battery state is overcurrent discharging.
+463,1,ELD1,WRITE,CURR 0,,,STOP,,0.1,1,ELD: Change into 0A,Change into 0A on the electronic load.
+464,1,ELD1,WRITE,INP OFF,,,STOP,,0.1,1,ELD: Turn off E-load output,Turn off E-load output using the electronic load.
+465,1,ELD1,WRITE,CHAN 5,,,STOP,,0.1,1,ELD: Change Channel 5,Change Channel 5 on the electronic load.
+466,1,ELD1,WRITE,CURR 0,,,STOP,,0.1,1,ELD: Current 0,Current 0 on the electronic load.
+467,1,ELD1,WRITE,INP OFF,,,STOP,,0.1,1,ELD: Off,Off on the electronic load.
+468,1,ELD1,WRITE,CHAN 3,,,STOP,,0.1,1,ELD: Change Channel 3,Change Channel 3 on the electronic load.
+469,1,ELD1,WRITE,CURR 0,,,STOP,,0.1,1,ELD: Current 0,Current 0 on the electronic load.
+470,1,ELD1,WRITE,INP OFF,,,STOP,,0.1,1,ELD: Off,Off on the electronic load.
+471,1,RMC1,WRITE,OFF6,,,STOP,,0.1,1,RMC: Deactivate relay 6 (Solid state),Deactivate relay 6 (Solid state) using the relay controller.
+4443,1,MCP:0x08,MCP_READ,"0x36,2,little",Pack Voltage: cV,,STOP,,0.1,1,,
+472,1,MCP:0x08,MCP_WRITE,"0x3E,0x12,little",,,STOP,,0,1,BMS: Reset,Reset the BMS.
+473,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,STOP,,3,1,BMS: Reset,Reset the BMS.
+2002,1,MCP:0x08,MCP_WRITE,"0x3E,0x9A,little",,,STOP,,0.1,1,BMS: Disable Sleep mode,Disable Sleep Mode on the BMS.
+2003,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,STOP,,0,1,BMS: Disable Sleep mode,Disable Sleep Mode on the BMS.
+476,1,MCP:0x55,MCP_READ,"0x2C,2,little",Relative SOC:%,,STOP,,0.1,1,FG: Read Fuel Gauge continuous monitoring (before reset),Relative state of charge %.
+477,1,MCP:0x55,MCP_READ,"0x28,2,little",Internal Temp:C,,STOP,,0.1,1,FG: Read Fuel Gauge continuous monitoring (before reset),Internal temperature(Celsius).
+478,1,MCP:0x55,MCP_READ,"0x2E,2,little",SOH:%,,STOP,,0.1,1,FG: Read Fuel Gauge continuous monitoring (before reset),State of health.
+479,1,MCP:0x55,MCP_WRITE,"0x3E,0x14,little",,,STOP,,0.1,1,FG: Enter UNSEAL Mode,Enter UNSEAL Mode on the fuel gauge.
+480,1,MCP:0x55,MCP_WRITE,"0x3F,0x04,little",,,STOP,,0.1,1,FG: Enter UNSEAL Mode,Enter UNSEAL Mode on the fuel gauge.
+481,1,MCP:0x55,MCP_WRITE,"0x3E,0x72,little",,,STOP,,0.1,1,FG: Enter UNSEAL Mode,Enter UNSEAL Mode on the fuel gauge.
+482,1,MCP:0x55,MCP_WRITE,"0x3F,0x36,little",,,STOP,,0.1,1,FG: Enter UNSEAL Mode,Enter UNSEAL Mode on the fuel gauge.
+483,1,MCP:0x55,MCP_WRITE,"0x3E,0xFF,little",,,STOP,,0.1,1,FG: Enter FULLACCESS Mode,Enter FULLACCESS Mode on the fuel gauge.
+484,1,MCP:0x55,MCP_WRITE,"0x3F,0xFF,little",,,STOP,,0.1,1,FG: Enter FULLACCESS Mode,Enter FULLACCESS Mode on the fuel gauge.
+485,1,MCP:0x55,MCP_WRITE,"0x3E,0xFF,little",,,STOP,,0.1,1,FG: Enter FULLACCESS Mode,Enter FULLACCESS Mode on the fuel gauge.
+486,1,MCP:0x55,MCP_WRITE,"0x3F,0xFF,little",,,STOP,,0.1,1,FG: Enter FULLACCESS Mode,Enter FULLACCESS Mode on the fuel gauge.
+487,1,MCP:0x55,MCP_WRITE,"0x3E,0x2D,little",,,STOP,,0.1,1,FG: Toggle calibration Mode,Toggle calibration Mode using the fuel gauge.
+488,1,MCP:0x55,MCP_WRITE,"0x3F,0x00,little",,,STOP,,0.1,1,FG: Toggle calibration Mode,Toggle calibration Mode using the fuel gauge.
+489,1,MCP:0x55,FLASH_IMAGE,260824_CEDV_updatedChargingVoltage_0110_0_02-bq34110.df.fs,,,STOP,,0.1,1,FG: Write stream file,Flash firmware image 260824_CEDV_updatedChargingVoltage_0110_0_02-bq34110.df.fs to the FG.
+490,1,RLB32-1,TOGGLE,"27,ON",,,STOP,,3,1,RLB32: Activate TP12R,Activate TP12R using the relay board.
+491,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,Regin,0.1,1,DMM: Measure voltage,Read chip Regin voltage (ChipEnable).
+492,1,RLB32-1,TOGGLE,"27,OFF",,,STOP,,0.1,1,RLB32: Deactivate TP12R,Deactivate TP12R using the relay board.
+493,1,RMC,WRITE,OFF6,,,STOP,,15,1,RMC: Deactivate relay 6 (Solid state),Deactivate relay 6 (Solid state) using the relay controller.
+494,1,MCP:0x55,CAL_CC_OFFSET,,,,STOP,,0.1,1,FG: CC offset calibration,CC offset calibration.
+495,1,MCP:0x55,CAL_BOARD_OFFSET,,,,STOP,,0.1,1,FG: Board offset calibration,Board offset calibration.
+2004,1,MCP:0x55,MCP_READ,"0x79,1,little",,,STOP,,0.5,1,FG_: Get Analog Count,
+2005,1,MCP:0x55,MCP_READ,"0x7A,2,little",,,STOP,,0.5,1,FG: Get Raw Current,
+2006,1,MCP:0x55,MCP_WRITE,"0x3E,0x08,little",,,STOP,,0.5,1,FG: Get CC Offset,
+2007,1,MCP:0x55,MCP_WRITE,"0x3F,0x40,little",,,STOP,,0.5,1,FG: Get CC Offset,
+2008,1,MCP:0x55,MCP_READ,"0x40,2,big",,,STOP,,0.5,1,FG: Get CC Offset,
+2009,1,MCP:0x55,MCP_WRITE,"0x3E,0x0C,little",,,STOP,,0.5,1,FG: Get Board Offset,
+2010,1,MCP:0x55,MCP_WRITE,"0x3E,0x40,little",,,STOP,,0.5,1,FG: Get Board Offset,
+2011,1,MCP:0x55,MCP_READ,"0x40,1,big",,,STOP,,0.5,1,FG: Get Board Offset,
+496,1,RMC,WRITE,ON6,,,STOP,,0.1,1,RMC: Activate relay 6 (Solid state),Activate relay 6 (Solid state) using the relay controller.
+497,1,ELD1,WRITE,FUNC CURR,,,STOP,,0.1,1,ELD: Turn on E-load output,Set to CC.
+498,1,ELD1,WRITE,CURR 1,,,STOP,,0.1,1,ELD: Turn on E-load output,Set 1A.
+499,1,ELD1,WRITE,INP ON,,,STOP,,12,1,ELD: Turn on E-load output,Turn on.
+3001,1,ELD1,QUERY,MEASure:CURRent?,Current:A,,STOP,,5,1,ELD: Current,
+500,1,MCP:0x55,CAL_CURR,1000,,,STOP,,15,1,FG: Calibrate pack current at 1 A using E-load,Calibrate pack current using the fuel gauge.
+501,1,MCP:0x55,MCP_READ,"0x0C,2,little",Raw Current:mA,,STOP,,5,1,FG: Read pack current via I?C,Read pack current via I?C.
+502,1,,CALCULATE,"=IF([501]>=32768,([501]-65536)*0.001,[501]*0.001)",Current:A,,STOP,,1,1,Convert deciamps to amps,DA to A conversion.
+503,1,ELD1,QUERY,MEASure:CURRent?,Current:A,,STOP,,1,1,ELD: Current,Current on the electronic load.
+504,1,,CALCULATE,=[503]+[502],Current Diff:A,,STOP,ELD_Diff,0.1,1,Calculate difference,Calculate difference.
+505,1,ELD1,WRITE,INP OFF,,,STOP,,15,1,ELD: Turn off E-load output,Turn off E-load output using the electronic load.
+506,1,MCP:0x55,MCP_READ,"0x0C,2,little",Raw Current:mA,,STOP,,8,1,FG: Read pack current via I?C,Read pack current via I?C using the fuel gauge.
+507,1,,CALCULATE,"=IF([506]>=32768,([506]-65536)*0.001,[506]*0.001)",Current:A,,STOP,BNL_Current,0.1,1,Convert deciamps to amps,DA to A conversion.
+508,1,RMC1,QUERY,TEMP,Temp:C,,STOP,Ambient_Temp,0.1,1,RMC: Get Temp from Arduino,Get Temp from Arduino using the relay controller.
+509,1,RLB32-1,TOGGLE,"29,ON",,,STOP,,0.1,1,RLB32: Activate BAT+R,Activate BAT+R using the relay board.
+510,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,,0.1,1,DMM: Measure voltage,Measure voltage using the DMM.
+511,1,MCP:0x55,CAL_VOL,[510],,,STOP,,1,1,FG: Calibrate applied voltage,Applied voltage calibration.
+512,1,MCP:0x55,MCP_READ,"0x08,2,little",Voltage:mV,,STOP,,3,1,FG: Read voltage,Read voltage using the fuel gauge.
+513,1,,CALCULATE,=[512]/1000,Voltage:V,,STOP,Pack_Voltage,0.1,1,MV to V conversion,MV to V conversion.
+514,1,,CALCULATE,=[513]-[510],Voltage Diff:V,,STOP,PackLoad_Voltage_Diff,0.1,1,Calculate voltage difference,Calculate voltage difference.
+515,1,RLB32-1,TOGGLE,"29,OFF",,,STOP,,0.1,1,RLB32: Deactivate BAT+R,Deactivate BAT+R using the relay board.
+516,1,MCP:0x55,MCP_READ,"0x08,2,little",Voltage:mV,,STOP,,0.1,1,FG: Read applied voltage via I?C,Read stack voltage.
+2012,1,RMC1,WRITE,OFF6,,,STOP,,0.1,1,RMC: Deactivate relay 6 (Solid state),Deactivate relay 6 (Solid state) using the relay controller.
+517,1,MCP:0x55,MCP_WRITE,"0x3E,0x2D,little",,,STOP,,0.1,1,FG: Deactivate calibration toggle,Deactivate calibration toggle using the fuel gauge.
+518,1,MCP:0x55,MCP_WRITE,"0x3F,0x00,little",,,STOP,,0.1,1,FG: Deactivate calibration toggle,Deactivate calibration toggle using the fuel gauge.
+519,1,MCP:0x55,MCP_READ,"0x2C,2,little",Relative SOC:%,,STOP,,0.1,1,FG: Read Fuel Gauge continuous monitoring (before reset),Relative state of charge %.
+520,1,MCP:0x55,MCP_READ,"0x28,2,little",Internal Temp:C,,STOP,,0.1,1,FG: Read Fuel Gauge continuous monitoring (before reset),Internal temperature(Celsius).
+521,1,MCP:0x55,MCP_READ,"0x2E,2,little",SOH:%,,STOP,,0.1,1,FG: Read Fuel Gauge continuous monitoring (before reset),State of health.
+991,1,MCP:0x55,MCP_READ,"0x08,2,little",Voltage:mV,,STOP,,0.1,1,FG: Read voltage,Read voltage using the fuel gauge.
+993,1,MCP:0x55,MCP_WRITE,"0x3E,0x30,little",,,STOP,,0.1,1,FG: Enter SEALED MODE,
+992,1,MCP:0x55,MCP_WRITE,"0x3F,0x00,little",,,STOP,,0.1,1,FG: Enter SEALED MODE,
+522,1,BPS-48,BPS_WRITE,"0x0000,0,1",,,STOP,,13,1,BPS-48: Reset fuel gauge,BPS off.
+523,1,BPS-48,BPS_WRITE,"0x0000,1,1",,,STOP,,5,1,BPS-48: Reset fuel gauge,BPS on.
+524,1,MCP:0x55,MCP_READ,"0x2C,2,little",Relative SOC:%,,STOP,,0.1,1,FG: Read Fuel Gauge continuous monitoring (after reset) and compare both,Relative state of charge %.
+525,1,MCP:0x55,MCP_READ,"0x28,2,little",Internal Temp:C,,STOP,,0.1,1,FG: Read Fuel Gauge continuous monitoring (after reset) and compare both,Internal temperature(Celsius).
+526,1,MCP:0x55,MCP_READ,"0x2E,2,little",SOH:%,,STOP,,0.1,1,FG: Read Fuel Gauge continuous monitoring (after reset) and compare both,State of health.
+990,1,MCP:0x55,MCP_READ,"0x08,2,little",Voltage:mV,,STOP,,0.1,1,FG: Read voltage,Read voltage using the fuel gauge.
+540,1,ELD1,WRITE,INP OFF,,,FINAL,,0.1,1,ELD: Off,Off on the electronic load.
+541,1,PSU1,WRITE,OUTP OFF,,,FINAL,,0.1,1,PSU: Off,Off on the power supply.
+542,1,RLB32-1,TOGGLE,"all,OFF",,,FINAL,,0.1,1,RLB32: Turn off all relays,Turn off all relays using the relay board.
+543,1,RMC1,WRITE,OFF_ALL,,,FINAL,,2,1,RMC: Turn off all relays,Turn off all relays using the relay controller.
+544,1,BPS-12,BPS_WRITE,"0x0000,0,1",,,FINAL,,0.1,1,BPS-12: Off,Off on the BPS-12 supply.
+545,1,BPS-48,BPS_WRITE,"0x0000,0,1",,,FINAL,,0.1,1,BPS-48: Off,Off on the BPS-48 supply.

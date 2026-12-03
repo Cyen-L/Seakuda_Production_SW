@@ -1,0 +1,16 @@
+LimitName,Min,Max
+MB_Cell_Voltage,2500,3650
+MB_Pack_Voltage,36,52
+MB_Pack_Voltage_I2C,3600,5200
+MB_SOC,0,100
+MB_Current_2A,1.9,2.1
+MB_Current_2A_I2C,190,210
+MB_Current_0A,-0.2,0.2
+MB_Current_0A_I2C,-10,10
+MB_Current_Discharge_250W_DMM,4,6
+MB_Current_Discharge_250W_I2C,-6,-4
+MB_Current_Discharge_250W_I2C_raw,2000,6000
+MB_Power_0W,-10,10
+MB_Power_100W,90,110
+MB_Power_250W,240,270
+MB_Temperature,2500,3500
