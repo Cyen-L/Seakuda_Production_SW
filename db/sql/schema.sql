@@ -256,7 +256,7 @@ CREATE TABLE public.ft_detail (
     measurement_units character varying(255),
     lower_limits character varying(255),
     upper_limits character varying(255),
-    response character varying(255),
+    response text,
     info character varying(255),
     test_item character varying(255),
     test_description character varying(255)
@@ -316,7 +316,7 @@ COMMENT ON COLUMN public.ft_detail.measurement_units IS 'Unit(s) of measurement_
 -- Name: COLUMN ft_detail.response; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.ft_detail.response IS 'What the instrument answered, as the tester logged it.';
+COMMENT ON COLUMN public.ft_detail.response IS 'What the instrument answered, as the tester logged it. text, because a firmware-programming step returns the programmer''s full console log (a few KB) rather than one line.';
 
 
 --

@@ -123,6 +123,10 @@ revision_app_version_migration.sql   revision 加 app_version varchar(20)：把
                                      apps/<App>/version.txt 的号码记进台账（10-20 的
                                      五行留 NULL）。只加列、不动数据；登记用
                                      db/ops/register_revision.py              ✅ 已执行
+ft_detail_response_text_migration.sql  ft_detail.response 由 varchar(255) 放宽为 text：
+                                     PCBA 程序第 21 步烧录固件时，Response 是
+                                     STM32CubeProgrammer 的完整控制台日志（约 1.6 KB）。
+                                     只放宽类型、不动存量行                        ✅ 已执行
 ```
 
 导完 CSV 之后（`ft_result` 必须是空的，脚本自己会检查）：
