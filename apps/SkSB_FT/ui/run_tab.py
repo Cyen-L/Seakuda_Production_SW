@@ -319,6 +319,9 @@ class RunTab(QWidget):
     def on_run_finished(self, test_run, status):
         self.status_label.setText(f"Run finished: {status}")
         self.timestamp_label.setText(test_run.metadata.get("StartingTimestamp", "-"))
+        # The run disabled the scan box, so whatever had the focus kept it; hand it
+        # back here or the operator has to click the box before scanning the next unit.
+        self.serial_edit.setFocus()
 
     def on_run_saved(self, ok, message):
         if ok:

@@ -9,6 +9,7 @@ checked on their own.
 import os
 import sys
 import unittest
+from types import SimpleNamespace
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, APP_DIR)
@@ -164,6 +165,23 @@ class RunTabModeTests(unittest.TestCase):
         self.assertIsNone(station.runs[0]['employee_id'])
         self.assertEqual(tab.product_id_label.text(), "-")
         self.assertEqual(tab.work_order_label.text(), "-")
+
+    def test_a_finished_run_hands_the_focus_back_to_the_scan_box(self):
+        """The next unit is scanned on its own, so a FAIL must not leave focus on Start."""
+        station, tab = self.build(offline=True)
+        tab.show()
+        tab.activateWindow()
+        QApplication.processEvents()
+        tab.start_button.setFocus()
+        QApplication.processEvents()
+
+        station.run_state_changed.emit(True)
+        station.run_state_changed.emit(False)
+        station.run_finished.emit(SimpleNamespace(metadata={}), "FAIL")
+        QApplication.processEvents()
+
+        self.assertTrue(tab.serial_edit.hasFocus())
+        tab.close()
 
 
 if __name__ == "__main__":
