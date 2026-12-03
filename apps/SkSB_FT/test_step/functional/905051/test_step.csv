@@ -1,63 +1,63 @@
 Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription
-0,1,,GET_INFO,ProductSerial,,,STOP,,0,1,Get serial number,Get serial number.
-1,1,PSU1,WRITE,*RST,,,STOP,,0,1,Reset PSU,Reset the PSU before test started
-2,1,ELD1,WRITE,*RST,,,STOP,,0,1,Reset ELD,Reset the ELD before test started
-3,1,MCP:0x08,WRITE_SERIAL,[0],,,STOP,,0.5,1,BMS: Write serial number,Write serial number.
-4,1,MCP:0x08,READ_SERIAL,21,,,STOP,=={ProductSerial},0.5,1,BMS: Read serial number,Read serial number.
-5,1,MCP:0x08,MCP_READ,"0x70,2,little",Temperature:dK,,STOP,BUB_Temperature,0.1,1,NTC1 Temperature Measurement,Read the raw NTC1 temperature through I2C.
-6,1,MCP:0x08,MCP_READ,"0x74,2,little",Temperature:dK,,STOP,BUB_Temperature,0.1,1,NTC3 Temperature Measurement,Read the raw NTC3 temperature through I2C.
-7,1,MCP:0x08,MCP_READ,"0x14,2,little",Voltage:mV,,STOP,BUB_Cell_Voltage,0.1,1,Cell 1 Voltage,Read Cell 1 Voltage via I2C
-8,1,MCP:0x08,MCP_READ,"0x16,2,little",Voltage:mV,,STOP,BUB_Cell_Voltage,0.1,1,Cell 2 Voltage,Read Cell 2 Voltage via I2C
-9,1,MCP:0x08,MCP_READ,"0x18,2,little",Voltage:mV,,STOP,BUB_Cell_Voltage,0.1,1,Cell 3 Voltage,Read Cell 3 Voltage via I2C
-10,1,MCP:0x08,MCP_READ,"0x32,2,little",Voltage:mV,,STOP,BUB_Cell_Voltage,0.1,1,Cell 4 Voltage,Read Cell 4 Voltage via I2C
-11,1,MCP:0x08,MCP_WRITE,"0x3E,0x9A,little",,,STOP,,0,1,Sleep Mode Disable,Write the lower-byte command to disable Sleep mode.
-12,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,STOP,,0.5,1,Sleep Mode Disable,Write the upper-byte command to disable Sleep mode.
-13,1,PSU1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,BUB_Pack_Voltage,0.1,1,Pack Voltage DMM,Read Pack Voltage via PSU
-14,1,MCP:0x08,MCP_READ,"0x36,2,little",Voltage:cV,,STOP,BUB_Pack_Voltage_I2C,0.1,1,Pack Voltage I2C,Read Pack Voltage via I2C
-15,1,PSU1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,BUB_Pack_Voltage,0.1,1,Battery No Load Voltage DMM,Read the voltage with no load via DMM
-16,1,PSU1,QUERY,:MEASure:CURRent:DC?,Current:A,,STOP,BUB_Current_0A,0.1,1,Battery No Load Current DMM,Read the current draw with no load via DMM
-17,1,,CALCULATE,=[15]*[16],Power:W,,STOP,BUB_Power_0W,0.5,1,Battery No Load Power DMM,Calculate Power
-18,1,MCP:0x08,MCP_READ,"0x36,2,little",Voltage:cV,,STOP,BUB_Pack_Voltage_I2C,0.1,1,Battery No Load Voltage I2C,Read the voltage when no load via I2C
-19,1,,CALCULATE,=[18]/100,Voltage: V,,STOP,BUB_Pack_Voltage,0,1,cV to V conversion,cV to V conversion
-20,1,MCP:0x08,MCP_READ,"0x3A,2,little",Current:cA,,STOP,,0.1,0,Battery No Load  Current I2C,Read the current draw when no load via I2C
-21,1,,CALCULATE,"=IF([20]>=32768,([20]-65536)*0.01,[20]*0.01)",Current:A,,STOP,BUB_Current_0A,0.1,1,CA to A conversion,CA to A conversion.
-22,1,,CALCULATE,=[19]*[21],Power:W,,STOP,BUB_Power_0W,0.5,1,Battery No Load Power I2C,Calculate Power when open circuit via I2C
-23,1,PSU1,WRITE,CURR 1,,,STOP,,0.5,1,Set PSU Current,Configures the PSU output current limit to 1 Ampere.
-24,1,PSU1,WRITE,VOLT 14,,,STOP,,0.1,1,Set PSU Voltage,Configures the PSU output voltage to 14 Volts.
-25,1,PSU1,WRITE,OUTPut ON,,,STOP,,5,1,PSU Output ON,Enables the power supply output to provide power to the circuit.
-26,1,PSU1,QUERY,:MEASure:VOLTage:DC?,Voltage: V,,STOP,BUB_Pack_Voltage,0.1,1,Battery Charge Voltage DMM,Read the voltage with 1A charging via DMM
-27,1,PSU1,QUERY,:MEASure:CURRent:DC?,,,STOP,BUB_Current_1A,0.1,1,Battery Charge Current DMM,Read the current draw with 1A charging via DMM
-28,1,,CALCULATE,=[26]*[27],Power:W,,STOP,BUB_Power_1A,0.5,1,Battery Charge Power DMM,Calculate Power
-29,1,MCP:0x08,MCP_READ,"0x36,2,little",Voltage:cV,,STOP,BUB_Pack_Voltage_I2C,0.1,1,Battery Charge Voltage I2C,Read the voltage when 1A charging via I2C
-30,1,,CALCULATE,=[29]/100,Voltage: V,,STOP,BUB_Pack_Voltage,0,1,Calculate result,Calculate result.
-31,1,MCP:0x08,MCP_READ,"0x3A,2,little",Current:cA,,STOP,,0.1,0,Battery Charge  Current I2C,Read the current draw when 1A charging via I2C
-32,1,,CALCULATE,"=IF([31]>=32768,([31]-65536)*0.1,[31]*0.1)",Current:A,,STOP,BUB_Current_1A,0.1,1,CA to A conversion,CA to A conversion.
-33,1,,CALCULATE,=[30]*[32],Power:W,,STOP,BUB_Power_1A,0.5,1,Battery Charge Power I2C,Calculate Power when 1A charging via I2C
-34,1,PSU1,WRITE,OUTPut OFF,,,STOP,,5,1,PSU Output OFF,Disables the power supply output.
-35,1,ELD1,WRITE,FUNCtion CURRent,,,STOP,,0.1,1,ELD: Turn on E-load output and load 8A in CC mode,Set CP Mode.
-36,1,ELD1,WRITE,CURR 8,,,STOP,,0.1,1,ELD: Turn on E-load output and load 8A in CC mode,Set E-load current to 8A
-37,1,ELD1,WRITE,INP ON,,,STOP,,3,1,ELD: Turn on E-load output and load 8A in CC mode,Output On.
-38,1,ELD1,QUERY,:MEASure:VOLTage:DC?,,,STOP,BUB_Pack_Voltage,0.1,1,Battery Discharge Voltage DMM,Read the voltage with 8A load via DMM
-39,1,ELD1,QUERY,:MEASure:CURRent:DC?,,,STOP,BUB_Current_Discharge_8A_DMM,0.1,1,Battery Discharge Current DMM,Read the current draw with 8A load via DMM
-40,1,,CALCULATE,=[38]*[39],Power:W,,STOP,BUB_Power_100W,0.5,1,Battery Discharge Power DMM,Calculate Power
-41,1,MCP:0x08,MCP_READ,"0x36,2,little",Voltage:cV,,STOP,BUB_Pack_Voltage_I2C,0.1,1,Battery Discharge Voltage I2C,Read the voltage with 8A load via I2C
-42,1,,CALCULATE,=[41]/100,Voltage: V,,STOP,BUB_Pack_Voltage,0,1,Calculate result,Calculate result.
-43,1,MCP:0x08,MCP_READ,"0x3A,2,little",Current:cA,,STOP,,0.1,0,Battery Discharge  Current I2C,Read the current draw with 8A load via I2C
-44,1,,CALCULATE,"=IF([43]>=32768,([43]-65536)*0.1,[43]*0.1)",Current:A,,STOP,BUB_Current_Discharge_8A_I2C,0.1,1,CA to A conversion,CA to A conversion.
-45,1,,CALCULATE,=-[42]*[44],Power:W,,STOP,BUB_Power_100W,0.5,1,Battery Discharge Power I2C,Calculate Power when open circuit via I2C
-46,1,MCP:0x08,MCP_WRITE,"0x3E,0x14,little",,,STOP,,0,1,3.1 BQ Unseal Mode Entry - Lower Byte 1,Write the first lower-byte command to enter BQ unseal mode.
-47,1,MCP:0x08,MCP_WRITE,"0x3F,0x04,little",,,STOP,,1,1,3.2 BQ Unseal Mode Entry - Upper Byte 1,Write the first upper-byte command to enter BQ unseal mode.
-48,1,MCP:0x08,MCP_WRITE,"0x3E,0x72,little",,,STOP,,0,1,3.3 BQ Unseal Mode Entry - Lower Byte 2,Write the second lower-byte command to enter BQ unseal mode.
-49,1,MCP:0x08,MCP_WRITE,"0x3F,0x36,little",,,STOP,,1,1,3.4 BQ Unseal Mode Entry - Upper Byte 2,Write the second upper-byte command to enter BQ unseal mode.
-50,1,MCP:0x08,MCP_WRITE,"0x3E,0xFF,little",,,STOP,,0,1,3.5 Full-Access Mode Entry - Lower Byte 1,Write the first lower-byte command to enter full-access mode.
-51,1,MCP:0x08,MCP_WRITE,"0x3F,0xFF,little",,,STOP,,1,1,3.6 Full-Access Mode Entry - Upper Byte 1,Write the first upper-byte command to enter full-access mode.
-52,1,MCP:0x08,MCP_WRITE,"0x3E,0xFF,little",,,STOP,,0,1,3.7 Full-Access Mode Entry - Lower Byte 2,Write the second lower-byte command to enter full-access mode.
-53,1,MCP:0x08,MCP_WRITE,"0x3F,0xFF,little",,,STOP,,1,1,3.8 Full-Access Mode Entry - Upper Byte 2,Write the second upper-byte command to enter full-access mode.
-54,1,MCP:0x08,MCP_WRITE,"0x3E,0x90,little",,,STOP,,0.1,1,BMS: Enter CONFIG UPDATE,Enter CONFIG UPDATE on the BMS.
-55,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,STOP,,0.1,1,BMS: Enter CONFIG UPDATE,Enter CONFIG UPDATE on the BMS.
-56,0,MCP:0x08,WRITE_OTP,,,,RUN,,1,1,BMS: Write OTP,Write OTP on the BMS.
-57,1,MCP:0x08,MCP_WRITE,"0x3E,0x92,little",,,RUN,,0.1,1,BMS: Exit CONFIG UPDATE,Exit CONFIG UPDATE on the BMS.
-58,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,RUN,,0.1,1,BMS: Exit CONFIG UPDATE,Exit CONFIG UPDATE on the BMS.
-59,1,MCP:0x08,READ_SERIAL,21,,,RUN,=={ProductSerial},0.5,1,BMS: Read serial number,Read serial number.
-60,1,ELD1,WRITE,INP OFF,,,FINAL,,3,1,ELD: Turn off Eload,Input Off
-61,1,PSU1,WRITE,OUTPut OFF,,,FINAL,,5,1,PSU Output OFF,Disables the power supply output.
+1,1,,GET_INFO,ProductSerial,,,STOP,,0,1,Get serial number,Get serial number.
+2,1,PSU1,WRITE,*RST,,,STOP,,0,1,Reset PSU,Reset the PSU before test started
+3,1,ELD1,WRITE,*RST,,,STOP,,0,1,Reset ELD,Reset the ELD before test started
+4,1,MCP:0x08,WRITE_SERIAL,[1],,,STOP,,0.5,1,BMS: Write serial number,Write serial number.
+5,1,MCP:0x08,READ_SERIAL,21,,,STOP,=={ProductSerial},0.5,1,BMS: Read serial number,Read serial number.
+6,1,MCP:0x08,MCP_READ,"0x70,2,little",Temperature:dK,,STOP,BUB_Temperature,0.1,1,NTC1 Temperature Measurement,Read the raw NTC1 temperature through I2C.
+7,1,MCP:0x08,MCP_READ,"0x74,2,little",Temperature:dK,,STOP,BUB_Temperature,0.1,1,NTC3 Temperature Measurement,Read the raw NTC3 temperature through I2C.
+8,1,MCP:0x08,MCP_READ,"0x14,2,little",Voltage:mV,,STOP,BUB_Cell_Voltage,0.1,1,Cell 1 Voltage,Read Cell 1 Voltage via I2C
+9,1,MCP:0x08,MCP_READ,"0x16,2,little",Voltage:mV,,STOP,BUB_Cell_Voltage,0.1,1,Cell 2 Voltage,Read Cell 2 Voltage via I2C
+10,1,MCP:0x08,MCP_READ,"0x18,2,little",Voltage:mV,,STOP,BUB_Cell_Voltage,0.1,1,Cell 3 Voltage,Read Cell 3 Voltage via I2C
+11,1,MCP:0x08,MCP_READ,"0x32,2,little",Voltage:mV,,STOP,BUB_Cell_Voltage,0.1,1,Cell 4 Voltage,Read Cell 4 Voltage via I2C
+12,1,MCP:0x08,MCP_WRITE,"0x3E,0x9A,little",,,STOP,,0,1,Sleep Mode Disable,Write the lower-byte command to disable Sleep mode.
+13,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,STOP,,0.5,1,Sleep Mode Disable,Write the upper-byte command to disable Sleep mode.
+14,1,PSU1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,BUB_Pack_Voltage,0.1,1,Pack Voltage DMM,Read Pack Voltage via PSU
+15,1,MCP:0x08,MCP_READ,"0x36,2,little",Voltage:cV,,STOP,BUB_Pack_Voltage_I2C,0.1,1,Pack Voltage I2C,Read Pack Voltage via I2C
+16,1,PSU1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,BUB_Pack_Voltage,0.1,1,Battery No Load Voltage DMM,Read the voltage with no load via DMM
+17,1,PSU1,QUERY,:MEASure:CURRent:DC?,Current:A,,STOP,BUB_Current_0A,0.1,1,Battery No Load Current DMM,Read the current draw with no load via DMM
+18,1,,CALCULATE,=[16]*[17],Power:W,,STOP,BUB_Power_0W,0.5,1,Battery No Load Power DMM,Calculate Power
+19,1,MCP:0x08,MCP_READ,"0x36,2,little",Voltage:cV,,STOP,BUB_Pack_Voltage_I2C,0.1,1,Battery No Load Voltage I2C,Read the voltage when no load via I2C
+20,1,,CALCULATE,=[19]/100,Voltage: V,,STOP,BUB_Pack_Voltage,0,1,cV to V conversion,cV to V conversion
+21,1,MCP:0x08,MCP_READ,"0x3A,2,little",Current:cA,,STOP,,0.1,0,Battery No Load  Current I2C,Read the current draw when no load via I2C
+22,1,,CALCULATE,"=IF([21]>=32768,([21]-65536)*0.01,[21]*0.01)",Current:A,,STOP,BUB_Current_0A,0.1,1,CA to A conversion,CA to A conversion.
+23,1,,CALCULATE,=[20]*[22],Power:W,,STOP,BUB_Power_0W,0.5,1,Battery No Load Power I2C,Calculate Power when open circuit via I2C
+24,1,PSU1,WRITE,CURR 1,,,STOP,,0.5,1,Set PSU Current,Configures the PSU output current limit to 1 Ampere.
+25,1,PSU1,WRITE,VOLT 14,,,STOP,,0.1,1,Set PSU Voltage,Configures the PSU output voltage to 14 Volts.
+26,1,PSU1,WRITE,OUTPut ON,,,STOP,,5,1,PSU Output ON,Enables the power supply output to provide power to the circuit.
+27,1,PSU1,QUERY,:MEASure:VOLTage:DC?,Voltage: V,,STOP,BUB_Pack_Voltage,0.1,1,Battery Charge Voltage DMM,Read the voltage with 1A charging via DMM
+28,1,PSU1,QUERY,:MEASure:CURRent:DC?,,,STOP,BUB_Current_1A,0.1,1,Battery Charge Current DMM,Read the current draw with 1A charging via DMM
+29,1,,CALCULATE,=[27]*[28],Power:W,,STOP,BUB_Power_1A,0.5,1,Battery Charge Power DMM,Calculate Power
+30,1,MCP:0x08,MCP_READ,"0x36,2,little",Voltage:cV,,STOP,BUB_Pack_Voltage_I2C,0.1,1,Battery Charge Voltage I2C,Read the voltage when 1A charging via I2C
+31,1,,CALCULATE,=[30]/100,Voltage: V,,STOP,BUB_Pack_Voltage,0,1,Calculate result,Calculate result.
+32,1,MCP:0x08,MCP_READ,"0x3A,2,little",Current:cA,,STOP,,0.1,0,Battery Charge  Current I2C,Read the current draw when 1A charging via I2C
+33,1,,CALCULATE,"=IF([32]>=32768,([32]-65536)*0.1,[32]*0.1)",Current:A,,STOP,BUB_Current_1A,0.1,1,CA to A conversion,CA to A conversion.
+34,1,,CALCULATE,=[31]*[33],Power:W,,STOP,BUB_Power_1A,0.5,1,Battery Charge Power I2C,Calculate Power when 1A charging via I2C
+35,1,PSU1,WRITE,OUTPut OFF,,,STOP,,5,1,PSU Output OFF,Disables the power supply output.
+36,1,ELD1,WRITE,FUNCtion CURRent,,,STOP,,0.1,1,ELD: Turn on E-load output and load 8A in CC mode,Set CP Mode.
+37,1,ELD1,WRITE,CURR 8,,,STOP,,0.1,1,ELD: Turn on E-load output and load 8A in CC mode,Set E-load current to 8A
+38,1,ELD1,WRITE,INP ON,,,STOP,,3,1,ELD: Turn on E-load output and load 8A in CC mode,Output On.
+39,1,ELD1,QUERY,:MEASure:VOLTage:DC?,,,STOP,BUB_Pack_Voltage,0.1,1,Battery Discharge Voltage DMM,Read the voltage with 8A load via DMM
+40,1,ELD1,QUERY,:MEASure:CURRent:DC?,,,STOP,BUB_Current_Discharge_8A_DMM,0.1,1,Battery Discharge Current DMM,Read the current draw with 8A load via DMM
+41,1,,CALCULATE,=[39]*[40],Power:W,,STOP,BUB_Power_100W,0.5,1,Battery Discharge Power DMM,Calculate Power
+42,1,MCP:0x08,MCP_READ,"0x36,2,little",Voltage:cV,,STOP,BUB_Pack_Voltage_I2C,0.1,1,Battery Discharge Voltage I2C,Read the voltage with 8A load via I2C
+43,1,,CALCULATE,=[42]/100,Voltage: V,,STOP,BUB_Pack_Voltage,0,1,Calculate result,Calculate result.
+44,1,MCP:0x08,MCP_READ,"0x3A,2,little",Current:cA,,STOP,,0.1,0,Battery Discharge  Current I2C,Read the current draw with 8A load via I2C
+45,1,,CALCULATE,"=IF([44]>=32768,([44]-65536)*0.1,[44]*0.1)",Current:A,,STOP,BUB_Current_Discharge_8A_I2C,0.1,1,CA to A conversion,CA to A conversion.
+46,1,,CALCULATE,=-[43]*[45],Power:W,,STOP,BUB_Power_100W,0.5,1,Battery Discharge Power I2C,Calculate Power when open circuit via I2C
+47,1,MCP:0x08,MCP_WRITE,"0x3E,0x14,little",,,STOP,,0,1,3.1 BQ Unseal Mode Entry - Lower Byte 1,Write the first lower-byte command to enter BQ unseal mode.
+48,1,MCP:0x08,MCP_WRITE,"0x3F,0x04,little",,,STOP,,1,1,3.2 BQ Unseal Mode Entry - Upper Byte 1,Write the first upper-byte command to enter BQ unseal mode.
+49,1,MCP:0x08,MCP_WRITE,"0x3E,0x72,little",,,STOP,,0,1,3.3 BQ Unseal Mode Entry - Lower Byte 2,Write the second lower-byte command to enter BQ unseal mode.
+50,1,MCP:0x08,MCP_WRITE,"0x3F,0x36,little",,,STOP,,1,1,3.4 BQ Unseal Mode Entry - Upper Byte 2,Write the second upper-byte command to enter BQ unseal mode.
+51,1,MCP:0x08,MCP_WRITE,"0x3E,0xFF,little",,,STOP,,0,1,3.5 Full-Access Mode Entry - Lower Byte 1,Write the first lower-byte command to enter full-access mode.
+52,1,MCP:0x08,MCP_WRITE,"0x3F,0xFF,little",,,STOP,,1,1,3.6 Full-Access Mode Entry - Upper Byte 1,Write the first upper-byte command to enter full-access mode.
+53,1,MCP:0x08,MCP_WRITE,"0x3E,0xFF,little",,,STOP,,0,1,3.7 Full-Access Mode Entry - Lower Byte 2,Write the second lower-byte command to enter full-access mode.
+54,1,MCP:0x08,MCP_WRITE,"0x3F,0xFF,little",,,STOP,,1,1,3.8 Full-Access Mode Entry - Upper Byte 2,Write the second upper-byte command to enter full-access mode.
+55,1,MCP:0x08,MCP_WRITE,"0x3E,0x90,little",,,STOP,,0.1,1,BMS: Enter CONFIG UPDATE,Enter CONFIG UPDATE on the BMS.
+56,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,STOP,,0.1,1,BMS: Enter CONFIG UPDATE,Enter CONFIG UPDATE on the BMS.
+57,0,MCP:0x08,WRITE_OTP,,,,RUN,,1,1,BMS: Write OTP,Write OTP on the BMS.
+58,1,MCP:0x08,MCP_WRITE,"0x3E,0x92,little",,,RUN,,0.1,1,BMS: Exit CONFIG UPDATE,Exit CONFIG UPDATE on the BMS.
+59,1,MCP:0x08,MCP_WRITE,"0x3F,0x00,little",,,RUN,,0.1,1,BMS: Exit CONFIG UPDATE,Exit CONFIG UPDATE on the BMS.
+60,1,MCP:0x08,READ_SERIAL,21,,,RUN,=={ProductSerial},0.5,1,BMS: Read serial number,Read serial number.
+61,1,ELD1,WRITE,INP OFF,,,FINAL,,3,1,ELD: Turn off Eload,Input Off
+62,1,PSU1,WRITE,OUTPut OFF,,,FINAL,,5,1,PSU Output OFF,Disables the power supply output.
