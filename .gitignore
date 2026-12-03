@@ -47,3 +47,5 @@ apps/BTS/results/
 
 # Agent scratch space (Qwen Code working files: .qwen/tmp, screenshots, dumps)
 .qwen/
+
+temp/*
