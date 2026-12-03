@@ -2,8 +2,9 @@
 
 The work order form is the one that hides columns: the line opens an order because it is
 about to run it, so the status goes in as PROCESSING and the created_time is the database's
-own now(). Neither is the operator's to type. These run without Qt widgets and without a
-database.
+own now(). Neither is the operator's to type. The employee form is a set of ticks, and what
+those ticks turn into is what the station's own access check reads back. These run without
+Qt widgets and without a database.
 
 Run with:  python test_wizards.py
 """
@@ -13,8 +14,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from wizards import (WORK_ORDER_FIXED, WORK_ORDER_HIDDEN, editable_columns,
-                     statement_with_fixed)
+from wizards import (EMPLOYEE_STATIONS, WORK_ORDER_FIXED, WORK_ORDER_HIDDEN,
+                     editable_columns, employee_row, statement_with_fixed)
 
 
 def column(name, nullable=True, has_default=False, identity=False):
@@ -55,8 +56,50 @@ def test_nothing_fixed_or_hidden_leaves_the_form_untouched():
         ['id', 'name'], ['E9', 'Carol'])
 
 
+def test_the_employee_form_writes_the_identity_then_every_station_tick():
+    # The three identity columns come first, the six access flags in the order the form
+    # lists them, so a tick beside "Welding" is wd_access and nothing else.
+    col_names, values = employee_row('E1042', '  Alice Lim ', True,
+                                     {'wd_access': True, 'hp_access': True})
+    assert col_names == ['id', 'name', 'active',
+                         'bs_access', 'pc_access', 'wd_access',
+                         'bc_access', 'ft_access', 'hp_access']
+    assert values == ['E1042', 'Alice Lim', True,
+                      False, False, True, False, False, True]
+
+
+def test_an_unticked_station_is_written_as_false_not_left_out():
+    # Every flag is in the statement: a station nobody ticked is FALSE, so the row never
+    # depends on a NULL meaning "not granted" to some station and "no opinion" to another.
+    _, values = employee_row('E1', None, False, {})
+    assert values[0] == 'E1'
+    assert values[1] is None
+    assert values[2] is False
+    assert values[3:] == [False] * len(EMPLOYEE_STATIONS)
+
+
+def test_an_employee_without_an_id_is_refused():
+    # employee.id is the primary key and NOT NULL: there is no row to write without it.
+    for blank in ('', '   ', None):
+        try:
+            employee_row(blank, 'Alice', True, {})
+        except ValueError as e:
+            assert 'ID' in str(e)
+        else:
+            raise AssertionError(f'{blank!r} was accepted without an employee id')
+
+
+def test_an_empty_name_is_stored_as_null():
+    _, values = employee_row('E2', '   ', True, {})
+    assert values[1] is None
+
+
 if __name__ == '__main__':
     test_the_work_order_form_asks_only_for_what_the_operator_knows()
     test_a_new_work_order_is_written_as_processing_with_no_timestamp()
     test_nothing_fixed_or_hidden_leaves_the_form_untouched()
+    test_the_employee_form_writes_the_identity_then_every_station_tick()
+    test_an_unticked_station_is_written_as_false_not_left_out()
+    test_an_employee_without_an_id_is_refused()
+    test_an_empty_name_is_stored_as_null()
     print('ALL TESTS PASSED')
