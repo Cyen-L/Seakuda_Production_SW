@@ -31,7 +31,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 │                       规则）、battery_specs.py + data/battery_spec.json（电池规格/限值）、
 │                       release.py（把"该站的设置 + 随包文件"编成指纹，与 revision 台账比对）
 ├─ apps/                七个工站应用 + BTS（统一用根目录 env/ 构建，见 build.bat 与 requirements.txt）
-│   ├─ SkSB_Main/       全库通用 CRUD 管理界面（含 "Create" 向导与 "Trace" 全库追溯树）
+│   ├─ SkSB_Main/       全库通用 CRUD 管理界面（含 "Create" 向导、"Trace" 全库追溯树、
+│   │                    "Work Order" 工单页：一个工单的序列号按工站并排看结果）
 │   ├─ SkSB_BS/         电池分选（Applent AT526B；旧的远端仓库名为 AT526B）
 │   ├─ SkSB_PC/         极性检查（视觉；检测后端可替换，config.ini [detection] method）
 │   ├─ SkSB_WD/         焊接数据（解析焊机 Excel 并上传）
@@ -61,6 +62,12 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                 焊点 / PC 图片）、零件与单位的 FT 结果、单位的 HP 结果；没装进任何成品的
                 实物归到 "(not built into a unit)" 分组。按序列号（或工单号）搜索定位并
                 铺开路径；树**懒加载**（展开一层查一层）
+                + **Work Order 页**：选一个工单，把它的序列号（BS 分选的电池、BC 装配的
+                成品）连同装在这些成品里的子件一起列成一张表；每站一列（Battery Sorting /
+                Polarity Check / Welding / Barcode Linking / Functional Test / PCBA Test），
+                单元格是"最近一次结果 + 时间 + 关键读数"，勾选框决定显示哪几列。板件的
+                PCBA 结果写在板件自己没有 work_order，所以必须把子件也列成行才看得见
+                + 切到任一页都会自动重读该页的数据（表页的重读不写 Log，免得刷屏）
   SkSB_BS/      电池分选：连 AT526B，逐电芯测电压/电阻；离线队列 offline_store.py
   SkSB_PC/      极性检查：判"电芯在哪、极性对不对"。**检测后端可替换** —— config.ini
                 `[detection] method` 选实现（默认 YOLO 权重在 weights/）；**method 写错就
@@ -582,6 +589,14 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
      - **工程侧**：work_order 加 created_time 并补授各站读权限；六个站的 config.ini 全部
        纳入 git（含共用口令，用户已知情接受）；BTS 的打包并入根 build.bat（第八个 target，
        产物 release\Battery Testing Software\）；.qwen/ 排除在仓库外
+(41) 2026-11-30 ~ 12-03 SkSB_Main 的界面改造（**纯应用改动，没有库结构变更**，细节见 git log）：
+     - **Create 页**：`New employee` 打开 "Create New Employee" 弹窗 —— 上半是 ID / Name /
+       Active（tick），下半是 `Station Access` 面板里六个工站的 tick（bs/pc/wd/bc/ft/hp）；
+       未勾的工站写 FALSE 而不是留 NULL。`File → Import PCBA results...` 移到 Create 页
+       底部（File 菜单随之删掉）
+     - **Work Order 页（新）**：一个工单的序列号并排看各工站结果，见第 2 节
+     - **切页自动刷新**：换到哪一页就重读该页数据（Trace 树原本就这样，现在表页与 Work
+       Order 页同样）
 
 ================================================================================
 6. 关键设计决策

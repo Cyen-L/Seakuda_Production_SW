@@ -803,3 +803,148 @@ def fetch_hp_details(hp_result_id):
         return cur.fetchall()
     finally:
         conn.close()
+
+
+# --------------------------------------------------------------------------- #
+# Work order overview (read-only)
+# --------------------------------------------------------------------------- #
+
+# How deep below a work order's own items the components are followed. A product
+# holds a board, a board holds nothing, so three levels is already generous; the
+# limit is what stops a composition cycle from looping for ever.
+WORK_ORDER_DEPTH = 6
+
+
+WORK_ORDER_SERIAL_SQL = """
+WITH RECURSIVE root AS (
+    -- The items the work order itself registered: the batteries BS sorted for it and
+    -- the units BC linked to it. An item fitted inside another item of the same work
+    -- order is left out here, because it is listed under that parent instead.
+    SELECT i.id, i.serial AS root_serial
+    FROM item i
+    WHERE i.work_order_id = %s
+      AND NOT EXISTS (
+            SELECT 1 FROM composition c
+            JOIN item p ON p.id = c.parent_item_id
+            WHERE c.component_item_id = i.id
+              AND c.removed_at IS NULL
+              AND p.work_order_id = i.work_order_id)
+), tree AS (
+    SELECT r.id, r.root_serial, 0 AS depth
+    FROM root r
+    UNION ALL
+    SELECT c.component_item_id, t.root_serial, t.depth + 1
+    FROM tree t
+    JOIN composition c ON c.parent_item_id = t.id AND c.removed_at IS NULL
+    WHERE t.depth < %s
+)
+SELECT i.serial, i.model_id, m.name, m.kind, t.depth,
+       i.registered_at, i.registered_by,
+       par.serial, par.installed_at, par.work_order_id,
+       (SELECT count(*) FROM composition c2
+         WHERE c2.parent_item_id = i.id AND c2.removed_at IS NULL) AS parts_inside,
+       bs.produced_time, bs.runs, bs.voltage_mean, bs.resistance_mean,
+       pc.produced_time, pc.runs, pc.force_pass,
+       wd.produced_time, wd.runs, wd.pass, wd.welds,
+       ft.produced_time, ft.runs, ft.pass, ft.steps, ft.failed,
+       pb.produced_time, pb.runs, pb.pass, pb.steps, pb.failed
+FROM tree t
+JOIN item i ON i.id = t.id
+JOIN model m ON m.id = i.model_id
+-- Where the item is fitted right now, if anywhere: the parent a component was linked
+-- into, or the unit a battery of this work order went into when that unit belongs to
+-- another work order.
+LEFT JOIN LATERAL (
+    SELECT p.serial, c.installed_at, p.work_order_id
+    FROM composition c
+    JOIN item p ON p.id = c.parent_item_id
+    WHERE c.component_item_id = i.id AND c.removed_at IS NULL
+    LIMIT 1
+) par ON TRUE
+-- Each station is its own lateral: the latest run only, plus how many runs there were,
+-- because a unit may be tested again after a repair and the last run is the verdict.
+LEFT JOIN LATERAL (
+    SELECT b.produced_time, b.voltage_mean, b.resistance_mean,
+           (SELECT count(*) FROM bs_result x WHERE x.battery_id = i.serial) AS runs
+    FROM bs_result b
+    WHERE b.battery_id = i.serial
+    ORDER BY b.produced_time DESC, b.id DESC
+    LIMIT 1
+) bs ON TRUE
+LEFT JOIN LATERAL (
+    SELECT p.produced_time, p.force_pass,
+           (SELECT count(*) FROM pc_result x WHERE x.battery_id = i.serial) AS runs
+    FROM pc_result p
+    WHERE p.battery_id = i.serial
+    ORDER BY p.produced_time DESC, p.id DESC
+    LIMIT 1
+) pc ON TRUE
+LEFT JOIN LATERAL (
+    SELECT w.produced_time, w.pass,
+           (SELECT count(*) FROM wd_detail d WHERE d.wd_result_id = w.id) AS welds,
+           (SELECT count(*) FROM wd_result x WHERE x.battery_id = i.serial) AS runs
+    FROM wd_result w
+    WHERE w.battery_id = i.serial
+    ORDER BY w.produced_time DESC, w.id DESC
+    LIMIT 1
+) wd ON TRUE
+LEFT JOIN LATERAL (
+    SELECT f.produced_time, f.pass,
+           (SELECT count(*) FROM ft_detail d WHERE d.ft_result_id = f.id) AS steps,
+           (SELECT count(*) FROM ft_detail d
+             WHERE d.ft_result_id = f.id AND d.result = 'FAIL') AS failed,
+           (SELECT count(*) FROM ft_result x
+             WHERE x.item_id = i.id AND x.test_type = 'Functional') AS runs
+    FROM ft_result f
+    WHERE f.item_id = i.id AND f.test_type = 'Functional'
+    ORDER BY f.produced_time DESC, f.id DESC
+    LIMIT 1
+) ft ON TRUE
+LEFT JOIN LATERAL (
+    SELECT f.produced_time, f.pass,
+           (SELECT count(*) FROM ft_detail d WHERE d.ft_result_id = f.id) AS steps,
+           (SELECT count(*) FROM ft_detail d
+             WHERE d.ft_result_id = f.id AND d.result = 'FAIL') AS failed,
+           (SELECT count(*) FROM ft_result x
+             WHERE x.item_id = i.id AND x.test_type = 'PCBA') AS runs
+    FROM ft_result f
+    WHERE f.item_id = i.id AND f.test_type = 'PCBA'
+    ORDER BY f.produced_time DESC, f.id DESC
+    LIMIT 1
+) pb ON TRUE
+ORDER BY t.root_serial, t.depth, i.serial
+"""
+
+
+WORK_ORDER_SERIAL_KEYS = (
+    'serial', 'model_id', 'model_name', 'kind', 'depth',
+    'registered_at', 'registered_by',
+    'parent_serial', 'installed_at', 'parent_work_order_id', 'parts_inside',
+    'bs_time', 'bs_runs', 'bs_voltage', 'bs_resistance',
+    'pc_time', 'pc_runs', 'pc_forced',
+    'wd_time', 'wd_runs', 'wd_pass', 'wd_welds',
+    'ft_time', 'ft_runs', 'ft_pass', 'ft_steps', 'ft_failed',
+    'pcba_time', 'pcba_runs', 'pcba_pass', 'pcba_steps', 'pcba_failed',
+)
+
+
+def fetch_work_order_serials(work_order_id, depth=WORK_ORDER_DEPTH):
+    """Every serial a work order covers, with the latest run at each station.
+
+    The rows are the items the work order registered (the batteries BS sorted for it,
+    the units BC linked to it) followed by the components fitted inside those units: a
+    board's PCBA run is written against the board, which has no work order of its own,
+    so it is only visible as its own row. Two rows never share a serial - an item fitted
+    into a unit of its own work order is listed under that unit, not twice.
+
+    Each value is that station's latest run, with `runs` saying how many there were: a
+    unit retested after a repair is judged by the last run, but the earlier failures are
+    still worth seeing. Nothing here writes.
+    """
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(WORK_ORDER_SERIAL_SQL, (work_order_id, depth))
+        return [dict(zip(WORK_ORDER_SERIAL_KEYS, row)) for row in cur.fetchall()]
+    finally:
+        conn.close()

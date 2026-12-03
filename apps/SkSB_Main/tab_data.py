@@ -322,10 +322,14 @@ class DataTab(QWidget):
 
         self.setLayout(layout)
 
-    def refresh(self):
-        """Reload the table, starting again from the first page."""
+    def refresh(self, quiet=False):
+        """Reload the table, starting again from the first page.
+
+        quiet is how the main window reloads a tab as it is opened: that reload is the
+        window's doing rather than the operator's, so it is not written to the Log page.
+        """
         self.row_offset = 0
-        self._load_page()
+        self._load_page(quiet)
 
     def next_page(self):
         if self.row_offset + PAGE_SIZE < self.total_rows:
@@ -337,7 +341,7 @@ class DataTab(QWidget):
             self.row_offset -= PAGE_SIZE
             self._load_page()
 
-    def _load_page(self):
+    def _load_page(self, quiet=False):
         """Load the page at row_offset, preserving user-adjusted column widths."""
         old_col_widths = []
         if self.table.columnCount() > 0:
@@ -378,10 +382,11 @@ class DataTab(QWidget):
             self.table.resizeColumnsToContents()
 
         self._update_page_controls(len(self.rows))
-        self.log_signal.emit(
-            "Info", "Refreshed",
-            f"Table '{self.table_name}' refreshed, "
-            f"{page_label(self.row_offset, len(self.rows), self.total_rows)}")
+        if not quiet:
+            self.log_signal.emit(
+                "Info", "Refreshed",
+                f"Table '{self.table_name}' refreshed, "
+                f"{page_label(self.row_offset, len(self.rows), self.total_rows)}")
 
     def _update_page_controls(self, shown):
         """Say which rows are on screen and which way there is more to see."""
