@@ -20,11 +20,6 @@ from runner import TestRunner  # noqa: E402
 
 STEP_FOLDER = paths.app_dir() / "test_step"
 
-# functional/905021 is the one program whose limits are still unfilled: no limits
-# file in the repository carries its MB_ values. It loads, and its steps pass
-# unjudged until someone fills them in, so it is named here rather than hidden.
-PENDING_LIMITS = "functional/905021/test_step.csv"
-
 
 def shipped_programs():
     return sorted(STEP_FOLDER.glob("*/*/test_step.csv"))
@@ -53,9 +48,6 @@ class ShippedProgramTests(unittest.TestCase):
             name = steps_path.relative_to(STEP_FOLDER).as_posix()
             _steps, _limits, missing = loader.load_program(
                 steps_path, limits_beside(steps_path))
-            if name == PENDING_LIMITS:
-                self.assertIn("MB_Pack_Voltage", missing)
-                continue
             with self.subTest(program=name):
                 self.assertEqual(missing, [])
 
