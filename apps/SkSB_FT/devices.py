@@ -890,6 +890,52 @@ class MCPService:
             self._reset_connection()
             return False
 
+    def read_bytes(self, unit, register, length, reg_bytes=1):
+        """Read raw bytes; None when the chip does not acknowledge.
+
+        A chip that is writing its flash NACKs its own registers for a while, so a
+        refused read is reported to the caller (which polls) instead of tearing the
+        MCP2221 handle down and reconnecting.
+        """
+        if not self._ensure_connected():
+            return None
+        try:
+            with self._lock:
+                if not self._enabled or self.mcp is None:
+                    return None
+                slave = self._get_or_create_slave(unit, reg_bytes)
+                return bytes(slave.read_register(register, length))
+        except MCP_NOT_ACK:
+            return None
+        except Exception as exc:
+            self.log(f"[MCPService] Read failed: unit={unit}, register={register}, "
+                     f"length={length}, error={exc}", "ERROR")
+            self._reset_connection()
+            return None
+
+    def write_bytes(self, unit, register, data) -> bool:
+        """Write register + data in one transaction; False when the chip refuses it."""
+        if not self._ensure_connected():
+            self.log("[MCPService] Write rejected: not connected", "ERROR")
+            return False
+        payload = bytes(data)
+        if not payload:
+            raise ValueError("MCP write needs at least one data byte")
+        try:
+            with self._lock:
+                if not self._enabled or self.mcp is None:
+                    return False
+                slave = self._get_or_create_slave(unit)
+                slave.write_register(register, payload)
+            return True
+        except MCP_NOT_ACK:
+            return False
+        except Exception as exc:
+            self.log(f"[MCPService] Write failed: unit={unit}, register={register}, "
+                     f"error={exc}", "ERROR")
+            self._reset_connection()
+            return False
+
     def write_subcommand(self, unit, subcommand) -> bool:
         """Write a 16-bit subcommand to 0x3E (low byte) and 0x3F (high byte).
 

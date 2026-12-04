@@ -22,6 +22,7 @@ from contextlib import redirect_stdout
 from datetime import datetime
 import re, codecs
 
+import dsp_sn
 import expressions as expr
 import paths
 import usb_ids
@@ -170,6 +171,8 @@ class TestRunner:
         "GET_RAW_ADC": "_run_get_raw_adc_step",
         "GET_ADC": "_run_get_adc_step",
         "CAL_BOARD_OFFSET": "_run_cal_board_offset_step",
+        "DSP_WRITE_SERIAL": "_run_dsp_write_serial_step",
+        "DSP_READ_SERIAL": "_run_dsp_read_serial_step",
         "CAL_CC_OFFSET": "_run_cal_cc_offset_step",
         "CAL_CCC": "_run_cal_ccc_step",
         "CAL_TEMP": "_run_cal_temp_step",
@@ -461,7 +464,8 @@ class TestRunner:
             if not step.enabled:
                 continue
             if step.action.upper() not in ("MCP_READ", "MCP_WRITE", "WRITE_SERIAL",
-                                           "READ_SERIAL", "WRITE_OTP",
+                                           "READ_SERIAL", "DSP_WRITE_SERIAL",
+                                           "DSP_READ_SERIAL", "WRITE_OTP",
                                            "CHECK_CONNECTION"):
                 continue
             address = expr.parse_mcp_device_address(step.device)
@@ -1064,6 +1068,71 @@ class TestRunner:
         if step.pass_criteria and any(c.strip() for c in step.pass_criteria):
             # The read-back is judged like any other response: '=={ProductSerial}'
             # fails the step when the chip gives back a different serial.
+            eval_data = self._evaluate_step(step, serial, limits)
+            result.result = eval_data["result"]
+            result.info = eval_data["info"]
+
+    def _dsp_address(self, step, action: str) -> int:
+        """The DSP address a DSP_*_SERIAL step names; 0x0B is the only one."""
+        addr = expr.parse_mcp_device_address(step.device)
+        if addr is None:
+            raise Exception(f"{action} requires Device='MCP:0x..' to select the DSP")
+        if addr != dsp_sn.DSP_ADDRESS:
+            raise Exception(f"{action} writes the DSP at 0x{dsp_sn.DSP_ADDRESS:02X}, "
+                            f"not 0x{addr:02X}")
+        return addr
+
+    def _run_dsp_write_serial_step(self, step, result, limits=None):
+        """Write the serial number into the DSP at 0x0B over the 0xB1 frame.
+
+        The DSP replaces a stored number whether the frame asks for it or not, so
+        the step is judged by the read-back and records what it replaced. The 0x1C
+        view is reported but not judged: it lags behind the stored number.
+        """
+        addr = self._dsp_address(step, "DSP_WRITE_SERIAL")
+        adapter = self._mcp_adapter()
+
+        serial = self._resolve_serial_text(step.command)
+        if not serial:
+            raise Exception("DSP_WRITE_SERIAL requires a non-empty serial value")
+
+        serial, replaced, ups = dsp_sn.write_serial(adapter, serial, addr)
+
+        notes = []
+        if replaced and replaced != serial:
+            notes.append(f"replaced '{replaced}'")
+        if ups is None:
+            notes.append("0x1C unreadable")
+        elif ups != serial[:dsp_sn.UPS_SN_LEN]:
+            notes.append(f"0x1C shows '{ups}'")
+
+        result.response = serial
+        result.result = "PASS"
+        result.info = (f"DSP_WRITE_SERIAL wrote '{serial}' ({len(serial)} characters"
+                       f"{'; ' + ', '.join(notes) if notes else ', 0x1C matches'})")
+
+    def _run_dsp_read_serial_step(self, step, result, limits=None):
+        """Read the serial number the DSP holds (0xB2 length + 0xC0.. characters)."""
+        addr = self._dsp_address(step, "DSP_READ_SERIAL")
+        adapter = self._mcp_adapter()
+
+        serial = dsp_sn.read_serial(adapter, addr)
+        if serial is None:
+            raise Exception("DSP_READ_SERIAL: no serial number is stored in the DSP")
+
+        result.response = serial
+        result.measurement_items = ["Serial"]
+        result.measurement_values = [serial]
+        result.measurement_units = [""]
+        result.lower_limits = [None]
+        result.upper_limits = [None]
+        result.metadata["all_measurements"] = [
+            {"item": "Serial", "unit": "", "value": serial,
+             "lower_limit": None, "higher_limit": None}
+        ]
+        result.result = "PASS"
+        result.info = f"DSP_READ_SERIAL read '{serial}'"
+        if step.pass_criteria and any(c.strip() for c in step.pass_criteria):
             eval_data = self._evaluate_step(step, serial, limits)
             result.result = eval_data["result"]
             result.info = eval_data["info"]

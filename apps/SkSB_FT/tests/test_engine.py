@@ -16,6 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import dsp_sn  # noqa: E402
 import loader  # noqa: E402
 import paths  # noqa: E402
 from models import Limit, TestRun  # noqa: E402
@@ -51,6 +52,74 @@ class FakeMCP:
         return True
 
     def check_connection(self, unit):
+        return True
+
+
+class FakeDsp(FakeMCP):
+    """The DSP at 0x0B: holds one serial number and speaks the 0xB1 protocol.
+
+    statuses are the 0xB3 answers before the default OK, so a test can make the
+    DSP look busy while it writes its flash; store_error refuses every write,
+    ignore_write answers OK without storing, report_different answers
+    0x03 0x0E after replacing the number - what the bench board does - and
+    commit_late keeps 0xB2 at 0 for the first reads after a write,
+    flaky_length_reads answers 0xFFFF to the first 0xB2 reads.
+    """
+
+    def __init__(self, serial=None, statuses=(), store_error=0, ups_serial=None,
+                 report_different=False, ignore_write=False, commit_late=False,
+                 flaky_length_reads=0):
+        super().__init__()
+        self.serial = serial
+        self.statuses = [bytes(status) for status in statuses]
+        self.store_error = store_error
+        self.ups_serial = ups_serial
+        self.report_different = report_different
+        self.ignore_write = ignore_write
+        self.commit_late = commit_late
+        self.flaky_length_reads = flaky_length_reads
+        self.pending_reads = 0
+        self.frames = []
+        self.flags = []
+
+    def read_bytes(self, unit, register, length, reg_bytes=1):
+        if register == dsp_sn.CMD_SN_STATUS:
+            return self.statuses.pop(0) if self.statuses else bytes([dsp_sn.ST_OK, 0])
+        if register == dsp_sn.CMD_SN_LEN:
+            if self.pending_reads:
+                self.pending_reads -= 1
+                return bytes([0, 0])
+            if self.flaky_length_reads:
+                self.flaky_length_reads -= 1
+                return bytes([0xFF, 0xFF])
+            return bytes([len(self.serial or ""), 0])
+        if register >= dsp_sn.CMD_SN_CHAR0:
+            index = 2 * (register - dsp_sn.CMD_SN_CHAR0)
+            text = (self.serial or "")[index:index + 2].encode("ascii")
+            return text.ljust(2, b"\x00")
+        if register == dsp_sn.CMD_UPS_SN:
+            seen = self.serial if self.ups_serial is None else self.ups_serial
+            return (seen or "").encode("ascii")[:dsp_sn.UPS_SN_LEN].ljust(
+                dsp_sn.UPS_SN_LEN, b"\x00")
+        return None
+
+    def write_bytes(self, unit, register, data):
+        payload = bytes(data)
+        self.frames.append(bytes([register]) + payload)
+        flags, length = payload[0], payload[1]
+        written = payload[2:2 + length].decode("ascii")
+        self.flags.append(flags)
+        if self.store_error:
+            self.statuses.insert(0, bytes([dsp_sn.ST_ERROR, self.store_error]))
+            return True
+        if self.ignore_write:
+            return True
+        replaced_other = self.serial is not None and self.serial != written
+        self.serial = written
+        if self.commit_late:
+            self.pending_reads = 2
+        if self.report_different and replaced_other:
+            self.statuses.insert(0, bytes([dsp_sn.ST_ERROR, dsp_sn.ERR_DIFFERENT_SN]))
         return True
 
 
@@ -497,6 +566,169 @@ class ReadSerialCriteriaTests(unittest.TestCase):
             "2,1,MCP:0x08,READ_SERIAL,,,,STOP,*={ProductSerial},0,1,Read,Read",
         ], manager, metadata={"ProductSerial": "TESTING"})
         self.assertEqual(run.results[1].result, "PASS")
+
+
+class DspSerialNumberTests(unittest.TestCase):
+    """DSP_WRITE_SERIAL / DSP_READ_SERIAL drive the DSP at 0x0B, not a TI gauge."""
+
+    def test_write_then_read_round_trips(self):
+        dsp = FakeDsp()
+        run = run_program([
+            "1,1,,GET_INFO,ProductSerial,,,STOP,,0,1,Serial,Get",
+            "2,1,MCP:0xb,DSP_WRITE_SERIAL,[1],,,STOP,,0,1,Write,Write",
+            "3,1,MCP:0xb,DSP_READ_SERIAL,,,,STOP,=={ProductSerial},0,1,Read,Read",
+        ], FakeManager(mcp=dsp), metadata={"ProductSerial": "16126090009"})
+        self.assertEqual(run.results[1].result, "PASS")
+        self.assertEqual(run.results[2].result, "PASS")
+        self.assertEqual(dsp.serial, "16126090009")
+        self.assertEqual(run.results[2].response, "16126090009")
+
+    def test_a_blank_part_gets_flags_zero_and_a_crc8(self):
+        dsp = FakeDsp()
+        run = run_program(
+            ["1,1,MCP:0xb,DSP_WRITE_SERIAL,16126090009,,,STOP,,0,1,Write,Write"],
+            FakeManager(mcp=dsp))
+        self.assertEqual(run.results[0].result, "PASS")
+        frame = dsp.frames[0]
+        self.assertEqual(frame[0], dsp_sn.CMD_WRITE_SN)
+        self.assertEqual(frame[1], 0x00)          # nothing stored: no replace flag
+        self.assertEqual(frame[2], 11)
+        self.assertEqual(frame[3:-1], b"16126090009")
+        self.assertEqual(frame[-1], dsp_sn.crc8(frame[:-1]))
+
+    def test_a_stored_serial_is_replaced_and_reported(self):
+        dsp = FakeDsp(serial="OLD00000000")
+        run = run_program(
+            ["1,1,MCP:0xb,DSP_WRITE_SERIAL,NEW00000000,,,STOP,,0,1,Write,Write"],
+            FakeManager(mcp=dsp))
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(dsp.serial, "NEW00000000")
+        self.assertEqual(dsp.flags, [0x01])       # the protocol's replace flag
+        self.assertIn("replaced 'OLD00000000'", run.results[0].info)
+
+    def test_a_busy_flash_is_polled_until_ok(self):
+        dsp = FakeDsp(statuses=[bytes([dsp_sn.ST_BUSY, 0])] * 3)
+        run = run_program(
+            ["1,1,MCP:0xb,DSP_WRITE_SERIAL,16126090009,,,STOP,,0,1,Write,Write"],
+            FakeManager(mcp=dsp))
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(dsp.serial, "16126090009")
+
+    def test_a_dsp_that_answers_a_different_serial_but_stores_it_passes(self):
+        """The bench board replaces the number and answers 0x03 0x0E anyway."""
+        dsp = FakeDsp(serial="OLD00000000", report_different=True)
+        run = run_program(
+            ["1,1,MCP:0xb,DSP_WRITE_SERIAL,NEW00000000,,,STOP,,0,1,Write,Write"],
+            FakeManager(mcp=dsp))
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(dsp.serial, "NEW00000000")
+        self.assertIn("replaced 'OLD00000000'", run.results[0].info)
+
+    def test_a_write_the_dsp_does_not_keep_fails(self):
+        dsp = FakeDsp(ignore_write=True)
+        run = run_program(
+            ["1,1,MCP:0xb,DSP_WRITE_SERIAL,16126090009,,,STOP,,0,1,Write,Write"],
+            FakeManager(mcp=dsp))
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("read back nothing after", run.results[0].info)
+
+    def test_a_slow_commit_is_waited_for(self):
+        """0xB3 says OK while 0xB2 still reads 0 for a moment: not a failure."""
+        dsp = FakeDsp(commit_late=True)
+        run = run_program(
+            ["1,1,MCP:0xb,DSP_WRITE_SERIAL,16126090009,,,STOP,,0,1,Write,Write"],
+            FakeManager(mcp=dsp))
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(dsp.serial, "16126090009")
+
+    def test_a_flash_error_is_reported_with_its_meaning(self):
+        dsp = FakeDsp(store_error=6)
+        run = run_program(
+            ["1,1,MCP:0xb,DSP_WRITE_SERIAL,16126090009,,,STOP,,0,1,Write,Write"],
+            FakeManager(mcp=dsp))
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("flash error", run.results[0].info)
+
+    def test_a_stale_ups_view_is_reported_but_still_passes(self):
+        dsp = FakeDsp(ups_serial="SOMETHING ELSE")
+        run = run_program(
+            ["1,1,MCP:0xb,DSP_WRITE_SERIAL,16126090009,,,STOP,,0,1,Write,Write"],
+            FakeManager(mcp=dsp))
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(dsp.serial, "16126090009")
+        self.assertIn("0x1C shows 'SOMETHING ELSE'", run.results[0].info)
+
+    def test_a_serial_longer_than_32_characters_is_refused(self):
+        dsp = FakeDsp()
+        run = run_program(
+            [f"1,1,MCP:0xb,DSP_WRITE_SERIAL,{'A' * 33},,,STOP,,0,1,Write,Write"],
+            FakeManager(mcp=dsp))
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("1-32 characters", run.results[0].info)
+        self.assertEqual(dsp.frames, [])
+
+    def test_an_empty_serial_fails_before_anything_is_sent(self):
+        dsp = FakeDsp()
+        run = run_program([
+            "1,1,,GET_INFO,ProductSerial,,,STOP,,0,1,Serial,Get",
+            "2,1,MCP:0xb,DSP_WRITE_SERIAL,[1],,,STOP,,0,1,Write,Write",
+        ], FakeManager(mcp=dsp), metadata={"ProductSerial": ""})
+        self.assertEqual(run.results[1].result, "FAIL")
+        self.assertIn("non-empty serial value", run.results[1].info)
+        self.assertEqual(dsp.frames, [])
+
+    def test_read_without_a_stored_serial_fails(self):
+        run = run_program(
+            ["1,1,MCP:0xb,DSP_READ_SERIAL,,,,STOP,,0,1,Read,Read"],
+            FakeManager(mcp=FakeDsp()))
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("no serial number is stored", run.results[0].info)
+
+    def test_a_garbled_length_read_is_retried(self):
+        """A single 0xFFFF from 0xB2 is the DSP being busy, not a blank part."""
+        dsp = FakeDsp(serial="905021999999999000199", flaky_length_reads=3)
+        run = run_program(
+            ["1,1,MCP:0xb,DSP_READ_SERIAL,,,,STOP,,0,1,Read,Read"],
+            FakeManager(mcp=dsp))
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(run.results[0].response, "905021999999999000199")
+
+    def test_read_after_a_write_survives_a_garbled_first_read(self):
+        dsp = FakeDsp(flaky_length_reads=2)
+        run = run_program([
+            "1,1,MCP:0xb,DSP_WRITE_SERIAL,16126090009,,,STOP,,0,1,Write,Write",
+            "2,1,MCP:0xb,DSP_READ_SERIAL,,,,STOP,,0,1,Read,Read",
+        ], FakeManager(mcp=dsp))
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(run.results[1].result, "PASS")
+        self.assertEqual(run.results[1].response, "16126090009")
+
+    def test_the_read_back_is_judged_by_the_pass_criteria(self):
+        run = run_program(
+            ["1,1,MCP:0xb,DSP_READ_SERIAL,,,,STOP,=={ProductSerial},0,1,Read,Read"],
+            FakeManager(mcp=FakeDsp(serial="16126090009")),
+            metadata={"ProductSerial": "16126090001"})
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("16126090009", run.results[0].info)
+
+    def test_a_ti_gauge_address_is_refused(self):
+        run = run_program(
+            ["1,1,MCP:0x55,DSP_WRITE_SERIAL,16126090009,,,STOP,,0,1,Write,Write"],
+            FakeManager(mcp=FakeDsp()))
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("writes the DSP at 0x0B, not 0x55", run.results[0].info)
+
+
+class DspSerialNumberProtocolTests(unittest.TestCase):
+    def test_crc8_matches_the_standard_check_value(self):
+        self.assertEqual(dsp_sn.crc8(b"123456789"), 0xF4)
+
+    def test_check_serial_text_accepts_printable_ascii_only(self):
+        self.assertEqual(dsp_sn.check_serial_text(" 16126090009 ")[0], "16126090009")
+        with self.assertRaises(dsp_sn.SerialNumberError):
+            dsp_sn.check_serial_text("SN\x07")
+        with self.assertRaises(dsp_sn.SerialNumberError):
+            dsp_sn.check_serial_text("")
 
 
 class OperatorStepTests(unittest.TestCase):

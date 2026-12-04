@@ -608,9 +608,20 @@ class _FakeChip:
 
     def __init__(self, present):
         self.present = present
+        self.registers = {}
 
     def is_present(self):
         return self.present
+
+    def read_register(self, register, length=1):
+        if not self.present:
+            raise _NotAck("no ack")
+        return (self.registers.get(int(register), b"") + b"\x00" * length)[:length]
+
+    def write_register(self, register, data):
+        if not self.present:
+            raise _NotAck("no ack")
+        self.registers[int(register)] = bytes(data)
 
 
 class _FakeBridge:
@@ -619,6 +630,7 @@ class _FakeBridge:
     def __init__(self, failure=None):
         self.failure = failure
         self.closed = False
+        self.chips = []
 
     def go_dead(self):
         """Windows re-enumerated the device: the handle keeps answering nothing."""
@@ -631,7 +643,9 @@ class _FakeBridge:
     def I2C_Slave(self, _unit, force=False, reg_bytes=1, reg_byteorder="little"):
         if self.failure == 'gone':
             raise OSError("hid device has gone away")
-        return _FakeChip(self.failure != 'silent')
+        chip = _FakeChip(self.failure != 'silent')
+        self.chips.append(chip)
+        return chip
 
     def close(self):
         self.closed = True
@@ -703,6 +717,32 @@ def test_a_bridge_that_was_re_enumerated_is_reopened():
     assert any("Bridge lost" in message for message in logs), logs
 
 
+def test_byte_reads_and_writes_reach_the_register():
+    """The DSP serial-number frame is one transaction on one register."""
+    from devices import MCPService
+
+    with _FakeMCPModule(_FakeBridge()) as _fake:
+        service = MCPService()
+        service.enable()
+
+        assert service.write_bytes(0x0B, 0xB1, b"\x00\x03ABC") is True
+        assert service.read_bytes(0x0B, 0xB1, 5) == b"\x00\x03ABC"
+
+
+def test_a_refused_byte_read_does_not_drop_the_bridge():
+    """A DSP that NACKs while it writes its flash must not cost the MCP2221 handle."""
+    from devices import MCPService
+
+    with _FakeMCPModule(_FakeBridge('silent')) as fake:
+        service = MCPService()
+        service.enable()
+
+        assert service.read_bytes(0x0B, 0xB3, 2) is None
+        assert service.write_bytes(0x0B, 0xB1, b"\x00\x03ABC") is False
+        assert service.is_connected()
+        assert fake.opens == 1
+
+
 if __name__ == '__main__':
     test_an_identified_port_is_not_asked_again()
     test_a_silent_port_is_asked_again_on_the_next_pass()
@@ -738,4 +778,6 @@ if __name__ == '__main__':
     test_the_lcd_health_check_touches_the_port_without_writing()
     test_a_chip_that_does_not_answer_keeps_the_bridge()
     test_a_bridge_that_was_re_enumerated_is_reopened()
+    test_byte_reads_and_writes_reach_the_register()
+    test_a_refused_byte_read_does_not_drop_the_bridge()
     print('ALL TESTS PASSED')

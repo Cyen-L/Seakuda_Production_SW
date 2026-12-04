@@ -132,6 +132,14 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                 **每次 Start 都重读程序文件**，结构变了就拒绝这次起跑。
                 测试引擎是从 BTS（`apps/BTS`，未入 git）移植裁剪的：只实现该程序用到的
                 Action，表里写了别的 Action 会在**加载时**就拒绝并说明。
+                序列号有两套动作，按芯片分开：`WRITE_SERIAL` / `READ_SERIAL` 写 TI 电量计的
+                `0x0070` manu data（Device 写 `MCP:0x55`/`MCP:0x08`，长度 = payload + 4）；
+                `DSP_WRITE_SERIAL` / `DSP_READ_SERIAL` 走 DSP（`MCP:0xb`）的 0xB1 帧
+                （`[0xB1][flags][len][SN][CRC-8]`，等 0xB3 的 busy/ok/error）。`flags`
+                就是覆盖开关：`0x00` 遇到已有别的号会被拒（`0x03 0x0E`），`0x01` 才覆盖，
+                所以旧号不同时带 `0x01` 并在结果里注明 `replaced '旧号'`。成败以
+                `0xB2`/`0xC0..` 回读为准——这颗 DSP 单次读偶发 `0x0000`/`0xFFFF`，
+                回读与读取都会自动重试；`0x1C` 那 22 字符（UPS 看到的那份）只记录不判定。
                 `[debug] enabled = true` 是整站离线调试模式（操作员记 DEBUG、序列号免验、
                 结果落 `data\debug\`）；**build.bat 有守卫，带着这个开关的 config.ini 打不出包**。
 
