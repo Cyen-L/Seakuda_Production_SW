@@ -1224,6 +1224,109 @@ class LcdQueryTests(unittest.TestCase):
         self.assertIn("must be a number", run.results[0].info)
 
 
+class StreamBoard:
+    """A board that only prints: each read returns the next prepared line.
+
+    `stale` is a line already sitting in the port when the step begins; dropping the
+    buffer is what keeps it from being read as this step's value.
+    """
+
+    def __init__(self, lines=(), stale=""):
+        self.lines = list(lines)
+        self.stale = stale
+        self.resets = 0
+
+    def reset_input_buffer(self):
+        self.resets += 1
+        self.stale = ""
+
+    def read(self, n=256):
+        if self.stale:
+            line, self.stale = self.stale, ""
+            return line
+        return self.lines.pop(0) if self.lines else ""
+
+
+class SerialQueryTests(unittest.TestCase):
+    """SERIAL_QUERY reads one key=value line out of the stream a device prints."""
+
+    def run_step(self, command, lines, criteria="", limits_rows=None,
+                 device="LCD", stale="", action="SERIAL_QUERY"):
+        board = StreamBoard(lines, stale=stale)
+        manager = FakeManager(instruments={device: board})
+        run = run_program(
+            [f"1,1,{device},{action},{command},,,STOP,{criteria},0,1,Read,Read"],
+            manager, limits_rows=limits_rows)
+        return run, board
+
+    def test_it_reads_a_field_out_of_the_stream_and_skips_noise(self):
+        run, board = self.run_step("bat1_vbat;1",
+                                   ["bat1_soc=87\r\n", "??? noise\r\n",
+                                    "bat1_vbat=12.60\r\n"])
+
+        result = run.results[0]
+        self.assertEqual(result.response, "12.60")
+        self.assertEqual(result.measurement_items, ["bat1_vbat"])
+        self.assertEqual(result.result, "N/A", "no PassCriteria still records the value")
+        self.assertEqual(board.resets, 1)
+
+    def test_a_line_already_in_the_port_is_not_read(self):
+        run, _ = self.run_step("bat1_vbat;1", ["bat1_vbat=12.60\r\n"],
+                               stale="bat1_vbat=9.99\r\n")
+
+        self.assertEqual(run.results[0].response, "12.60")
+
+    def test_the_value_is_judged_by_a_named_limit(self):
+        passing, _ = self.run_step("bat1_vbat;1", ["bat1_vbat=12.60\r\n"],
+                                   criteria="Bat_V", limits_rows=["Bat_V,11,13"])
+        failing, _ = self.run_step("bat1_vbat;1", ["bat1_vbat=10.20\r\n"],
+                                   criteria="Bat_V", limits_rows=["Bat_V,11,13"])
+
+        self.assertEqual(passing.results[0].result, "PASS")
+        self.assertEqual(failing.results[0].result, "FAIL")
+
+    def test_a_key_the_stream_does_not_carry_names_the_fields_seen(self):
+        run, _ = self.run_step("bat9_soc;0.05", ["bat1_soc=87\r\n", "noise\r\n"])
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("bat9_soc", run.results[0].info)
+        self.assertIn("bat1_soc", run.results[0].info)
+
+    def test_a_stream_that_never_arrives_times_out(self):
+        run, _ = self.run_step("bat1_soc;0.05", [])
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("timeout", run.results[0].info)
+
+    def test_it_refuses_a_device_that_cannot_be_read_as_a_stream(self):
+        manager = FakeManager(mcp=FakeMCP())
+        run = run_program(
+            ["1,1,MCP:0x08,SERIAL_QUERY,bat1_soc;1,,,STOP,,0,1,Read,Read"],
+            manager)
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("cannot be read as one", run.results[0].info)
+
+    def test_the_older_check_output_spelling_runs_the_same_step(self):
+        run, _ = self.run_step("bat1_vbat;1", ["bat1_vbat=12.60\r\n"],
+                               action="CHECK_OUTPUT")
+
+        self.assertEqual(run.results[0].response, "12.60")
+        self.assertIn("CHECK_OUTPUT bat1_vbat=12.60", run.results[0].info)
+
+    def test_an_empty_command_is_refused(self):
+        run, _ = self.run_step("", ["bat1_soc=87\r\n"])
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("requires a key", run.results[0].info)
+
+    def test_a_timeout_that_is_not_a_number_is_refused(self):
+        run, _ = self.run_step("bat1_soc;soon", ["bat1_soc=87\r\n"])
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("must be a number", run.results[0].info)
+
+
 class LcdQueryCalTests(unittest.TestCase):
     """LCD_QUERY_CAL averages one field over several frames, dropping the tails."""
 

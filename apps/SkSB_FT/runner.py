@@ -49,6 +49,15 @@ FG_CAL_TIMEOUT_SEC = 120.0
 BUTTON_CHECK_IMAGES = ("press_button_1", "press_button_2")
 BUTTON_CHECK_DURATIONS_SEC = (1.0, 0.5)
 
+# SERIAL_QUERY reads one key=value line out of a stream the device keeps printing by
+# itself (bat1_vbat=12.60, then the next field, and so on). Every line names its own
+# field, so the line is the whole record: what arrives between two groups of fields
+# is noise and is skipped, and nothing has to be framed or counted. Whatever the port
+# already held is dropped first, so a value printed before the step began is never
+# read as this step's reading. CHECK_OUTPUT is the older spelling of the same action,
+# kept because a step table may already carry it - both run the handler below.
+SERIAL_QUERY_TIMEOUT_SEC = 10.0
+
 # LCD_QUERY reads one field out of the frame the LCD_DATA board keeps printing:
 # "VAC_RMS=... , TIME_DISPLAY=..." starts and ends a frame, each field is one
 # key=value line, and a frame has all of its lines. A frame still arriving has the
@@ -182,6 +191,9 @@ class TestRunner:
         "BUTTON_CHECK": "_run_button_check_step",
         "LCD_QUERY": "_run_lcd_query_step",
         "LCD_QUERY_CAL": "_run_lcd_query_cal_step",
+        # The same action under two spellings: the step table may say either.
+        "SERIAL_QUERY": "_run_serial_query_step",
+        "CHECK_OUTPUT": "_run_serial_query_step",
         "HEX2BYTE": "_run_hex_to_byte_step",
         "TOGGLE": "_run_toggle_step",
         "INPUT": "_run_input_step",
@@ -2497,6 +2509,70 @@ class TestRunner:
         text = text.replace("\r\n", " | ").replace("\r", " | ").replace("\n", " | ")
         return text if len(text) <= limit else text[:limit] + "..."
 
+    # -- a device that keeps printing key=value lines --------------------
+
+    def _run_serial_query_step(self, step, result, limits):
+        """Read one key=value line out of the stream the device prints by itself.
+
+        The device repeats its fields on its own, so nothing is written to the port -
+        the same rule LCD_QUERY follows. The value becomes the step's response, so
+        PassCriteria judges it exactly like a QUERY reading does.
+        """
+        action = (step.action or "SERIAL_QUERY").upper()
+        key, timeout_sec = self._parse_serial_query_command(step.command, action)
+
+        resolved = self.device_manager.resolve_step_device_name(step.device)
+        if not resolved:
+            raise Exception(f"Unknown device name in step: {step.device}")
+        adapter = self.device_manager.get_adapter(resolved)
+        if not adapter:
+            raise Exception(f"Device adapter not found for {step.device} "
+                            f"(resolved to {resolved})")
+        if not callable(getattr(adapter, "read", None)):
+            raise Exception(f"{action} reads a stream; {step.device} "
+                            f"(resolved to {resolved}) cannot be read as one")
+
+        self._log(f"[Runner] {action} started: step={step.step_number}, key={key}, "
+                  f"timeout={timeout_sec:g}s", "INFO")
+        value = self._read_serial_value(adapter, key, timeout_sec, action=action)
+        result.response = value
+        self._apply_evaluation(result, self._evaluate_step(step, value, limits))
+        if not step.response_format:
+            # Nothing named the measurement, so name it after the field that was read.
+            result.measurement_items = [key]
+            result.measurement_units = ['']
+        prefix = f"{action} {key}={value}"
+        result.info = f"{prefix}; {result.info}" if result.info else prefix
+
+    def _read_serial_value(self, adapter, key, timeout_sec, action="SERIAL_QUERY"):
+        """The next value of `key` printed after this call, skipping noise lines.
+
+        The buffer is dropped first: a value printed before the step began answers a
+        question the step did not ask - the relay was still in its old state when the
+        device printed it.
+        """
+        adapter.reset_input_buffer()
+        started = time.time()
+        seen = []
+
+        while True:
+            if self._should_abort():
+                raise Exception(f"{action} aborted by stop request")
+
+            line = (adapter.read() or "").strip()
+            name, found, value = line.partition('=')
+            name = name.strip()
+            if found and name:
+                if name == key:
+                    return value.strip()
+                if name not in seen:
+                    seen.append(name)
+
+            if timeout_sec > 0 and time.time() - started >= timeout_sec:
+                fields = ', '.join(seen) if seen else "(none)"
+                raise Exception(f"{action} timeout after {timeout_sec:g}s: no '{key}' "
+                                f"line arrived; fields seen: {fields}")
+
     # -- the LCD data channel -------------------------------------------
 
     def _run_lcd_query_step(self, step, result, limits):
@@ -2583,23 +2659,33 @@ class TestRunner:
             values[key.strip()] = value.strip()
         return values
 
+    @classmethod
+    def _parse_lcd_query_command(cls, command):
+        return cls._parse_key_timeout_command(command, "LCD_QUERY",
+                                              LCD_QUERY_TIMEOUT_SEC)
+
+    @classmethod
+    def _parse_serial_query_command(cls, command, action="SERIAL_QUERY"):
+        return cls._parse_key_timeout_command(command, action,
+                                              SERIAL_QUERY_TIMEOUT_SEC)
+
     @staticmethod
-    def _parse_lcd_query_command(command):
+    def _parse_key_timeout_command(command, action, default_timeout):
         """'key' or 'key;timeout_sec' - the semicolon needs no CSV quoting."""
         text = (command or "").strip()
         if not text:
-            raise Exception("LCD_QUERY requires a key in the Command column")
+            raise Exception(f"{action} requires a key in the Command column")
 
         key, found, tail = text.rpartition(";")
         if not found or not key.strip() or not tail.strip():
-            return text, LCD_QUERY_TIMEOUT_SEC
+            return text, default_timeout
         try:
             timeout_sec = float(tail.strip())
         except ValueError:
-            raise Exception(f"LCD_QUERY timeout must be a number of seconds, "
+            raise Exception(f"{action} timeout must be a number of seconds, "
                             f"got '{tail.strip()}'")
         if timeout_sec < 0:
-            raise Exception("LCD_QUERY timeout must be >= 0")
+            raise Exception(f"{action} timeout must be >= 0")
         return key.strip(), timeout_sec
 
     # -- the LCD data channel, averaged over frames ----------------------

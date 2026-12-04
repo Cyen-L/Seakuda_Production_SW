@@ -127,6 +127,9 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                 `[devices]`（工站级）都能钉死地址，**写了地址就是钉死，发现阶段不许用同类设备顶替**。
                 步骤类型除 QUERY/WRITE/TOGGLE 外，还有会停下来等人的 CONFIRM / INPUT /
                 VISUAL_CHECK / WAIT_DEVICE（按 VID:PID 轮询等板子插上）/ BUTTON_CHECK，
+                SERIAL_QUERY（只读不写：从设备自己一直 print 的 `key=value` 行里取一个
+                字段，Command 写字段名，组与组之间的噪声行自动跳过；旧表里写作
+                CHECK_OUTPUT，两种拼写都认），
                 以及 SCRIPTING（进程内 exec `scripts\<name>.py`，两个 STM32 烧录脚本在此）
                 与 HEX2BYTE（造原始二进制帧再由 WRITE 发出）。
                 **每次 Start 都重读程序文件**，结构变了就拒绝这次起跑。
