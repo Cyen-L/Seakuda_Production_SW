@@ -32,7 +32,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 │                       release.py（把"该站的设置 + 随包文件"编成指纹，与 revision 台账比对）
 ├─ apps/                七个工站应用 + BTS（统一用根目录 env/ 构建，见 build.bat 与 requirements.txt）
 │   ├─ SkSB_Main/       全库通用 CRUD 管理界面（含 "Create" 向导、"Trace" 全库追溯树、
-│   │                    "Work Order" 工单页：一个工单的序列号按工站并排看结果）
+│   │                    "Work Order" 工单页、FT 结果导出 CSV）
 │   ├─ SkSB_BS/         电池分选（Applent AT526B；旧的远端仓库名为 AT526B）
 │   ├─ SkSB_PC/         极性检查（视觉；检测后端可替换，config.ini [detection] method）
 │   ├─ SkSB_WD/         焊接数据（解析焊机 Excel 并上传）
@@ -67,6 +67,16 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                 Polarity Check / Welding / Barcode Linking / Functional Test / PCBA Test），
                 单元格是"最近一次结果 + 时间 + 关键读数"，勾选框决定显示哪几列。板件的
                 PCBA 结果写在板件自己没有 work_order，所以必须把子件也列成行才看得见
+                + **FT 结果导出**（Create 页底部 `Export FT results...`）：三级联动筛选 ——
+                先选 work order（默认空、只有这一栏可用），product 随所选工单只列它有 FT
+                记录的型号，test type 再随所选型号列出它实际用到的类型；每级都有
+                `(all ...)` 可选。板件没有工单（PCBA 结果写在板件的 item 上），所以要把
+                product 选到 410141 这类型号，得先选 `(all work orders)`。另有一个默认关闭
+                的生产日期区间 tick。导出时在程序目录下新建 `export_<日期>_<时间>` 文件夹，
+                **一次测试一个 CSV**，文件名 `<序列号>_<测试时间>.csv`；列固定为 Step /
+                Tested At / Device / Action / Command / Step Result / 各测量列 / Test Item /
+                Test Description / Info（测试仪的 Response 不导出）。没有任何匹配就报错，
+                不建空文件夹
                 + 切到任一页都会自动重读该页的数据（表页的重读不写 Log，免得刷屏）
   SkSB_BS/      电池分选：连 AT526B，逐电芯测电压/电阻；离线队列 offline_store.py
   SkSB_PC/      极性检查：判"电芯在哪、极性对不对"。**检测后端可替换** —— config.ini
@@ -608,6 +618,19 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
      - **Work Order 页（新）**：一个工单的序列号并排看各工站结果，见第 2 节
      - **切页自动刷新**：换到哪一页就重读该页数据（Trace 树原本就这样，现在表页与 Work
        Order 页同样）
+(42) 2026-12-07 SkSB_Main 增加 FT 数据导出（**纯应用改动，没有库结构变更**）：
+     - Create 页底部 `Export FT results...`：**三级联动** —— work order 默认空且只有它
+       可用；选了工单后 product 才 enable，只列该工单有 FT 记录的型号；再选型号后
+       test type 才 enable，只列该型号实际用到的类型。每级保留 `(all ...)`；
+       `(all work orders)` 会把全库有 FT 记录的型号列出来（没有工单的板件 PCBA 从这才选得到）。
+       另有默认关闭的生产日期区间（`ft_result.produced_on`）
+     - 导出到程序目录下新建的 `export_<日期>_<时间>` 文件夹，**一次测试一个 CSV**，
+       文件名 `<序列号>_<测试时间>.csv`（返修复测因此不会混在同一份文件里）；文件里只有
+       step 级那 14 列，测试仪的 `Response` 不导出
+     - 实现 `ft_export.py`（查询 / 按 run 分组 / 落盘）；`test_ft_export.py` 用假连接断言
+       文件夹与文件名、列版式、以及"三个下拉全不选就不发任何筛选条件"（不连库）
+     - 同日核对过：`905021031112612000101` / `…201` 的 `ft_result.revision_ver` 已经是 3
+       （FT 台账里没有 2，`ft/3` 于 2026-12-02 发布），未改库
 
 ================================================================================
 6. 关键设计决策

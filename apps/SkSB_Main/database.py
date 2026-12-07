@@ -772,6 +772,48 @@ def fetch_ft_details(ft_result_id):
         conn.close()
 
 
+def fetch_ft_models(work_order_id=None):
+    """Models that have FT runs, optionally only the ones a work order holds.
+
+    (model id, name, kind). Parts are in here as well as products - a board's PCBA run is
+    an ft_result too - so the list is what an export can be filtered by, not what the
+    catalogue calls a product.
+    """
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT DISTINCT m.id, m.name, m.kind
+            FROM ft_result f
+            JOIN item i ON i.id = f.item_id
+            JOIN model m ON m.id = i.model_id
+            WHERE (%s::text IS NULL OR i.work_order_id = %s::text)
+            ORDER BY m.id
+        """, (work_order_id, work_order_id))
+        return cur.fetchall()
+    finally:
+        conn.close()
+
+
+def fetch_ft_test_types(work_order_id=None, model_id=None):
+    """The test types FT recorded, optionally only for one work order and/or model."""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT DISTINCT f.test_type
+            FROM ft_result f
+            JOIN item i ON i.id = f.item_id
+            WHERE f.test_type IS NOT NULL
+              AND (%s::text IS NULL OR i.work_order_id = %s::text)
+              AND (%s::text IS NULL OR i.model_id = %s::text)
+            ORDER BY 1
+        """, (work_order_id, work_order_id, model_id, model_id))
+        return [row[0] for row in cur.fetchall()]
+    finally:
+        conn.close()
+
+
 def fetch_hp_results(product_serial):
     """Every HiPot run on the product: (id, employee name, produced_time, pass)."""
     conn = get_connection()

@@ -1,0 +1,165 @@
+"""The export dialog's filter cascade, checked offscreen without a database.
+
+Work order decides which models can be picked, the model decides which test types can be
+picked, and a level only becomes usable once the level above it names something. The two
+fetch helpers are stand-ins, so what is asserted here is the wiring and the enabled
+state, not the SQL.
+
+Run with:  python test_ft_export_dialog.py
+"""
+import os
+import sys
+
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from PyQt5.QtCore import QDate
+from PyQt5.QtWidgets import QApplication
+
+import wizards
+
+APP = QApplication.instance() or QApplication([])
+
+WORK_ORDERS = [('MRF-26-11-002', '905021', '48V Battery', 'PROCESSING'),
+               ('MRF-26-12-001', '410141', 'PCBA (LCD)', 'COMPLETED')]
+MODELS = {
+    'MRF-26-11-002': [('905021', '48V Battery', 'product')],
+    'MRF-26-12-001': [('410141', 'PCBA (LCD)', 'part')],
+    None: [('410141', 'PCBA (LCD)', 'part'), ('905021', '48V Battery', 'product')],
+}
+TEST_TYPES = {
+    ('MRF-26-11-002', None): ['Functional', 'PCBA'],
+    ('MRF-26-11-002', '905021'): ['Functional'],
+    ('MRF-26-12-001', None): ['PCBA'],
+    ('MRF-26-12-001', '410141'): ['PCBA'],
+    (None, None): ['Functional', 'PCBA'],
+}
+
+CALLS = []
+
+
+def fake_models(work_order_id=None):
+    CALLS.append(('models', work_order_id))
+    return MODELS[work_order_id]
+
+
+def fake_test_types(work_order_id=None, model_id=None):
+    CALLS.append(('types', work_order_id, model_id))
+    return TEST_TYPES[(work_order_id, model_id)]
+
+
+wizards.fetch_ft_models = fake_models
+wizards.fetch_ft_test_types = fake_test_types
+
+
+def dialog():
+    CALLS.clear()
+    return wizards.FTExportDialog(WORK_ORDERS)
+
+
+def texts(combo):
+    return [combo.itemText(index) for index in range(combo.count())]
+
+
+def test_only_the_work_order_is_usable_at_first_and_nothing_is_chosen():
+    d = dialog()
+
+    assert d.work_order_combo.isEnabled()
+    assert d.work_order_combo.currentIndex() == -1
+    assert not d.product_combo.isEnabled()
+    assert not d.test_type_combo.isEnabled()
+    assert d.product_combo.count() == 0
+    assert d.test_type_combo.count() == 0
+    assert d.collect() == (None, None, None, None, None)
+    # Opening the dialog asks the database nothing: nothing is being narrowed yet.
+    assert CALLS == [], CALLS
+
+
+def test_picking_a_work_order_offers_its_models_then_its_test_types():
+    d = dialog()
+    d.work_order_combo.setCurrentIndex(1)
+
+    assert d.product_combo.isEnabled()
+    assert d.product_combo.currentIndex() == 0
+    assert texts(d.product_combo) == ['(all products)', '905021  48V Battery  [product]']
+    assert ('models', 'MRF-26-11-002') in CALLS, CALLS
+
+    assert d.test_type_combo.isEnabled()
+    assert texts(d.test_type_combo) == ['(all test types)', 'Functional', 'PCBA']
+    assert ('types', 'MRF-26-11-002', None) in CALLS, CALLS
+    assert d.collect() == (None, None, 'MRF-26-11-002', None, None)
+
+
+def test_picking_a_model_narrows_the_test_types_to_that_model():
+    d = dialog()
+    d.work_order_combo.setCurrentIndex(1)
+    d.product_combo.setCurrentIndex(1)
+
+    assert texts(d.test_type_combo) == ['(all test types)', 'Functional']
+    assert ('types', 'MRF-26-11-002', '905021') in CALLS, CALLS
+    assert d.collect() == (None, None, 'MRF-26-11-002', '905021', None)
+
+
+def test_the_narrowest_choice_is_what_collect_returns():
+    d = dialog()
+    d.work_order_combo.setCurrentIndex(1)
+    d.product_combo.setCurrentIndex(1)
+    d.test_type_combo.setCurrentIndex(1)
+
+    assert d.collect() == (None, None, 'MRF-26-11-002', '905021', 'Functional')
+
+
+def test_another_work_order_rebuilds_both_lists():
+    d = dialog()
+    d.work_order_combo.setCurrentIndex(1)
+    d.product_combo.setCurrentIndex(1)
+    d.test_type_combo.setCurrentIndex(1)
+
+    d.work_order_combo.setCurrentIndex(2)
+
+    assert texts(d.product_combo) == ['(all products)', '410141  PCBA (LCD)  [part]']
+    assert d.product_combo.currentIndex() == 0
+    assert texts(d.test_type_combo) == ['(all test types)', 'PCBA']
+    assert d.collect() == (None, None, 'MRF-26-12-001', None, None)
+
+
+def test_all_work_orders_offers_every_model_including_the_boards():
+    # A board's PCBA run has no work order of its own, so "(all work orders)" is the only
+    # way to reach those runs - the model list has to widen to the whole catalogue.
+    d = dialog()
+    d.work_order_combo.setCurrentIndex(1)
+    d.work_order_combo.setCurrentIndex(0)
+
+    assert texts(d.product_combo) == ['(all products)', '410141  PCBA (LCD)  [part]',
+                                      '905021  48V Battery  [product]']
+    assert texts(d.test_type_combo) == ['(all test types)', 'Functional', 'PCBA']
+    assert d.collect() == (None, None, None, None, None)
+
+
+def test_the_date_range_is_optional_and_still_checked():
+    d = dialog()
+    assert d.collect()[:2] == (None, None)
+    assert not d.start_edit.isEnabled()
+
+    d.date_tick.setChecked(True)
+    assert d.start_edit.isEnabled() and d.end_edit.isEnabled()
+
+    d.start_edit.setDate(QDate(2026, 12, 8))
+    try:
+        d.collect()
+    except ValueError as exc:
+        assert 'before the start date' in str(exc), exc
+    else:
+        raise AssertionError('a reversed range must be refused')
+
+
+if __name__ == '__main__':
+    test_only_the_work_order_is_usable_at_first_and_nothing_is_chosen()
+    test_picking_a_work_order_offers_its_models_then_its_test_types()
+    test_picking_a_model_narrows_the_test_types_to_that_model()
+    test_the_narrowest_choice_is_what_collect_returns()
+    test_another_work_order_rebuilds_both_lists()
+    test_all_work_orders_offers_every_model_including_the_boards()
+    test_the_date_range_is_optional_and_still_checked()
+    print('ALL TESTS PASSED')

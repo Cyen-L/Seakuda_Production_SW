@@ -21,6 +21,9 @@ app.log
 activity_log.csv
 run_log.csv
 
+# "Export FT results" writes one folder per export next to the application
+apps/SkSB_Main/export_*/
+
 # Training material: exported images, labels and runs live on the machine that trains
 apps/SkSB_PC/training/
 apps/SkSB_PC/runs/
