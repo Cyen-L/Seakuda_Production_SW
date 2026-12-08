@@ -13,6 +13,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -391,6 +392,32 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(run.results[0].measurement_values, [3600])
         self.assertEqual(run.results[0].lower_limits, [3000])
         self.assertEqual(run.metadata["RunStatus"], "PASS")
+
+    def test_mcp_read_dsp_judges_only_the_second_reading(self):
+        """The first reading is discarded; the one after the settle time is judged."""
+
+        class SequencedMCP(FakeMCP):
+            def __init__(self, values):
+                super().__init__()
+                self.values = list(values)
+                self.reads = []
+
+            def read_register(self, unit, register, length, reg_bytes=1,
+                              byte_order="little"):
+                self.reads.append((unit, register))
+                return self.values.pop(0)
+
+        mcp = SequencedMCP([1000, 3600])
+        manager = FakeManager(mcp=mcp)
+        with mock.patch.object(TestRunner, "MCP_READ_DSP_SETTLE_SEC", 0):
+            run = run_program(
+                ['1,1,MCP:0x08,MCP_READ_DSP,"0x14,2,little",Voltage:mV,,STOP,Cell_V,'
+                 '0.1,1,Cell 1,Read'],
+                manager, limits_rows=["Cell_V,3000,3700"])
+        self.assertEqual(len(mcp.reads), 2)
+        self.assertEqual(run.results[0].response, "3600")
+        self.assertEqual(run.results[0].measurement_values, [3600])
+        self.assertEqual(run.results[0].result, "PASS")
 
     def test_out_of_limit_reading_fails_the_run(self):
         manager = FakeManager(mcp=FakeMCP(registers={(0x08, 0x14): 1000}))

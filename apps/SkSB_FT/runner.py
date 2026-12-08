@@ -147,6 +147,10 @@ class TestRunner:
     # read poll: this goes out to the OS, not to a buffer that is already there.
     DEVICE_POLL_INTERVAL_SEC = 0.5
 
+    # MCP_READ_DSP throws its first reading away and judges the second one, taken
+    # this long after the first.
+    MCP_READ_DSP_SETTLE_SEC = 5.0
+
     # How long the BQ chip may take to finish an OTP subcommand before the step
     # fails. The chip clears the subcommand registers when it is done.
     OTP_SUBCOMMAND_TIMEOUT_SEC = 0.5
@@ -155,6 +159,7 @@ class TestRunner:
     ACTION_HANDLERS = {
         "SLEEP": "_run_sleep_step",
         "MCP_READ": "_run_mcp_step",
+        "MCP_READ_DSP": "_run_mcp_step",
         "MCP_WRITE": "_run_mcp_step",
         "MCP_WRITE_SUB": "_run_mcp_write_sub_step",
         "READ_UPS": "_run_read_ups_step",
@@ -475,7 +480,8 @@ class TestRunner:
         for step in test_run.steps:
             if not step.enabled:
                 continue
-            if step.action.upper() not in ("MCP_READ", "MCP_WRITE", "WRITE_SERIAL",
+            if step.action.upper() not in ("MCP_READ", "MCP_READ_DSP", "MCP_WRITE",
+                                           "WRITE_SERIAL",
                                            "READ_SERIAL", "DSP_WRITE_SERIAL",
                                            "DSP_READ_SERIAL", "WRITE_OTP",
                                            "CHECK_CONNECTION"):
@@ -517,6 +523,7 @@ class TestRunner:
 
         # Command format:
         #   MCP_READ  -> reg,len[,reg_bytes],reg_byte_order
+        #   MCP_READ_DSP is the same command, read twice with a pause in between
         #   MCP_WRITE -> reg,data[,reg_bytes],reg_byte_order
         # with the address in the Device column (MCP:0x08) or, in the legacy
         # form, as a leading cmd field: addr,reg,....
@@ -571,12 +578,17 @@ class TestRunner:
         reg_byte_order = expr.normalize_byte_order(parts[byte_order_index],
                                                   field_name="Register Byte Order")
 
-        if action == "MCP_READ":
+        if action in ("MCP_READ", "MCP_READ_DSP"):
             try:
                 length = int(parts[value_start_idx + 1], 0)
             except ValueError:
-                raise Exception(f"Invalid MCP_READ length in command: '{cmd}'")
+                raise Exception(f"Invalid {action} length in command: '{cmd}'")
             time.sleep(0.1)
+            if action == "MCP_READ_DSP":
+                # The first reading is thrown away; only the one taken after the
+                # settle time is judged and reported.
+                adapter.read_register(addr, reg, length, reg_bytes, reg_byte_order)
+                time.sleep(self.MCP_READ_DSP_SETTLE_SEC)
             value = adapter.read_register(addr, reg, length, reg_bytes, reg_byte_order)
             if value is None:
                 result.result = "FAIL"

@@ -27,7 +27,7 @@ DEVICE_FILE_COLUMNS = ("Device", "Type")
 # refused at load time rather than failing halfway through a run.
 SUPPORTED_ACTIONS = frozenset({
     "WRITE", "READ", "QUERY", "WAIT", "SLEEP",
-    "MCP_READ", "MCP_WRITE", "MCP_WRITE_SUB", "READ_UPS", "WAIT_UPS",
+    "MCP_READ", "MCP_READ_DSP", "MCP_WRITE", "MCP_WRITE_SUB", "READ_UPS", "WAIT_UPS",
     "BPS_READ", "BPS_WRITE",
     "CALCULATE", "TO_BYTE", "PACK_FLOAT", "COMPARE",
     "GET_INFO", "WRITE_SERIAL", "READ_SERIAL", "WRITE_OTP", "CHECK_CONNECTION",
