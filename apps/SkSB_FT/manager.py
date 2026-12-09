@@ -98,8 +98,14 @@ AUTO_CONNECT_VID_PID = {
 # would answer '*IDN?' with an error line and treat the question as a command. UPS is
 # a 112-byte binary packet stream and never answers *IDN?: a text line written into
 # that stream is a command to its controller, and the health check only needs the
-# port to be there.
-NO_IDENTIFICATION_TYPES = frozenset({"LCD", "LCD_DATA", "GSC", "RMC", "UPS"})
+# port to be there. PWA is on this list for a different reason: the GPM-8213 hands
+# its answer over only when the NEXT write arrives (measured on the bench - a reply
+# can sit in the instrument for seconds until another command is sent), so whatever
+# it answers is one exchange behind. Sending *IDN? therefore puts a model string in
+# front of the next :NUMeric:NORMal:VALue?, which the step then reads as "a
+# non-numeric response". Every exchange with a power meter has to be the same
+# measurement query, never an identification one.
+NO_IDENTIFICATION_TYPES = frozenset({"LCD", "LCD_DATA", "GSC", "RMC", "UPS", "PWA"})
 
 # Baud rates tried while identifying a serial port. Only the two rates this station's
 # instruments speak: every rate costs a timeout on a port that stays silent, and a

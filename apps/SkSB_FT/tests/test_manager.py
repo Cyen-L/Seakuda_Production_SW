@@ -539,6 +539,24 @@ def test_the_voltage_controller_is_recognised_by_its_usb_ids():
     assert manager.AUTO_CONNECT_VID_PID[(0x303A, 0x1001)] == ("GSC",)
 
 
+def test_a_power_meter_is_never_asked_who_it_is():
+    """GPM-8213 releases each answer on the next write, so a *IDN? would land in a
+    measurement read; every exchange with it has to be the same NUM query."""
+    assert "PWA" in manager.NO_IDENTIFICATION_TYPES
+
+    from devices import DeviceAdapter
+
+    adapter = DeviceAdapter("PWA1", "GWInstek", "GPM-8213", "GEZ873356", identify=False)
+    backend = _StubBackend()
+    adapter._backend = backend
+    adapter.port = "COM19"
+
+    connected, detail = adapter.probe()
+
+    assert connected, detail
+    assert backend.writes == [], backend.writes
+
+
 def test_both_usb_boards_are_recognised_by_their_ids():
     """The ESP32 controller and the CH343 board need no [devices] line."""
     devices = _manager()
@@ -1039,6 +1057,7 @@ if __name__ == '__main__':
     test_the_lcd_data_token_names_the_data_channel()
     test_the_general_serial_controller_is_a_known_type()
     test_the_voltage_controller_is_recognised_by_its_usb_ids()
+    test_a_power_meter_is_never_asked_who_it_is()
     test_both_usb_boards_are_recognised_by_their_ids()
     test_a_query_does_not_return_the_answer_nobody_read()
     test_shutdown_closes_every_connected_instrument()
