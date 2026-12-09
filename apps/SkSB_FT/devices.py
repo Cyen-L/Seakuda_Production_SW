@@ -312,6 +312,11 @@ class VisaBackend:
     def read(self, _=None) -> str:
         return self._conn.read().strip()
 
+    def reset_input_buffer(self):
+        """Discard whatever the instrument has already sent and nobody read."""
+        if self._conn is not None:
+            self._conn.clear()
+
 
 class DeviceAdapter:
     """A connected instrument: write/read/query over whichever backend its port needs."""
@@ -436,6 +441,17 @@ class DeviceAdapter:
         # split the single reply between them - the one that finds the input empty then
         # waits out the whole VISA timeout and reports VI_ERROR_TMO.
         with self.lock:
+            # An answer nobody read - the health check's *IDN? arriving after its read
+            # had given up, for one - would otherwise be returned as the reply to this
+            # question, and every read after it would stay one exchange behind.
+            reset = getattr(self._backend, "reset_input_buffer", None)
+            if callable(reset):
+                try:
+                    reset()
+                except Exception:
+                    # A session that cannot discard its buffer still answers the
+                    # question below; failing here would cost a good measurement.
+                    pass
             self.write(data)
             time.sleep(delay)
             return self.read()

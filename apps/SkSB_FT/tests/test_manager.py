@@ -109,6 +109,44 @@ class _ClosableAdapter:
         self.port = None
 
 
+class _QueuedPort:
+    """A port with answers already waiting on it, as a late *IDN? reply would be."""
+
+    is_open = True
+
+    def __init__(self, waiting, reply):
+        self.waiting = list(waiting)
+        self.reply = reply
+        self.writes = []
+        self.flushes = 0
+
+    def reset_input_buffer(self):
+        self.flushes += 1
+        self.waiting = []
+
+    def write(self, data):
+        self.writes.append(data)
+        self.waiting.append(self.reply)
+
+    def read(self, _n=256):
+        return self.waiting.pop(0) if self.waiting else ""
+
+
+def test_a_query_does_not_return_the_answer_nobody_read():
+    """A stale *IDN? reply must not come back as the reply to a measurement query."""
+    from devices import DeviceAdapter
+
+    adapter = DeviceAdapter("PWA1", "GWInstek", "GPM-8213", "GEZ873356")
+    port = _QueuedPort(["GWInstek,GPM-8213,GEZ873356,V1.09"], "1.1900E+02,2.4000E+00,NAN")
+    adapter._backend = port
+
+    reply = adapter.query(":NUMeric:NORMal:VALue?")
+
+    assert reply.startswith("1.1900E+02"), reply
+    assert port.flushes == 1, port.flushes
+    assert port.writes == [":NUMeric:NORMal:VALue?"], port.writes
+
+
 class _StubVisa:
     """A VISA resource manager that lists resources and opens none of them."""
 
@@ -1002,6 +1040,7 @@ if __name__ == '__main__':
     test_the_general_serial_controller_is_a_known_type()
     test_the_voltage_controller_is_recognised_by_its_usb_ids()
     test_both_usb_boards_are_recognised_by_their_ids()
+    test_a_query_does_not_return_the_answer_nobody_read()
     test_shutdown_closes_every_connected_instrument()
     test_a_port_is_not_reopened_once_the_station_is_closing()
     test_a_serial_handle_is_dropped_even_when_close_throws()
