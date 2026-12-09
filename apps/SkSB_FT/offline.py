@@ -16,10 +16,10 @@ ON CONFLICT (item_id, produced_time) DO NOTHING and the steps with
 ON CONFLICT (ft_result_id, step) DO NOTHING - so retrying a half-written run cannot double
 it. Rows leave the CSVs only after their transaction commits.
 
-Debug mode writes elsewhere. A station running without a database (config.ini [debug])
-keeps its runs in data/debug/ with the same columns, and flush() never reads that folder:
-a debug run must be unable to reach ft_result even by accident. The columns match on
-purpose, so a debug run that turns out to matter can still be imported by hand.
+Debug mode writes elsewhere. An FT-Eng build keeps its runs in data/eng/ with the
+same columns, and flush() never reads that folder: an engineer run must be unable to
+reach ft_result even by accident. The columns match on purpose, so a run that turns
+out to matter can still be imported by hand.
 """
 import csv
 import os
@@ -35,9 +35,13 @@ import paths
 RESULT_CSV = 'ft_result.csv'
 DETAIL_CSV = 'ft_detail.csv'
 
-DEBUG_DIR = 'debug'
-DEBUG_RESULT_CSV = 'ft_result_debug.csv'
-DEBUG_DETAIL_CSV = 'ft_detail_debug.csv'
+# An engineer build writes elsewhere. FT-Eng has no database at all: its runs go to
+# data/eng/ with the queue's own columns, and flush() never reads that folder - an
+# engineer run must be unable to reach ft_result even by accident. The columns match on
+# purpose, so a run that turns out to matter can still be imported by hand.
+ENGINEER_DIR = 'eng'
+ENGINEER_RESULT_CSV = 'ft_result_eng.csv'
+ENGINEER_DETAIL_CSV = 'ft_detail_eng.csv'
 
 # PCBA mode. A board is tested at the supplier's site, so there is no ft_result to
 # write to and nothing to upload - the CSV is the run's only record, and it comes back
@@ -67,7 +71,7 @@ STEP_LOG_COLUMNS = (
 STEP_LOG_HEADER = [column for _key, column in STEP_LOG_COLUMNS]
 
 RESULT_HEADER = ['employee_id', 'item_id', 'test_type', 'produced_time', 'pass',
-                 'revision_ver']
+                 'revision_ver', 'program']
 DETAIL_HEADER = ['item_id', 'produced_time', 'step', 'tested_at'] + list(database.DETAIL_COLUMNS)
 
 # Kind of failure that a later retry can fix (the link, not the data).
@@ -131,24 +135,25 @@ def _flag(value):
 
 
 def queue_run(employee_id, item_id, test_type, produced_time, passed, details,
-              revision_ver=None):
+              revision_ver=None, program=None):
     """Buffer one finished run. The header goes first, so its steps are never orphaned."""
     _record_run(paths.data_dir(), RESULT_CSV, DETAIL_CSV, {'item_id': str(item_id)},
-                employee_id, test_type, produced_time, passed, details, revision_ver)
+                employee_id, test_type, produced_time, passed, details, revision_ver,
+                program)
 
 
-def debug_run(employee_id, serial, test_type, produced_time, passed, details,
-              revision_ver=None):
+def engineer_run(employee_id, serial, test_type, produced_time, passed, details,
+                 revision_ver=None, program=None):
     """
-    Write one run made without a database to data/debug/, where flush() never looks.
+    Write one run made on an engineer build to data/eng/, where flush() never looks.
 
     The columns are the queue's own, so the file can be imported by hand later. The
-    item_id column holds the scanned serial: a debug run has no database id, and the
-    serial is the value a hand import has to resolve into one.
+    item_id column holds the scanned serial: an engineer run has no database id, and
+    the serial is the value a hand import has to resolve into one.
     """
-    _record_run(paths.data_dir() / DEBUG_DIR, DEBUG_RESULT_CSV, DEBUG_DETAIL_CSV,
+    _record_run(paths.data_dir() / ENGINEER_DIR, ENGINEER_RESULT_CSV, ENGINEER_DETAIL_CSV,
                 {'item_id': str(serial)}, employee_id, test_type, produced_time, passed,
-                details, revision_ver)
+                details, revision_ver, program)
 
 
 def pcba_run(model, serial, produced_time, details, revision_ver=None):
@@ -198,11 +203,12 @@ def _file_part(value):
 
 
 def _record_run(folder, result_name, detail_name, key, employee_id, test_type,
-                produced_time, passed, details, revision_ver):
+                produced_time, passed, details, revision_ver, program=None):
     """Write one run into `folder`: the header first, then its steps."""
     key = dict(key, produced_time=_moment(produced_time))
     header = dict(key, employee_id=employee_id or '', test_type=test_type,
-                  revision_ver=revision_ver if revision_ver else '')
+                  revision_ver=revision_ver if revision_ver else '',
+                  program=program or '')
     header['pass'] = bool(passed)          # 'pass' cannot be a keyword argument
     _append(result_name, RESULT_HEADER, header, folder)
     for row in details:
@@ -264,8 +270,8 @@ def _upload(result_row, detail_rows):
             with conn.cursor() as cur:
                 cur.execute(
                     'INSERT INTO ft_result (employee_id, item_id, test_type, produced_time,'
-                    ' pass, revision_ver)'
-                    ' VALUES (%s, %s, %s, %s, %s, %s)'
+                    ' pass, revision_ver, program)'
+                    ' VALUES (%s, %s, %s, %s, %s, %s, %s)'
                     ' ON CONFLICT (item_id, produced_time) DO NOTHING'
                     ' RETURNING id',
                     (result_row.get('employee_id') or None,
@@ -273,7 +279,8 @@ def _upload(result_row, detail_rows):
                      result_row.get('test_type') or None,
                      result_row.get('produced_time'),
                      _flag(result_row.get('pass')),
-                     int(result_row['revision_ver']) if result_row.get('revision_ver') else None))
+                     int(result_row['revision_ver']) if result_row.get('revision_ver') else None,
+                     result_row.get('program') or None))
                 found = cur.fetchone()
                 if found is None:
                     cur.execute('SELECT id FROM ft_result WHERE item_id = %s'

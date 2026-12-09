@@ -11,8 +11,8 @@
 产线的一台工站由两样东西共同决定「它怎么测」：
 
   - 工站的软件（exe / 代码）；
-  - 它的测试设置（config.ini 里的 [test] / [hipot] / [ground]，
-    FT 还包括 steps_csv 指向的步骤表和 limits.csv）。
+  - 它的测试设置（其余工站是 config.ini 里的 [test] / [hipot] / [ground]，
+    FT 是 variant.ini 指向的测试程序：步骤表、limits.csv、devices.csv）。
 
 只要其中任何一样变了，同一颗电池/同一台成品的判定就可能变。所以两者合起来
 **作为一个整体发布**，这个整体就叫 revision：换软件、换步骤表、改一行限值，
@@ -38,6 +38,18 @@
 主键是 **(station, ver)**：两个工站可以有同一个号码，它们是不同的发布。
 工站代号与库里的 station 列一致：bs / pc / wd / bc / ft / hp。
 
+**FT 例外：一个程序一个代号**（2026-12-09 起）。FT 的发布包按型号拆开，每个包只
+带一个测试程序，所以号码按程序各自计数，代号写成 `ft-<test_type>-<model>`：
+
+    station = 'ft-pcba-905051',  ver = 1   Seakuda Functional Test - PCBA - 905051 - Rev1
+    station = 'ft-functional-902051', ver = 1   另一个程序，自己的 1
+
+结果行里记的是程序本身（`ft_result.program` = `pcba-905051`），所以连接写成：
+
+    JOIN revision r ON r.station = 'ft-' || f.program AND r.ver = f.revision_ver
+
+`program IS NULL` 的行是 2026-12-09 之前的记录，仍归在旧的单一代号 `'ft'` 下。
+
 因为结果表里**没有 station 列**，所以 `revision_ver` 与台账连接时必须写明是哪站：
 
     JOIN revision r ON r.station = 'bs' AND r.ver = b.revision_ver
@@ -47,8 +59,9 @@
 
 3. 发布流程（四步，缺一不可）
 --------------------------------------------------------------------------------
-(1) 改 config.ini
-    把 [app] revision 改成新的号码（WD 是 [App]，它的段名是大写，见 §6）。
+(1) 改 revision（FT 改 variant.ini，其余改 config.ini）
+    FT：`variant.ini` 的 `[build] revision`，由 `apps\SkSB_FT\variants.csv` 写入发布包。
+    其余工站：`[app] revision`（WD 是 `[App]`，见 §6）。
     必须是整数：写 `2`，不要写 `v2` / `2.0`。
 
 (2) 登记台账（在库里插一行）
@@ -59,9 +72,14 @@
       $ env\Scripts\python.exe db/ops/register_revision.py hp --apply --released-at "2026-11-03 09:20+08" ^
             --changes "ACW 电压 1.500→1.600，其余不变"
 
-    它读 `[app] revision`（WD 是 `[App]`）、`apps\<App>\version.txt`、`git rev-parse HEAD`
-    与设置指纹，用 `seakuda` 连接（工站角色只能读台账），已存在的 `(station, ver)` 不动。
-    BC 没有 revision 段，要 `--ver` 指定行号。
+      rem FT：从发布包登记，脚本自己核对包里是不是这个程序
+      $ env\Scripts\python.exe db/ops/register_revision.py ft-pcba-905051 ^
+            --release "release\Seakuda Functional Test - PCBA - 905051 - Rev1" --changes "905051: limits.csv LCD_5V 4.5→4.6"
+
+    它读 revision（FT 从 variant.ini，其余从 `[app]`）、`apps\<App>\version.txt`、
+    `git rev-parse HEAD` 与设置指纹，用 `seakuda` 连接（工站角色只能读台账），
+    已存在的 `(station, ver)` 不动。BC 没有 revision 段，要 `--ver` 指定行号。
+    FT 的设置指纹覆盖 `variant.ini` 本身 + 该程序目录下的所有文件 + `test_step\limits.csv`。
 
     手写时是这样一条（**以后每次发布都是这一条**）：
 
@@ -162,7 +180,9 @@
   PC     pc_result      [app] revision    [detection] 的 hold_seconds / weight
                                           + battery_spec.json 的哈希
   WD     wd_result      [App] revision    products/*.json 的哈希
-  FT     ft_result      [app] revision    [test] 整段 + 步骤表与 limits.csv 按哈希钉住
+  FT     ft_result      每个程序自己的   variant.ini 的值 + 该程序目录（步骤表、图片、
+        （ft-<type>-<model>） variant.ini  limits.csv、devices.csv）的哈希
+                        [build] revision   + test_step\limits.csv 的哈希
   HP     hp_result      [app] revision    [test] + [hipot] + [ground] 整段
   BC     （不盖）        ——                [ui] / [labels]（只登记台账，便于追溯装配软件）
   BTS    （不纳入）      ——                ——
@@ -190,11 +210,17 @@
   - **不存 settings_text**（2026-10-20 决定，原来是有的）。台账只留版本号、时间、
     `git_ref`、`changes` 和 `settings_sha256`。代价要说清楚：**config.ini 不在 git
     里**（它被 gitignore，里面有数据库口令），所以 HP 的 `[hipot]` / `[ground]`
-    程序、FT 的 `[test]` 这些**只存在于配置里的参数，事后无法从台账读回来**。
+    程序、FT 的 `[eng]` 这些**只存在于配置里的参数，事后无法从台账读回来**。
     想找回旧参数，只有两个去处：那台工站 PC 上的旧 release 文件夹，或者
     交付记录里留的配置副本。**建议发布时把 config.ini 复制一份进交付记录**。
-  - **BTS 不纳入**：它不在 git 里（`.gitignore` 第 35 行），库里也没有表，员工
-    只是 CSV 里的自由文本。已确认不在产线使用，保持原样；FT 是它的替代者。
-    以后若要重新启用它，先把它纳入版本管理，再谈 revision。
-  - 测试设置**运行时仍然只读 config.ini**，不从库里下发。为什么不搬进库见
-    `test_settings_proposal.md`。
+    FT 的程序与 revision 不在此列：它们在 `variant.ini` 里，随发布包走、也被指纹覆盖。
+  - **PCBA 变体没有结果行**。PCBA 在供应商现场测试、不连库，结果只写
+    `data\pcba\<model>\<serial>_r<revision>.csv`，所以台账里虽然登记了
+    `ft-pcba-905051` 的号，却没有任何行去 join 它。那批板子的"哪版判的"要从 CSV
+    文件名里读 —— 这是已知口径，不是漏登记。
+  - **BTS 不纳入**。它 2026-11-06 已纳入 git（`aad0638`），`build.bat` 也会打包它，
+    但它仍然不是产线工站：结果只写自己的 `results\`，库里没有表。
+    FT（现在是按程序拆开的若干包）是它的替代者；BTS 只作为工程师台架工具存在，
+    要重新启用它做产线记录，先给它建表和 revision 段，再谈发号。
+  - 测试设置**运行时仍然只读本地文件**（config.ini / variant.ini），不从库里下发。
+    为什么不搬进库见 `test_settings_proposal.md`。

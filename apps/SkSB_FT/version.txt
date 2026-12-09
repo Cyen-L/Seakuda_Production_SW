@@ -1,7 +1,24 @@
 SkSB_FT - Seakuda Functional Test
-VERSION = 1.0.0
+VERSION = 1.1.0
 
 Changelog（新的在上）
 --------------------
+1.1.0  2026-12-09
+  - 发布包按程序拆开：一个 Operator 包只带一个型号的一个 test_type，文件夹名是
+    "Seakuda Functional Test - <TestType> - <Model> - Rev<N>"（例：
+    Seakuda Functional Test - PCBA - 905051 - Rev1），里面的 exe 仍叫
+    Seakuda Functional Test.exe；另有带全部程序、不连库的
+    Seakuda Functional Test - Eng 工程师包。清单在 apps/SkSB_FT/variants.csv，
+    build.bat ft / ft-eng 生成；revision 进了文件夹名，旧版本不会被覆盖。
+  - 程序身份从 config.ini 挪到构建：包里的 variant.ini 写 role / test_type /
+    model / revision；config.ini 只剩数据库、设备与 [ui]/[eng]。config.ini 里的
+    [test] 不再读取，出现即报错。
+  - revision 按程序各自发号，台账 station = ft-<test_type>-<model>；
+    ft_result 增加 program 列（pcba-905051），preflight 与 JOIN 跟着改。
+  - [debug] 整段删除：不连库由构建的 role 决定。FT-Eng 多出 Program（切程序）
+    与 Manual（手动点仪器：SCPI / 继电器 / MCP 寄存器 / BPS）两页，结果写
+    data\eng\，从不上传。
+  - 操作员包只发自己那一个程序目录 + test_step\limits.csv，改 variant.ini 也
+    换不到别的型号（别的表不在包里）。
 1.0.0  2026-11-06
   - 开始记录版本；此前的改动见 git log -- apps/SkSB_FT。

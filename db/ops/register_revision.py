@@ -14,8 +14,12 @@ exists for (station, ver) is left alone.
     env\\Scripts\\python.exe db/ops/register_revision.py ft ^
         --changes "902051: limits.csv MB_V_MIN 3.20 -> 3.25"
 
-    env\\Scripts\\python.exe db/ops/register_revision.py ft --apply ^
-        --changes "902051: limits.csv MB_V_MIN 3.20 -> 3.25"
+FT is released one program at a time, so its ledger station is the program, not the app:
+'ft-pcba-905051'. Register one from the release folder it was built into - the folder
+carries both the settings that were shipped and the variant.ini that names the revision:
+
+    env\\Scripts\\python.exe db/ops/register_revision.py ft-pcba-905051 ^
+        --release "release/Seakuda Functional Test - PCBA - 905051 - Rev1" --changes "limits.csv MB_V_MIN 3.20 -> 3.25"
 
 released_at defaults to now, but the ledger means "when the build entered production", not
 "when this row was typed" - pass --released-at when those differ. The row is written as
@@ -52,9 +56,19 @@ VERSION_RE = re.compile(r'^\d+\.\d+\.\d+$')
 VALUE_QUOTE = '$chg$'
 
 
+def is_ft_variant(station):
+    """True for a per-program FT code (ft-pcba-905051) rather than a whole-app station."""
+    return station.startswith('ft-') and len(station) > 3
+
+
+def station_family(station):
+    """The app a station code belongs to: 'ft-pcba-905051' -> 'ft'."""
+    return 'ft' if is_ft_variant(station) else station
+
+
 def read_app_version(station):
     """The app's own version from apps/<App>/version.txt, or stop."""
-    path = os.path.join(ROOT, 'apps', APP_NAMES[station], 'version.txt')
+    path = os.path.join(ROOT, 'apps', APP_NAMES[station_family(station)], 'version.txt')
     try:
         with open(path, encoding='utf-8') as f:
             for line in f:
@@ -68,14 +82,40 @@ def read_app_version(station):
     raise SystemExit(f'no "VERSION = x.y.z" line in {path} - fix that file first')
 
 
-def read_revision(config_path):
-    """The revision number in config.ini's [app] section (any case), as text."""
+def read_revision(config_path, station):
+    """The revision number this release names, as text.
+
+    FT reads [build] revision from variant.ini; every other station reads [app] revision
+    from config.ini. Deliberately no default: a revision is a release, not a guess.
+    """
     parser = configparser.ConfigParser(interpolation=None)
+    if is_ft_variant(station):
+        variant_path = os.path.join(os.path.dirname(os.path.abspath(config_path)),
+                                    release.VARIANT_FILE)
+        parser.read(variant_path, encoding='utf-8')
+        for section in parser.sections():
+            if section.strip().lower() == release.VARIANT_SECTION:
+                return parser[section].get('revision', '').strip()
+        return ''
+
     parser.read(config_path, encoding='utf-8')
     for section in parser.sections():
         if section.strip().lower() == 'app':
             return parser[section].get('revision', '').strip()
     return ''
+
+
+def check_variant(station, config_path):
+    """Stop when the release folder is not the program this station code names."""
+    values = release.variant_values(config_path)
+    if values is None:
+        raise SystemExit(f'no {release.VARIANT_FILE} beside {config_path} - '
+                         f'an FT program is registered from its release folder')
+    expected = f"ft-{(values.get('test_type') or '').lower()}-{(values.get('model') or '')}"
+    if expected != station:
+        raise SystemExit(f'{config_path} is the release of {expected}, not {station} - '
+                         f'pass the folder that built {station}')
+    return values
 
 
 def git_state():
@@ -149,8 +189,9 @@ def apply_statement(statement, connection):
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('station', choices=sorted(APP_NAMES),
-                        help='station code: bs / pc / wd / bc / ft / hp')
+    parser.add_argument('station',
+                        help='station code: bs / pc / wd / bc / ft / hp, or an FT program '
+                             'such as ft-pcba-905051')
     parser.add_argument('--changes', required=True,
                         help='what moved since the previous revision of this station, '
                              'one or two lines')
@@ -158,8 +199,11 @@ def main():
                         help='when it enters production (default: now, local time). '
                              'Pass e.g. "2026-11-07 08:00+08" when that is a different time')
     parser.add_argument('--git-ref', help='commit or tag it was built from (default: git HEAD)')
-    parser.add_argument('--ver', help='revision number (default: [app] revision in config.ini; '
+    parser.add_argument('--ver', help='revision number (default: [build] revision in '
+                                      'variant.ini, or [app] revision in config.ini; '
                                       'required for bc, which has no such setting)')
+    parser.add_argument('--release', help='FT only: the release folder that was built '
+                                          '("release/Seakuda Functional Test - PCBA - 905051 - Rev1")')
     parser.add_argument('--config', help='default apps/<App>/config.ini')
     parser.add_argument('--db-config', default=DEFAULT_DB_CONFIG,
                         help='config.ini to take the connection from '
@@ -168,15 +212,31 @@ def main():
                         help='write the row instead of only printing the INSERT')
     args = parser.parse_args()
 
-    config_path = args.config or os.path.join(
-        ROOT, 'apps', APP_NAMES[args.station], 'config.ini')
+    if args.station not in APP_NAMES and not is_ft_variant(args.station):
+        raise SystemExit(f'unknown station {args.station!r} - one of {sorted(APP_NAMES)}, '
+                         f'or an FT program such as ft-pcba-905051')
+
+    if args.config:
+        config_path = args.config
+    elif is_ft_variant(args.station):
+        if not args.release:
+            raise SystemExit(f'register {args.station} from its release folder: '
+                             f'--release release/<name>, e.g. '
+                             f'--release "release/Seakuda Functional Test - PCBA - 905051 - Rev1"')
+        config_path = os.path.join(args.release, 'config.ini')
+    else:
+        config_path = os.path.join(ROOT, 'apps', APP_NAMES[args.station], 'config.ini')
     if not os.path.isfile(config_path):
         raise SystemExit(f'no config.ini at {config_path}')
 
-    ver_text = (args.ver if args.ver is not None else read_revision(config_path)).strip()
+    if is_ft_variant(args.station):
+        check_variant(args.station, config_path)
+
+    ver_text = (args.ver if args.ver is not None else
+                read_revision(config_path, args.station)).strip()
     if not ver_text:
-        raise SystemExit('no [app] revision in that config.ini - pass --ver '
-                         '(bc has no revision setting at all)')
+        raise SystemExit('no revision in this release - variant.ini [build] revision for '
+                         'FT, config.ini [app] revision otherwise (bc: pass --ver)')
     try:
         ver = int(ver_text)
     except ValueError:
@@ -186,7 +246,7 @@ def main():
 
     app_version = read_app_version(args.station)
     sha256 = None
-    if args.station in release.COVERED:
+    if release.family(args.station) in release.COVERED:
         sha256, _ = release.fingerprint(config_path, args.station)
 
     if args.git_ref:

@@ -4,8 +4,11 @@ setlocal
 rem ===========================================================================
 rem  Seakuda production line - build the workstation apps.
 rem
-rem    build.bat                      build all eight apps + the DB bundle
-rem    build.bat main|bs|pc|wd|bc|hp|ft|bts   build a single app
+rem    build.bat                      build every app (FT as Seakuda Functional Test - Eng) + the DB bundle
+rem    build.bat main|bs|pc|wd|bc|hp|bts   build a single app
+rem    build.bat ft                   build every FT operator variant in variants.csv
+rem    build.bat ft <type> <model>    build one FT operator variant (e.g. ft pcba 905051)
+rem    build.bat ft-eng               build the FT engineer package (Seakuda Functional Test - Eng)
 rem    build.bat db                 build only the DB deployment bundle
 rem
 rem  The DB bundle is not an application: release\DB holds Server\ (Linux scripts,
@@ -45,7 +48,7 @@ if /i "%WHICH%"=="all" (
     call :build SkSB_WD   "Seakuda Welding Data Tool"
     call :build SkSB_BC   "Seakuda BC Assembly"
     call :build SkSB_HP   "Seakuda HiPot Station"
-    call :build SkSB_FT   "Seakuda Functional Test"
+    call :build SkSB_FT   "Seakuda Functional Test - Eng" engineer
 ) else if /i "%WHICH%"=="main" (
     call :build SkSB_Main "Seakuda Production DB Manager"
 ) else if /i "%WHICH%"=="bs" (
@@ -59,13 +62,20 @@ if /i "%WHICH%"=="all" (
 ) else if /i "%WHICH%"=="hp" (
     call :build SkSB_HP   "Seakuda HiPot Station"
 ) else if /i "%WHICH%"=="ft" (
-    call :build SkSB_FT   "Seakuda Functional Test"
+    rem FT is one package per unit model: the operator releases come from the table,
+    rem and "Seakuda Functional Test - Eng" is the one package that carries every program. Two flat ifs, not an
+    rem if/else inside this block - cmd mis-parses nesting here.
+    if "%~2"=="" call :build_ft_variants
+    if not "%~2"=="" call :build_ft_one "%~2" "%~3"
+    if errorlevel 1 exit /b 1
+) else if /i "%WHICH%"=="ft-eng" (
+    call :build SkSB_FT   "Seakuda Functional Test - Eng" engineer
 ) else if /i "%WHICH%"=="bts" (
     call :build BTS       "Battery Testing Software"
 ) else if /i "%WHICH%"=="db" (
     call :build_db
 ) else (
-    echo Unknown app "%WHICH%". Use: build.bat [all^|main^|bs^|pc^|wd^|bc^|hp^|ft^|bts^|db]
+    echo Unknown target "%WHICH%". Use: build.bat [all^|main^|bs^|pc^|wd^|bc^|hp^|bts^|ft^|ft-eng^|db]
     exit /b 1
 )
 
@@ -97,17 +107,33 @@ exit /b 0
 
 
 rem ===========================================================================
-rem  :build <AppFolder> <PrettyName>
+rem  :build <AppFolder> <PrettyName> [FtRole] [FtTestType] [FtModel] [FtRevision]
+rem
+rem  The last four are FT only: one package per (role, test_type, model), named by
+rem  variants.csv. "Seakuda Functional Test - Eng" is the single engineer package and
+rem  carries every program.
 rem ===========================================================================
 :build
 setlocal
 set "APP_DIR=%~1"
 set "PRETTY=%~2"
+set "FT_ROLE=%~3"
+set "FT_TYPE=%~4"
+set "FT_MODEL=%~5"
+set "FT_REV=%~6"
 rem The release folder is the app name alone - no date. Rebuilding an app replaces the
 rem same folder, and version.txt inside it records the version and build date, so the
 rem station always runs release\<Name>\ instead of hunting for the newest dated one.
 set "APPNAME=%PRETTY%"
 set "RELEASE_DIR=%ROOT%\release\%APPNAME%"
+
+rem The exe keeps the app's own name whatever the release folder is called. FT ships
+rem one package per program, and every one of them holds the same
+rem Seakuda Functional Test.exe; the folder, the title bar and variant.ini say which
+rem program and revision that copy is. Two releases therefore do not look like two
+rem different applications on a station PC.
+set "EXE_NAME=%PRETTY%"
+if /i "%APP_DIR%"=="SkSB_FT" set "EXE_NAME=Seakuda Functional Test"
 
 pushd "apps\%APP_DIR%"
 if errorlevel 1 (
@@ -173,19 +199,65 @@ rem not copied by default. Without these the released exe cannot "import libusb"
 rem the USB relay boards silently enumerate as an empty list.
 if /i "%APP_DIR%"=="BTS" set "EXTRA=--hidden-import pyvisa --hidden-import EasyMCP2221 --hidden-import minimalmodbus --hidden-import can.interfaces.pcan --collect-all libusb --hidden-import pkg_about --hidden-import utlx --copy-metadata pkg_about --copy-metadata libusb --copy-metadata py-utlx"
 
-rem FT can be told to run without the database and with simulated instruments
-rem ([debug] in its config.ini). config.ini is copied into the release as-is, so a
-rem station built from a debug copy would quietly stop recording results - refuse
-rem here instead of finding out in the field.
-if /i "%APP_DIR%"=="SkSB_FT" (
-    "%PYTHON%" -c "import configparser, sys; c = configparser.ConfigParser(); c.read('config.ini'); v = c.get('debug', 'enabled', fallback='false').strip().lower(); sys.exit(0 if v in ('true', '1', 'yes') else 1)"
-    if not errorlevel 1 (
-        echo ERROR: config.ini has [debug] enabled - a debug copy must not be released.
-        echo        Set [debug] enabled = false ^(and simulate_devices = false^), then build again.
-        popd
-        exit /b 1
-    )
+rem FT is built per variant. An operator package must be one program, and it must not
+rem be built from a config.ini that switches the database off; "Seakuda Functional Test - Eng" is the one build
+rem that runs without one, and it carries every program. The role, program and revision
+rem are written into variant.ini below, so a release cannot be flipped from the field.
+rem
+rem Flat if/goto rather than nested if-blocks: cmd mis-parses else-if chains inside a
+rem parenthesised block, and this guard must stop the build with a clear message.
+if /i not "%APP_DIR%"=="SkSB_FT" goto :build_guard_done
+if "%FT_ROLE%"=="" goto :guard_ft_role_missing
+if /i "%FT_ROLE%"=="operator" goto :guard_ft_operator
+if /i "%FT_ROLE%"=="engineer" goto :guard_ft_engineer
+echo ERROR: unknown FT role "%FT_ROLE%" - operator or engineer.
+goto :build_guard_failed
+
+:guard_ft_role_missing
+echo ERROR: FT is built per variant - use "build.bat ft" for every row in variants.csv,
+echo        "build.bat ft TYPE MODEL" for one, or "build.bat ft-eng".
+goto :build_guard_failed
+
+:guard_ft_operator
+if "%FT_TYPE%"=="" (
+    echo ERROR: an operator FT release needs a test_type - PCBA or Functional.
+    goto :build_guard_failed
 )
+if "%FT_MODEL%"=="" (
+    echo ERROR: an operator FT release needs a model id.
+    goto :build_guard_failed
+)
+if "%FT_REV%"=="" (
+    echo ERROR: an operator FT release needs a revision number.
+    goto :build_guard_failed
+)
+rem The release name is what people read on the station PC, so it has to end with the
+rem same revision the build writes into variant.ini: "... - Rev1" with revision = 1.
+"%PYTHON%" -c "import re, sys; sys.exit(0 if re.search(r' - Rev' + re.escape(sys.argv[2]) + r'$', sys.argv[1], re.I) else 1)" "%PRETTY%" "%FT_REV%"
+if errorlevel 1 (
+    echo ERROR: this release name must end with " - Rev%FT_REV%" - it is what the station PC shows.
+    goto :build_guard_failed
+)
+"%PYTHON%" -c "import configparser, sys; c = configparser.ConfigParser(); c.read('config.ini'); sys.exit(0 if 'debug' in c else 1)"
+if not errorlevel 1 goto :guard_ft_debug_section
+goto :build_guard_done
+
+:guard_ft_debug_section
+echo ERROR: config.ini still has a [debug] section - the database switch is now
+echo        the build's role in variant.ini, and an operator release must have a database.
+echo        Remove [debug]; the two engineer switches live in [eng].
+goto :build_guard_failed
+
+:guard_ft_engineer
+if "%FT_TYPE%%FT_MODEL%"=="" goto :build_guard_done
+echo ERROR: an engineer FT release carries no fixed program - leave test_type and model empty.
+goto :build_guard_failed
+
+:build_guard_failed
+popd
+exit /b 1
+
+:build_guard_done
 
 rem The battery test station imports every runtime dependency at start-up; a build made
 rem by an interpreter without them still "succeeds" and only fails later, silently, on
@@ -222,8 +294,8 @@ if exist "%RELEASE_DIR%" (
 
 echo.
 echo ===== %APPNAME% =====
-echo Packaging with PyInstaller...
-"%PYTHON%" -m PyInstaller --name "%APPNAME%" --onedir --windowed --noconfirm --paths "%ROOT%" --add-data "%ROOT%\shared\data;shared\data" %EXTRA% main.py
+echo Packaging %EXE_NAME%.exe with PyInstaller...
+"%PYTHON%" -m PyInstaller --name "%EXE_NAME%" --onedir --windowed --noconfirm --paths "%ROOT%" --add-data "%ROOT%\shared\data;shared\data" %EXTRA% main.py
 if errorlevel 1 (
     echo PyInstaller failed for %APP_DIR%.
     popd
@@ -231,12 +303,18 @@ if errorlevel 1 (
 )
 
 rem This app's previous release was deleted before packaging, so there is nothing to
-rem move aside: the new build simply takes its place.
+rem move aside: the new build simply takes its place. Antivirus and the search indexer
+rem hold handles on the freshly written folder for a moment, so the first move can be
+rem refused; retry it before reporting a lock.
 if not exist "%ROOT%\release" mkdir "%ROOT%\release"
-echo Moving "dist\%APPNAME%" to "%RELEASE_DIR%"...
-move "dist\%APPNAME%" "%RELEASE_DIR%"
-if errorlevel 1 (
-    echo ERROR: could not move "dist\%APPNAME%" to "%RELEASE_DIR%" - a file may be locked.
+echo Moving "dist\%EXE_NAME%" to "%RELEASE_DIR%"...
+for /l %%n in (1,1,5) do if not exist "%RELEASE_DIR%" (
+    move "dist\%EXE_NAME%" "%RELEASE_DIR%" >nul 2>&1
+    if exist "%RELEASE_DIR%" echo Moved.
+    if not exist "%RELEASE_DIR%" ping -n 3 127.0.0.1 >nul
+)
+if not exist "%RELEASE_DIR%" (
+    echo ERROR: could not move "dist\%EXE_NAME%" to "%RELEASE_DIR%" - a file may be locked.
     popd
     exit /b 1
 )
@@ -302,13 +380,13 @@ if /i "%APP_DIR%"=="BTS" (
 rem Remove the intermediate build folders and the generated spec file. Antivirus and
 rem the search indexer hold handles on the freshly written binaries for a moment, so
 rem the first delete can fail; retry with a short wait before reporting a leftover.
-echo Cleaning dist, build and "%APPNAME%.spec"...
+echo Cleaning dist, build and "%EXE_NAME%.spec"...
 for %%d in ("dist" "build") do for /l %%n in (1,1,5) do if exist %%d (
     rmdir /s /q %%d 2>nul
     if exist %%d ping -n 3 127.0.0.1 >nul
 )
 for %%d in ("dist" "build") do if exist %%d echo WARNING: could not delete %%d - please remove it manually.
-if exist "%APPNAME%.spec" del /q "%APPNAME%.spec"
+if exist "%EXE_NAME%.spec" del /q "%EXE_NAME%.spec"
 
 echo Release ready: release\%APPNAME%
 popd
@@ -318,6 +396,57 @@ exit /b 0
 rem ---------------------------------------------------------------------------
 rem  per-app build steps (run from the app folder, with RELEASE_DIR / PYTHON set)
 rem ---------------------------------------------------------------------------
+
+rem ===========================================================================
+rem  FT variants - apps\SkSB_FT\variants.csv is the list of what gets released.
+rem
+rem    release,role,test_type,model,revision
+rem    Seakuda Functional Test - PCBA - 905051 - Rev1,operator,PCBA,905051,1
+rem    Seakuda Functional Test - Eng,engineer,,,
+rem
+rem  One row, one release folder. The name in the first column is the exe name and
+rem  the folder under release\; it is what the station PC shows in Explorer.
+rem ===========================================================================
+:build_ft_variants
+setlocal
+if not exist "apps\SkSB_FT\variants.csv" (
+    echo ERROR: apps\SkSB_FT\variants.csv is missing - it lists every FT release.
+    exit /b 1
+)
+for /f "usebackq skip=1 tokens=1-5 delims=," %%a in ("apps\SkSB_FT\variants.csv") do (
+    if not "%%a"=="" (
+        echo.
+        echo ===== FT variant %%a role %%b =====
+        call :build SkSB_FT "%%a" "%%b" "%%c" "%%d" "%%e"
+        if errorlevel 1 exit /b 1
+    )
+)
+exit /b 0
+
+rem One variant, chosen by its test_type and model: build.bat ft pcba 905051.
+:build_ft_one
+setlocal
+set "WANT_TYPE=%~1"
+set "WANT_MODEL=%~2"
+if "%WANT_MODEL%"=="" (
+    echo ERROR: use "build.bat ft ^<test_type^> ^<model^>" for one variant,
+    echo        "build.bat ft" for every row in variants.csv, or "build.bat ft-eng".
+    exit /b 1
+)
+set "FOUND="
+for /f "usebackq skip=1 tokens=1-5 delims=," %%a in ("apps\SkSB_FT\variants.csv") do (
+    if /i "%%c"=="%WANT_TYPE%" if "%%d"=="%WANT_MODEL%" (
+        set "FOUND=1"
+        call :build SkSB_FT "%%a" "%%b" "%%c" "%%d" "%%e"
+        if errorlevel 1 exit /b 1
+    )
+)
+if not defined FOUND (
+    echo ERROR: no row in apps\SkSB_FT\variants.csv for %WANT_TYPE% %WANT_MODEL%.
+    exit /b 1
+)
+exit /b 0
+
 
 rem DB manager: start the activity log with just its header row (read from the app
 rem so it cannot drift out of sync with the code).
@@ -387,24 +516,69 @@ if errorlevel 1 exit /b 1
 exit /b 0
 
 rem Functional Test station: create the empty data\ folder, start the activity log
-rem with just its header row, and ship the whole test_step tree - every model's step
-rem table, the limits above it and the pictures the steps name. config.ini only names
-rem the model, so the folder layout is the program and has to travel with it.
+rem with just its header row, write variant.ini (what this build IS), and ship the
+rem test program. An operator release carries exactly one program - its model folder
+rem (or its flat table) and the limits above it - so a station cannot run another
+rem model's program even if variant.ini is edited. The engineer package carries every program.
 :extra_ft
 echo Creating an empty data folder...
 mkdir "%RELEASE_DIR%\data" 2>nul
 echo Resetting the activity log to its header row...
 "%PYTHON%" -c "import csv, sys; from logger import HEADERS; f=open(sys.argv[1], 'w', newline='', encoding='utf-8'); csv.writer(f).writerow(HEADERS); f.close()" "%RELEASE_DIR%\data\activity_log.csv"
 if errorlevel 1 exit /b 1
-if exist "test_step" (
-    echo Copying test_step - step tables, limits and pictures...
+
+echo Writing variant.ini - role %FT_ROLE% %FT_TYPE% %FT_MODEL% r%FT_REV%...
+> "%RELEASE_DIR%\variant.ini" (
+    echo [build]
+    echo role = %FT_ROLE%
+    echo test_type = %FT_TYPE%
+    echo model = %FT_MODEL%
+    echo revision = %FT_REV%
+)
+if not exist "%RELEASE_DIR%\variant.ini" exit /b 1
+
+if /i "%FT_ROLE%"=="engineer" goto :extra_ft_engineer
+
+rem Operator: this release's program only. The step table is either a model folder
+rem holding test_step.csv and its pictures, or a flat <model>.csv beside the limits.
+if exist "test_step\%FT_TYPE%\%FT_MODEL%" (
+    echo Copying test_step\%FT_TYPE%\%FT_MODEL% - this release's program...
     rem The .psd files are where the pictures are drawn; they are not part of a release.
-    robocopy "test_step" "%RELEASE_DIR%\test_step" /E /XF *.psd /NFL /NDL /NJH /NJS /NP >nul
+    robocopy "test_step\%FT_TYPE%\%FT_MODEL%" "%RELEASE_DIR%\test_step\%FT_TYPE%\%FT_MODEL%" /E /XF *.psd /NFL /NDL /NJH /NJS /NP >nul
     rem Robocopy calls 0-7 success (7 means "files copied, extra files present"); 8 and up are errors.
+    if errorlevel 8 exit /b 1
+) else (
+    if exist "test_step\%FT_TYPE%\%FT_MODEL%.csv" (
+        echo Copying test_step\%FT_TYPE%\%FT_MODEL%.csv - this release's program...
+        if not exist "%RELEASE_DIR%\test_step\%FT_TYPE%" mkdir "%RELEASE_DIR%\test_step\%FT_TYPE%"
+        copy /y "test_step\%FT_TYPE%\%FT_MODEL%.csv" "%RELEASE_DIR%\test_step\%FT_TYPE%\%FT_MODEL%.csv" >nul
+        if errorlevel 1 exit /b 1
+    ) else (
+        echo ERROR: no step table for %FT_TYPE% %FT_MODEL% under test_step.
+        echo        Expected test_step\%FT_TYPE%\%FT_MODEL%.csv or test_step\%FT_TYPE%\%FT_MODEL%\test_step.csv.
+        exit /b 1
+    )
+)
+if exist "test_step\limits.csv" (
+    echo Copying test_step\limits.csv - the named limits...
+    if not exist "%RELEASE_DIR%\test_step" mkdir "%RELEASE_DIR%\test_step"
+    copy /y "test_step\limits.csv" "%RELEASE_DIR%\test_step\limits.csv" >nul
+    if errorlevel 1 exit /b 1
+) else (
+    echo WARNING: no test_step\limits.csv - PassCriteria that names a limit will fail on this release.
+)
+goto :extra_ft_common
+
+:extra_ft_engineer
+if exist "test_step" (
+    echo Copying test_step - every program in this package...
+    robocopy "test_step" "%RELEASE_DIR%\test_step" /E /XF *.psd /NFL /NDL /NJH /NJS /NP >nul
     if errorlevel 8 exit /b 1
 ) else (
     echo WARNING: no test_step folder - the released station will have no test program.
 )
+
+:extra_ft_common
 if exist "scripts" (
     echo Copying scripts - the files a SCRIPTING step runs...
     robocopy "scripts" "%RELEASE_DIR%\scripts" /E /NFL /NDL /NJH /NJS /NP >nul

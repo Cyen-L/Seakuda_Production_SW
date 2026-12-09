@@ -5,10 +5,19 @@ The FT station writes one ft_result row per run plus one ft_detail row per step
 exports already in those tables. Everything goes in one transaction, so a run is
 never half-written.
 """
+import os
+import sys
+
 import psycopg2
 from psycopg2.extras import execute_values
 
+# The shared package lives at the monorepo root. Add it to sys.path so the import works
+# when running from source; build.bat passes the same folder via --paths.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
+import config
 from config import load_config, revision as configured_revision
+from shared import release  # noqa: E402
 
 # Bound how long an unreachable database can block the application.
 CONNECT_TIMEOUT = 5
@@ -94,12 +103,35 @@ def fetch_item(serial):
     return row
 
 
-def save_run(employee_id, item_id, test_type, produced_time, passed, details):
+def station_code(program):
+    """The revision ledger's station code for one FT program: 'ft-pcba-905051'."""
+    return f"ft-{program}" if program else "ft"
+
+
+def check_settings_ledger(program, revision_ver):
+    """None when this build's settings match its ledger row, else a message.
+
+    The comparison is the ledger's own (shared/release.check_ledger); the caller only
+    logs the answer, because a station has to run with the database down.
+    """
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        return release.check_ledger(cur, station_code(program), revision_ver,
+                                    str(config.CONFIG_FILE))
+    finally:
+        conn.close()
+
+
+def save_run(employee_id, item_id, test_type, produced_time, passed, details,
+             program=None):
     """
     Write one run: its ft_result header and every ft_detail step row.
 
-    `details` is a list of dicts with the tester's own columns (see
-    DETAIL_COLUMNS). Returns the new ft_result id. One transaction for both
+    `program` is the build's identity, 'pcba-905051' - the revision ledger is filed
+    under it, so a result row can name the program that judged it without inferring it
+    from the unit's model. `details` is a list of dicts with the tester's own columns
+    (see DETAIL_COLUMNS). Returns the new ft_result id. One transaction for both
     inserts, so a result row never appears without its steps.
     """
     conn = get_connection()
@@ -107,10 +139,10 @@ def save_run(employee_id, item_id, test_type, produced_time, passed, details):
         cur = conn.cursor()
         cur.execute(
             'INSERT INTO ft_result (employee_id, item_id, test_type, produced_time, pass,'
-            ' revision_ver) '
-            'VALUES (%s, %s, %s, %s, %s, %s) RETURNING id',
+            ' revision_ver, program) '
+            'VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id',
             (employee_id, item_id, test_type, produced_time, bool(passed),
-             configured_revision() or None),
+             configured_revision() or None, program or None),
         )
         ft_result_id = cur.fetchone()[0]
 

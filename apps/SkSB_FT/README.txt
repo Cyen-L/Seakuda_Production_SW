@@ -4,8 +4,9 @@ Seakuda Functional Test (SkSB_FT) V1.0
 The Functional Test station: it runs one test program against one unit at a
 time, and writes the result to the database.
 
-The test program is the tester's own CSV (the BTS step-table format). config.ini
-names the file, so the station is set up by editing one file next to the exe.
+The test program is the tester's own CSV (the BTS step-table format). A release is
+built for one program - one test type and one unit model - and carries it in
+variant.ini, so a station cannot be pointed at another model by editing a file.
 
 
 Running it
@@ -14,21 +15,70 @@ From the repository root:
 
     env\Scripts\python.exe apps\SkSB_FT\main.py
 
+A source checkout carries its own variant.ini, standing in for a release.
 
-Configuration - config.ini
---------------------------
-Copied beside the exe by build.bat. It is not committed because it holds the
-database password; config.ini.example shows every setting.
+
+Releases - one package per program, plus the engineer package
+------------------------------------------------------------
+apps\SkSB_FT\variants.csv is the list of what gets released:
+
+    release,role,test_type,model,revision
+    Seakuda Functional Test - Functional - 901050 - Rev1,operator,Functional,901050,1
+    Seakuda Functional Test - PCBA - 905051 - Rev1,operator,PCBA,905051,1
+    Seakuda Functional Test - Eng,engineer,,,
+
+    build.bat ft                     every operator row
+    build.bat ft pcba 905051         one operator variant
+    build.bat ft-eng                 the engineer package
+    build.bat                        (no argument) builds the engineer package only
+
+An operator package carries exactly one program - its model folder, the limits
+above it and the pictures - and writes results to ft_result. The engineer package
+carries every program, adds the Program and Manual pages, and never writes a
+result: its runs go to data\eng and are never uploaded.
+
+The release folder is the name the station PC shows; the exe inside keeps the
+application's own name:
+
+    Seakuda Functional Test - PCBA - 905051 - Rev1\
+    ├─ Seakuda Functional Test.exe
+    ├─ variant.ini        role / test_type / model / revision
+    ├─ config.ini         this rig's database and devices
+    └─ test_step\PCBA\905051\     only this program
+
+The revision is part of the folder name, so a new release does not overwrite the
+previous one: release\ keeps each Rev as it was shipped. build.bat refuses an
+operator row whose name does not end with " - Rev<revision>". The ledger's station
+code stays short and lower-case - ft-pcba-905051 - and is not the folder name.
+
+
+Configuration - variant.ini and config.ini
+------------------------------------------
+Two files beside the exe, edited by two different people.
+
+variant.ini is what the release IS. build.bat writes it; a station does not edit
+it, and the ledger compares it with what was registered:
+
+    [build]
+    role        operator - one program, results in the database
+                engineer - any program in the package, no database (data\eng)
+    test_type   PCBA or Functional - the folder under test_step\ and what
+                ft_result.test_type records
+    model       the item model ID this release tests (905021), not the name
+                (48V Battery). It names the step table, so it is required.
+    revision    1, 2, 3 ... counted per program (ft-pcba-905051 has its own
+                sequence) - see db/docs/revision_policy.md
+
+config.ini is the RIG: the database and how this PC's instruments are wired. It is
+NOT committed because it holds the database password; config.ini.example shows
+every setting.
 
   [database]  host / port / dbname / user / password
-  [test]
-      model       the item model ID this station tests (905021), not the name
-                  (48V Battery). It names the step table, so it is required.
-      test_type   PCBA or Functional - the folder under test_step\ and what
-                  ft_result.test_type records
+  [ui]        start_on_scan, health_check_seconds
+  [eng]       connection_check, pause_each_step - Seakuda Functional Test - Eng only
 
-The step table and the limits are not named in config.ini; they are found from
-those two settings:
+The step table and the limits are not named in either file; they are found from
+the variant's test_type and model:
 
     test_step\<test_type>\<model>.csv
     test_step\<test_type>\<model>\test_step.csv     a model folder, with its pictures
@@ -36,8 +86,9 @@ those two settings:
     test_step\limits.csv                            the named limits every
                                                     PassCriteria column refers to
 
-A station set to model 905021 therefore cannot be pointed at another model's
-program, and a scanned unit of another model is refused.
+A station therefore cannot be pointed at another model's program by editing a
+setting, the release does not carry one, and a scanned unit of another model is
+refused.
 
 What the program needs - devices.csv
 ------------------------------------
@@ -98,8 +149,8 @@ start gate stays red:
   [ui]
       start_on_scan  true (default) starts the run from the scan; false waits for
                   Start so the unit can be looked at first
-  [debug]         optional: `enabled = true` runs the station with no database at
-                  all - see "Debug mode" below
+  [eng]           Seakuda Functional Test - Eng only: connection_check / pause_each_step - see
+                  "Engineer build" below. An operator station ignores it.
 
 
 The Run page
@@ -503,43 +554,47 @@ A unit may be tested again after repair, so nothing refuses a second run; the
 key on ft_result is (item_id, produced_time).
 
 
-Debug mode - running with no database
--------------------------------------
-For a rig that cannot reach the station network, `[debug] enabled = true` in
-config.ini switches the database off completely:
+Engineer build - running with no database
+------------------------------------------
+Seakuda Functional Test - Eng (variant.ini role = engineer) is the bench package: it carries every
+program and switches the database off completely.
 
   * no employee list, no unit lookup, no upload queue and no flush timer - the
     station never opens a connection, so it starts in seconds instead of timing
     out, and the Log page is not filled with "Database Error" every minute,
-  * the operator is always DEBUG and the scanned serial is taken on trust; the
-    program's [test] model is recorded as the unit's model,
-  * every run is appended to data\debug\ft_result_debug.csv and
-    data\debug\ft_detail_debug.csv - the queue's own columns, in a folder
-    offline.flush() never reads, so a debug run cannot reach ft_result even by
+  * the operator is always ENGINE and the scanned serial is taken on trust; the
+    loaded program's model is recorded as the unit's model,
+  * every run is appended to data\eng\ft_result_eng.csv and
+    data\eng\ft_detail_eng.csv - the queue's own columns, in a folder
+    offline.flush() never reads, so an engineer run cannot reach ft_result even by
     accident. The item_id column holds the serial, which is what a hand import
-    would have to resolve anyway.
+    would have to resolve anyway,
+  * two extra pages: Program switches between the programs the package carries,
+    and Manual moves one instrument by hand (SCPI write/query/read, relay
+    channels, MCP registers, a raw BPS command).
 
-Everything else is unchanged: the same devices must be green, the same steps run,
-and the same limits decide PASS/FAIL. The title bar reads "[DEBUG]" and the Run
-page carries a red banner, so a debug station cannot be mistaken for a released
-one. Anything left in the offline queue by an earlier session stays there until
-debug is switched off again.
+Everything else is unchanged: the same steps run and the same limits decide
+PASS/FAIL. The title bar reads "[ENGINEER]" and the Run page carries a red banner,
+so an engineer build cannot be mistaken for a released one. Anything left in the
+offline queue by an earlier session stays there until a station with a database
+runs again.
 
-`[debug] connection_check = false` drops the gate only: the health check still
+`[eng] connection_check = false` drops the gate only: the health check still
 runs and the Connection panel still paints what is really there, but Start is not
-held back by it. A released station always waits for every device.
+held back by it. `[eng] pause_each_step = true` holds after every step. An operator
+station reads neither and always waits for every device.
 
 
 PCBA mode - testing boards at the supplier's site
 -------------------------------------------------
 PCBA boards are tested at the supplier's site, and the station network is not
-reachable from there. `[test] test_type = PCBA` therefore switches the station off
-the database by itself - there is no second switch to set, and a copy handed to the
-supplier cannot upload anything:
+reachable from there. A PCBA variant (variant.ini test_type = PCBA) therefore
+switches the station off the database by itself - there is no second switch to set,
+and a copy handed to the supplier cannot upload anything:
 
   * the operator, product id and work order are not recorded: the page shows those
     three fields disabled, and the scanned serial is taken on trust (there is no
-    item table to look it up in). The program's [test] model is the board's model,
+    item table to look it up in). The variant's model is the board's model,
   * no employee list, no unit lookup, no upload queue and no flush timer - the
     station never opens a connection, so it starts in seconds and the Log page is
     not filled with "Database Error",
@@ -553,10 +608,8 @@ supplier cannot upload anything:
 Everything else is unchanged: the same devices must be green, the same steps run,
 and the same limits decide PASS/FAIL. The title bar reads "[PCBA - OFFLINE]" and the
 Run page carries a banner, so a station that never uploads cannot be mistaken for
-one that does. [debug] and PCBA together are a misconfiguration: PCBA decides where
-the result goes, and the device gate and step pause stay on regardless - a copy left
-with [debug] enabled still tests against real instruments and never holds after a
-step. The log says so at start.
+one that does. A package is one role or the other: PCBA is an operator variant and
+Seakuda Functional Test - Eng is the engineer one, so the two can no longer be combined by editing a file.
 
 
 Logs
@@ -569,8 +622,13 @@ Building
 --------
 From the repository root:
 
-    build.bat ft        (or build.bat, which builds every app)
+    build.bat ft                 every operator variant in apps\SkSB_FT\variants.csv
+    build.bat ft pcba 905051     one operator variant
+    build.bat ft-eng             the engineer package
+    build.bat                    every app (FT as Seakuda Functional Test - Eng)
 
-The release lands in release\Seakuda Functional Test\, with config.ini and the
-test-program CSVs beside the exe. Dependencies build from the repository's single
-env\; install them once with `env\Scripts\python -m pip install -r requirements.txt`.
+Each release lands in release\<release name>\ (e.g.
+release\Seakuda Functional Test - PCBA - 905051 - Rev1\), with config.ini, variant.ini
+and only that program's step table beside the exe.
+Dependencies build from the repository's single env\; install them once with
+`env\Scripts\python -m pip install -r requirements.txt`.

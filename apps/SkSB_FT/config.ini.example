@@ -1,7 +1,8 @@
 # config.ini.example - copy to config.ini and edit for the station.
 #
-# config.ini is read from beside the executable (or from this folder when running
-# from source) and is not committed, because it holds the database password.
+# config.ini describes the RIG: the database and how this PC's instruments are wired.
+# What the release IS - role, test program, revision - lives in variant.ini beside it,
+# written by build.bat. A station edits config.ini only.
 
 [database]
 host = 192.168.100.2
@@ -10,35 +11,24 @@ dbname = production_db
 user = seakuda_ft
 password =
 
-[app]
-# The revision number this copy runs (1, 2, 3 ... counted per station) - see db/docs/revision_policy.md. Every
-# ft_result row names it, and Run stays disabled while it is not a whole number. The revision
-# covers the step table and the limits below too, so changing either (or pointing
-# [test] at another model, or editing that model's step table) means releasing a new
-# revision.
-revision = 1
-
-[test]
-# The model this station tests: the item model ID from the model table (905021),
-# not the name (48V Battery). It names the step table, so it is not optional:
+# The test program is NOT here. It is part of the build, in variant.ini:
+#
+#   [build]
+#   role = operator          operator: one program, results in the database
+#                            engineer: any program in the package, no database
+#   test_type = Functional   PCBA (a board) or Functional (a finished unit)
+#   model = 905021           the item model id, not the name
+#   revision = 1             1, 2, 3 ... counted per variant
+#
+# build.bat writes it from apps\SkSB_FT\variants.csv; a source checkout carries one
+# standing in for the release. The step table is found from those two:
 #
 #     test_step\<test_type>\<model>.csv
 #     test_step\<test_type>\<model>\test_step.csv     (a model folder, with its pictures)
 #
-# A scanned unit of another model is refused, and the step table cannot drift away
-# from the model the station is set up for.
-model = 905021
-
-# The kind of test, which is also the folder under test_step\ and what
-# ft_result.test_type records: PCBA (a board) or Functional (a finished unit).
+# A scanned unit of another model is refused, and an operator package carries only
+# its own model's program, so retyping a line cannot point the station elsewhere.
 #
-# PCBA also switches the station off the database by itself, with no other setting:
-# boards are tested at the supplier's site, so the operator, product id and work
-# order are not recorded (the page shows them disabled), the scanned serial is taken
-# on trust, and each run is written to data\pcba\<model>\<serial>_r<revision>.csv
-# instead of ft_result. Nothing is ever uploaded from there.
-test_type = Functional
-
 # The named limits the PassCriteria column refers to come from limits.csv in the
 # nearest folder above the step table - normally test_step\limits.csv. A step whose
 # criteria names a limit that is not in that file fails with "Unknown limit name".
@@ -80,23 +70,15 @@ start_on_scan = true
 # pass interviews the instruments, so a very short interval keeps the station busy.
 health_check_seconds = 5
 
-[debug]
-# Run the station with no database at all, for testing the test flow on a rig that
-# cannot reach the station network. The operator is always DEBUG, the scanned
-# serial is taken on trust, and every run is appended to
-# data\debug\ft_result_debug.csv and data\debug\ft_detail_debug.csv - the same
-# columns as the offline queue, in a folder the upload never reads.
+[eng]
+# Read only on an Seakuda Functional Test - Eng build (variant.ini role = engineer). An operator station
+# ignores the whole section.
 #
-# Leave this false on a production rig: a debug run never reaches ft_result.
-enabled = false
-
 # false means a run does not wait for every device to be green - the Connection panel
-# is checked and painted exactly as usual, Start just does not act on it. Only read
-# in debug; a released station always waits.
+# is checked and painted exactly as usual, Start just does not act on it.
 connection_check = true
 
-# true holds the run after every step and asks the operator: Next step / Continue to
-# end / Stop run. Only read in debug. Leave it false unless you are watching a
-# sequence go by: a run that holds after every step cannot prove the program itself
-# runs from end to end.
+# true holds the run after every step and asks the engineer: Next step / Continue to
+# end / Stop run. Leave it false unless you are watching a sequence go by: a run that
+# holds after every step cannot prove the program itself runs from end to end.
 pause_each_step = false

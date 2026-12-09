@@ -10,7 +10,8 @@ Only settings that are the same on every machine running the same release:
 
   bs   nothing in config.ini - the limits and cell counts are battery_spec.json
   pc   [detection] hold_seconds and weight, plus battery_spec.json
-  ft   the whole [test] section
+  ft   variant.ini (role/test_type/model/revision) plus the program it names:
+       the model folder, its limits and test_step/limits.csv, pinned by sha256
   hp   [test], [hipot] and [ground] in full
   wd   the product layout files, products/*.json
 
@@ -38,11 +39,13 @@ PRODUCTS_DIR = 'products'      # WD's layout files live here, next to config.ini
 
 # Per station: {section: (keys,) | None}. None means the whole section verbatim (comments
 # included, passwords redacted); a tuple means only those keys, as "key = value" lines.
+# FT has one release per program, so its settings are not in config.ini at all: they are
+# the build's variant.ini plus the step table it names (see _ft_block / pinned_files).
 COVERED = {
     'bs': {},
     'pc': {'detection': ('hold_seconds', 'weight')},
     'wd': {},
-    'ft': {'test': None},
+    'ft': {},
     'hp': {'test': None, 'hipot': None, 'ground': None},
 }
 
@@ -52,32 +55,32 @@ SPEC_STATIONS = ('bs', 'pc')
 # Stations whose process settings are the layout files rather than config.ini keys.
 LAYOUT_STATIONS = ('wd',)
 
-# Stations whose settings are files *named* by config.ini: (section, keys). Those files
-# are pinned by hash like the battery spec is, because "which step table did this build
-# run" is the same kind of question - and a limit edited in the file would otherwise never
-# show up as drift.
-CONFIG_FILES = {
-    'ft': ('test', ('steps_csv', 'limits_csv')),
-}
+# How many FT programs this module knows about: one ledger station per program, code
+# 'ft-<test_type>-<model>' (ft-pcba-905051). The old global code 'ft' remains for the
+# results written before the split.
+FT_PREFIX = 'ft-'
+
+# The build's identity, beside config.ini. Its keys are the program and revision the
+# ledger row describes.
+VARIANT_FILE = 'variant.ini'
+VARIANT_SECTION = 'build'
 
 
-def _config_values(config_path, section):
-    """{key: value} for one section, keys lower-cased (configparser's rule)."""
-    values = {}
-    keep = False
-    try:
-        with open(config_path, encoding='utf-8') as f:
-            for raw in f:
-                line = raw.strip()
-                if line.startswith('[') and line.endswith(']'):
-                    keep = line[1:-1].strip().lower() == section.lower()
-                    continue
-                if keep and '=' in line and not line.startswith((';', '#')):
-                    key, value = line.split('=', 1)
-                    values[key.strip().lower()] = value.strip()
-    except OSError:
-        return {}
-    return values
+def family(station):
+    """
+    The station family a code belongs to: 'ft-pcba-905051' -> 'ft'.
+
+    The ledger keys a row by (station, ver), and FT issues one number per program, so
+    the station code carries the program. Everything that decides *what is covered*
+    (sections, pinned files) is per family; everything that names the row is the code.
+    """
+    code = (station or '').strip().lower()
+    if code in COVERED:
+        return code
+    if code.startswith(FT_PREFIX) and len(code) > len(FT_PREFIX):
+        return 'ft'
+    raise ValueError(f"unknown station {station!r}; expected one of {sorted(COVERED)} "
+                     f"or an FT program code such as 'ft-pcba-905051'")
 
 
 def _app_root(config_path):
@@ -142,16 +145,71 @@ def _file_digest(path):
         return None
 
 
+def _variant_values(root):
+    """{key: value} from <root>/variant.ini's [build], lower-cased keys, or None."""
+    path = os.path.join(root, VARIANT_FILE)
+    if not os.path.isfile(path):
+        return None
+    values = {}
+    try:
+        with open(path, encoding='utf-8') as f:
+            in_section = False
+            for raw in f:
+                line = raw.strip()
+                if line.startswith('[') and line.endswith(']'):
+                    in_section = line[1:-1].strip().lower() == VARIANT_SECTION
+                    continue
+                if in_section and '=' in line and not line.startswith((';', '#')):
+                    key, value = line.split('=', 1)
+                    values[key.strip().lower()] = value.strip()
+    except OSError:
+        return None
+    return values or None
+
+
+def variant_values(config_path):
+    """{key: value} from the variant.ini beside config.ini, or None when absent."""
+    return _variant_values(_app_root(config_path))
+
+
+def _ft_program_files(root, values):
+    """The files an FT program's judgement comes from: its table, pictures, limits."""
+    test_type = (values.get('test_type') or '').strip()
+    model = (values.get('model') or '').strip()
+    files = []
+    if test_type and model:
+        folder = os.path.join(root, 'test_step', test_type, model)
+        relative = f'test_step/{test_type}/{model}'
+        if os.path.isdir(folder):
+            try:
+                names = sorted(n for n in os.listdir(folder)
+                               if os.path.isfile(os.path.join(folder, n)))
+            except OSError:
+                names = []
+            files += [(f'{relative}/{name}', _file_digest(os.path.join(folder, name)))
+                      for name in names]
+        else:
+            flat = os.path.join(root, 'test_step', test_type, f'{model}.csv')
+            if os.path.isfile(flat):
+                files.append((f'test_step/{test_type}/{model}.csv', _file_digest(flat)))
+    limits = os.path.join(root, 'test_step', 'limits.csv')
+    if os.path.isfile(limits):
+        files.append(('test_step/limits.csv', _file_digest(limits)))
+    return files
+
+
 def pinned_files(config_path, station):
     """[(name, sha256 or None)] for the files this station's settings live in."""
     root = _app_root(config_path)
+    code = (station or '').strip().lower()
+    family_name = family(code)
     files = []
-    if station in SPEC_STATIONS:
+    if family_name in SPEC_STATIONS:
         # battery_specs knows where its data file is, in a source checkout and in a frozen
         # build alike (build.bat ships shared\data with every release).
         files.append((battery_specs.DATA_FILE.name, _file_digest(battery_specs.DATA_FILE)))
 
-    if station in LAYOUT_STATIONS:
+    if family_name in LAYOUT_STATIONS:
         layout_dir = os.path.join(root, PRODUCTS_DIR)
         try:
             names = sorted(n for n in os.listdir(layout_dir) if n.lower().endswith('.json'))
@@ -160,40 +218,52 @@ def pinned_files(config_path, station):
         files += [(f'{PRODUCTS_DIR}/{name}', _file_digest(os.path.join(layout_dir, name)))
                   for name in names]
 
-    settings = CONFIG_FILES.get(station)
-    if settings:
-        section, keys = settings
-        values = _config_values(config_path, section)
-        for key in keys:
-            relative = (values.get(key) or '').strip()
-            if not relative:
-                continue
-            path = relative if os.path.isabs(relative) else os.path.join(root, relative)
-            files.append((relative, _file_digest(path)))
+    if family_name == 'ft':
+        # The build's identity and the program it runs. Both are what a release *is*;
+        # an edit to either without a new revision is exactly the drift this catches.
+        files.append((VARIANT_FILE, _file_digest(os.path.join(root, VARIANT_FILE))))
+        values = _variant_values(root)
+        if values:
+            files += _ft_program_files(root, values)
     return files
+
+
+def _ft_block(root):
+    """The variant.ini values as the snapshot text, so two programs never hash alike."""
+    values = _variant_values(root)
+    if values is None:
+        return ['# [build] variant.ini not present']
+    lines = ['# [build] variant.ini']
+    for key in ('role', 'test_type', 'model', 'revision'):
+        lines.append(f'{key} = {values.get(key, "")}')
+    return lines
 
 
 def settings_text(config_path, station):
     """The canonical settings snapshot for one station."""
-    station = (station or '').strip().lower()
-    if station not in COVERED:
-        raise ValueError(f'unknown station {station!r}; expected one of {sorted(COVERED)}')
+    code = (station or '').strip().lower()
+    family_name = family(code)
+    root = _app_root(config_path)
 
     sections = _read_sections(config_path)
-    lines = [f'# settings snapshot for station {station}']
+    lines = [f'# settings snapshot for station {code}']
 
-    files = pinned_files(config_path, station)
+    files = pinned_files(config_path, code)
     if files:
         lines.append('# files this build runs (pinned by sha256):')
         for name, digest in files:
             lines.append(f'#   {name} {digest or "(missing)"}')
     lines.append('')
 
-    for name, spec in COVERED[station].items():
+    for name, spec in COVERED[family_name].items():
         lines.extend(_section_block(name, spec, sections))
         lines.append('')
 
-    if not files and not COVERED[station]:
+    if family_name == 'ft':
+        lines.extend(_ft_block(root))
+        lines.append('')
+
+    if not files and not COVERED[family_name]:
         lines.append('# nothing in config.ini defines this station\'s test')
 
     return '\n'.join(lines).rstrip('\n') + '\n'
@@ -210,20 +280,22 @@ def check_ledger(cur, station, ver, config_path):
 
     cur: an open cursor on production_db. Reuses the caller's connection on purpose - every
     station already has one open when it refreshes its cache.
-    ver: the number from config.ini, as written there (a string of digits or an int).
+    ver: the revision number, as written in variant.ini (a string of digits or an int).
     """
-    station = (station or '').strip().lower()
+    code = (station or '').strip().lower()
     if not ver:
         return None                       # the station refuses to test without one anyway
-    if station not in COVERED:
+    try:
+        family(code)
+    except ValueError:
         return None
     try:
         number = int(str(ver).strip())
     except ValueError:
-        return (f"config.ini revision is {ver!r}, which is not a number - revisions are "
+        return (f"variant.ini revision is {ver!r}, which is not a number - revisions are "
                 f"counted per station as 1, 2, 3 ... (db/docs/revision_policy.md)")
     cur.execute('SELECT settings_sha256 FROM revision WHERE station = %s AND ver = %s',
-                (station, number))
+                (code, number))
     row = cur.fetchone()
     if row is None:
         return (f"revision {number} of this station is not registered in the revision "
@@ -232,9 +304,9 @@ def check_ledger(cur, station, ver, config_path):
     recorded = row[0]
     if not recorded:
         return None
-    current, _ = fingerprint(config_path, station)
+    current, _ = fingerprint(config_path, code)
     if current != recorded:
         return (f"this station's settings do not match what revision {number} recorded "
-                f"(local {current[:12]}, ledger {recorded[:12]}) - a test setting or a "
-                f"layout file was edited without releasing a revision")
+                f"(local {current[:12]}, ledger {recorded[:12]}) - the step table, a limit "
+                f"or variant.ini was edited without releasing a revision")
     return None

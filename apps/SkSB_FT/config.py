@@ -1,8 +1,10 @@
-"""Reads config.ini: the database, the test program and the device bindings.
+"""Reads config.ini (the rig) and variant.ini (the build).
 
-Everything the station has to be told is here, so a rig is set up by editing
-one file next to the executable. When the file does not exist it is created
-from these defaults on first start.
+Two files, because two different people edit them. config.ini names the database
+and how this PC's instruments are wired - what a rig is set up with on the bench.
+variant.ini names the role, the test program and the revision - what this release
+*is*. It is written by build.bat, not edited in the field, so a station cannot be
+pointed at another model by retyping a line.
 """
 import configparser
 from pathlib import Path
@@ -10,6 +12,7 @@ from pathlib import Path
 import paths
 
 CONFIG_FILE = paths.app_dir() / "config.ini"
+VARIANT_FILE = paths.app_dir() / "variant.ini"
 
 DATABASE_DEFAULTS = {
     'host': '192.168.100.2',
@@ -19,19 +22,35 @@ DATABASE_DEFAULTS = {
     'password': '',
 }
 
-# The test program. `[test]` names the unit's model id and the kind of test, and
-# the step table is found from those two - a station cannot be pointed at a program
-# that does not belong to the model it is set up for:
+# What a release is: the role it serves, the test program it carries and the
+# revision its results are stamped with. build.bat writes variant.ini into every
+# release folder; a source checkout carries one too, standing in for the release.
+#
+#   role = operator | engineer   operator: one program, locked to this unit model
+#                               engineer: any program in the package, no database
+#   test_type = PCBA | Functional
+#   model = the item model id (905021), which names the step table
+#   revision = 1, 2, 3 ... per variant, see db/docs/revision_policy.md
+VARIANT_SECTION = 'build'
+
+ROLE_OPERATOR = 'operator'
+ROLE_ENGINEER = 'engineer'
+ROLES = (ROLE_OPERATOR, ROLE_ENGINEER)
+
+VARIANT_DEFAULTS = {
+    'role': ROLE_OPERATOR,
+    'test_type': '',
+    'model': '',
+    'revision': '',
+}
+
+# The step table a variant's model + test_type resolve to:
 #
 #     test_step/<test_type>/<model>.csv
 #     test_step/<test_type>/<model>/test_step.csv     (a model folder, with its pictures)
 #
 # The limits every PassCriteria name resolves against are `limits.csv` in the
 # nearest folder above the step table - normally test_step/limits.csv.
-TEST_DEFAULTS = {
-    'model': '',
-    'test_type': 'Functional',
-}
 
 TEST_STEPS_FOLDER = 'test_step'
 PROGRAM_FILE_NAME = 'test_step.csv'
@@ -48,11 +67,11 @@ DEVICES_SUFFIX = '.devices.csv'
 # (a finished unit). [test] test_type names the folder too, in any case.
 TEST_TYPES = ('PCBA', 'Functional')
 
-# Debug mode: run the station with no database at all. The operator and the unit
-# are taken on trust and the result goes to data/debug/ instead of ft_result - for
-# testing the test flow on a rig that cannot reach the station network.
-DEBUG_DEFAULTS = {
-    'enabled': 'false',
+# Engineer mode: an FT-Eng build runs with no database at all. The operator and the
+# unit are taken on trust and the result goes to data/eng/ instead of ft_result - for
+# bringing a rig up and for testing the test flow where the station network is not
+# reachable. The two switches below are only read on that side.
+ENG_DEFAULTS = {
     'connection_check': 'true',
     'pause_each_step': 'false',
 }
@@ -84,8 +103,6 @@ def _read_config(preserve_case=False):
         config.optionxform = str
     if not Path(CONFIG_FILE).exists():
         config['database'] = DATABASE_DEFAULTS
-        config['test'] = TEST_DEFAULTS
-        config['debug'] = DEBUG_DEFAULTS
         config['ui'] = UI_DEFAULTS
         with open(CONFIG_FILE, 'w', encoding='utf-8') as f:
             config.write(f)
@@ -99,48 +116,75 @@ def load_config():
     return _read_config()['database']
 
 
+def load_variant():
+    """
+    The build this copy is: role, test program and revision, from variant.ini.
+
+    A missing or unreadable variant.ini is an error, never a default: a station that
+    invented its own program would stamp results with a revision nobody released.
+    """
+    if not Path(VARIANT_FILE).is_file():
+        raise ValueError(
+            "variant.ini is missing - a release carries one naming its role, test "
+            "program and revision (build.bat writes it; see `build.bat ft`)")
+    parser = configparser.ConfigParser()
+    parser.read(str(VARIANT_FILE), encoding='utf-8')
+    section = {key: (parser.get(VARIANT_SECTION, key, fallback='') or '').strip()
+               for key in VARIANT_DEFAULTS}
+    role = (section['role'] or ROLE_OPERATOR).lower()
+    if role not in ROLES:
+        raise ValueError(f"variant.ini role must be one of {', '.join(ROLES)}, "
+                         f"got '{role}'")
+    section['role'] = role
+    return section
+
+
+def is_engineer():
+    """True on an FT-Eng build. A station with no readable variant.ini is not."""
+    try:
+        return load_variant()['role'] == ROLE_ENGINEER
+    except Exception:
+        return False
+
+
 def revision():
     """
-    The revision number this copy of the station runs: `[app] revision` in config.ini.
+    The revision number this copy runs: `[build] revision` in variant.ini.
 
     None when the setting is absent or is not a whole number, and the Run tab refuses to
     start then: a run has to name the build and the test program behind it, or two runs
     under different limits look alike in the table. Deliberately no default - inventing a
     value would hide a station that was never released with a revision.
     """
-    text = (_read_config().get('app', 'revision', fallback='') or '').strip()
+    try:
+        text = load_variant()['revision']
+    except Exception:
+        return None
     return int(text) if text.isdigit() else None
 
 
-def load_test_config():
+def load_test_config(model=None, test_type=None):
     """
-    The test program `[test]` names, resolved to the files it is kept in.
+    The test program this build carries, resolved to the files it is kept in.
 
-    Only two settings are read: the model id (which names the step table) and the
-    kind of test (which names its folder). Everything else is looked up, so a
-    station cannot run one model's program against another model's unit.
+    The model id (which names the step table) and the kind of test (which names its
+    folder) come from variant.ini. `model` / `test_type` override them, which is how
+    an FT-Eng build switches program from the screen. Everything else is looked up,
+    so a station cannot run one model's program against another model's unit.
     """
     config = _read_config()
-    if 'test' not in config:
-        config['test'] = TEST_DEFAULTS
-        with open(CONFIG_FILE, 'w', encoding='utf-8') as f:
-            config.write(f)
-    section = {key: config['test'].get(key, default)
-               for key, default in TEST_DEFAULTS.items()}
-
-    obsolete = [key for key in ('steps_csv', 'limits_csv')
-                if (config['test'].get(key, '') or '').strip()]
-    if obsolete:
+    if 'test' in config:
         raise ValueError(
-            f"[test] {' and '.join(obsolete)} is no longer read - the step table is "
-            "found from [test] model and test_type (see config.ini.example)")
+            "config.ini [test] is no longer read - the test program is part of the "
+            "build, in variant.ini (build.bat ft)")
 
-    model = (section['model'] or '').strip()
+    variant = load_variant()
+    model = ((variant['model'] if model is None else model) or '').strip()
     if not model:
-        raise ValueError("config.ini [test] model is empty - it names the step table")
-    test_type = (section['test_type'] or '').strip()
+        raise ValueError("variant.ini [build] model is empty - it names the step table")
+    test_type = ((variant['test_type'] if test_type is None else test_type) or '').strip()
     if not test_type:
-        raise ValueError("config.ini [test] test_type is empty - PCBA or Functional")
+        raise ValueError("variant.ini [build] test_type is empty - PCBA or Functional")
 
     steps_path = _find_program(model, test_type)
     limits_path = _find_limits(steps_path)
@@ -157,14 +201,17 @@ def load_test_config():
 
 def test_type():
     """
-    The kind of test `[test] test_type` names, in the spelling ft_result uses.
+    The kind of test this build runs, in the spelling ft_result uses.
 
     Read on its own, before the step table is looked up, because the Run page has to
     know while it is being built whether this copy tests PCBA boards at a supplier's
     site - there is no database to reach from there (see offline.py). An absent or
     unrecognised value is '', and load_test_config() says what is wrong with it.
     """
-    text = (_read_config().get('test', 'test_type', fallback='') or '').strip()
+    try:
+        text = load_variant()['test_type']
+    except Exception:
+        return ''
     if not text:
         return ''
     try:
@@ -178,7 +225,7 @@ def _canonical_test_type(value: str) -> str:
     for known in TEST_TYPES:
         if known.lower() == value.lower():
             return known
-    raise ValueError(f"config.ini [test] test_type must be one of "
+    raise ValueError(f"variant.ini test_type must be one of "
                      f"{', '.join(TEST_TYPES)}, got '{value}'")
 
 
@@ -246,16 +293,6 @@ def _app_relative(path) -> str:
         return str(path)
 
 
-def debug_enabled():
-    """
-    True when config.ini asks for a run without the database: `[debug] enabled`.
-
-    Only an explicit yes turns it on. A station that quietly stopped uploading
-    results would be worse than one that refuses to start, so a typo leaves it off.
-    """
-    return _flag('debug', 'enabled')
-
-
 def start_on_scan():
     """
     Whether a scanned serial starts the run: `[ui] start_on_scan`.
@@ -292,24 +329,24 @@ def health_check_seconds():
 
 def connection_check():
     """
-    Whether a run waits for every device to be green: `[debug] connection_check`.
+    Whether an engineer run waits for every device to be green: `[eng] connection_check`.
 
     Absent means yes, which is what a released station does. The health check
     itself always runs either way - this only decides whether Start is held back by
-    its answer. Only read in debug; a released station always waits.
+    its answer. Only read on an FT-Eng build; an operator station always waits.
     """
-    return _flag('debug', 'connection_check', default=True)
+    return _flag('eng', 'connection_check', default=True)
 
 
 def pause_each_step():
     """
-    Whether a debug run stops after every step: `[debug] pause_each_step`.
+    Whether an engineer run stops after every step: `[eng] pause_each_step`.
 
-    Off unless asked for: debug mode is also how a rig proves that a program runs
-    from end to end, and a run that waits after every step cannot do that on its
-    own. Only read in debug - a released station never pauses.
+    Off unless asked for: an engineer build is also how a rig proves that a program
+    runs from end to end, and a run that waits after every step cannot do that on its
+    own. Only read on an FT-Eng build - an operator station never pauses.
     """
-    return _flag('debug', 'pause_each_step')
+    return _flag('eng', 'pause_each_step')
 
 
 def _flag(section, key, default=False):

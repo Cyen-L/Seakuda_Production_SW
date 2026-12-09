@@ -49,10 +49,10 @@ if QT_AVAILABLE:
         start_refused = pyqtSignal(str)
         wait_message = pyqtSignal(str)
 
-        def __init__(self, offline, debug=False):
+        def __init__(self, offline, engineer=False):
             super().__init__()
             self.offline = offline
-            self.debug = debug
+            self.engineer = engineer
             self.check_connections = False      # the devices do not hold Start back
             self.start_on_scan = True
             self.health_check_seconds = 5.0

@@ -113,22 +113,30 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                 两次），写 hp_result + hp_detail。**不建 item**：只认同已注册的成品（BC 先跑）。
                 **离线优先**：缓存 + 上传队列，断网照跑并入库
 
-  SkSB_FT/      FT 功能测试：跑一份测试程序表。**程序不再由 config.ini 指名文件**，
-                而是由 `[test] model` + `[test] test_type` 推导路径（2026-10-26 起，
-                原来的 `steps_csv` / `limits_csv` 已废）：
+  SkSB_FT/      FT 功能测试：跑一份测试程序表。**发布包按程序拆开**（2026-12-09 起）：
+                一个 Operator 包只带一个型号的一个 test_type，**文件夹**名是
+                `Seakuda Functional Test - <TestType> - <Model> - Rev<N>`
+                （例：`Seakuda Functional Test - PCBA - 905051 - Rev1`），里面的 exe
+                仍叫 `Seakuda Functional Test.exe`；另有带全部程序、不连库的
+                `Seakuda Functional Test - Eng` 工程师包。
+                包里的 `variant.ini` 写明 role / test_type / model / revision，由
+                `apps/SkSB_FT/variants.csv` + `build.bat ft` 生成；`config.ini` 只剩
+                数据库、设备和 [ui]/[eng]。
+                revision 进了文件夹名，所以旧版本的包不会被覆盖（`release\` 里按版本留存）。
+                程序路径由 variant 的 test_type + model 推导：
                     apps/SkSB_FT/test_step/<test_type>/<model>/
                         test_step.csv   步骤表（BTS 那套 Step/Enabled/Device/Action… 格式）
                         limits.csv      PassCriteria 按名字引用的限值（**已补齐**）
                         devices.csv     可选：这个程序自己的设备声明
                         *.png / *.bmp   VISUAL_CHECK 之类步骤要显示的图片
-                `test_type` 现在是 `pcba`（测零件）或 `functional`（测成品）。
-                **PCBA = 整站离线**：`test_type = pcba` 会自动关掉数据库 —— 员工/工单不记录、
-                序列号免查库、每块板一份 CSV 落 `data\pcba\`。functional 才连库，
-                写 `ft_result` + 每步一行 `ft_detail`，并有离线队列兜底。
+                `test_type` 是 `PCBA`（测零件）或 `Functional`（测成品）。
+                **PCBA = 整站离线**：PCBA 变体会自动关掉数据库 —— 员工/工单不记录、
+                序列号免查库、每块板一份 CSV 落 `data\pcba\`。Functional 才连库，
+                写 `ft_result`（含 `program` 列）+ 每步一行 `ft_detail`，并有离线队列兜底。
                 Run 页三个面板：Connection（程序用到的每个 Device 一行，连上浅绿、没连浅红）、
                 Current Product & Operator Info（员工只列 `ft_access` 且有 active；扫/填序列号
                 回车按 `item.serial` 反查）、进度条 + Test Steps 表（PASS/FAIL/NA 行色）。
-                `[debug] connection_check = false` 时未全绿也能 Start（面板仍显示真实状态）。
+                `[eng] connection_check = false`（仅工程师包）时未全绿也能 Start（面板仍显示真实状态）。
                 **每 5 秒**自动补连缺失设备并逐个"测试连接"（仪器要继续答 `*IDN?`、
                 MCP2221 要 0x08/0x55 真的回一个字节），**测试进行中暂停**免得和步骤抢串口。
                 设备类型分四路：SCPI 仪器（VISA/串口，答 `*IDN?`）、LCD 与 GSC（命令驱动的板子，
@@ -143,8 +151,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                 以及 SCRIPTING（进程内 exec `scripts\<name>.py`，两个 STM32 烧录脚本在此）
                 与 HEX2BYTE（造原始二进制帧再由 WRITE 发出）。
                 **每次 Start 都重读程序文件**，结构变了就拒绝这次起跑。
-                测试引擎是从 BTS（`apps/BTS`，未入 git）移植裁剪的：只实现该程序用到的
-                Action，表里写了别的 Action 会在**加载时**就拒绝并说明。
+                测试引擎是从 BTS（`apps/BTS`，2026-11-06 起已入 git）移植裁剪的：只实现
+                该程序用到的 Action，表里写了别的 Action 会在**加载时**就拒绝并说明。
                 序列号有两套动作，按芯片分开：`WRITE_SERIAL` / `READ_SERIAL` 写 TI 电量计的
                 `0x0070` manu data（Device 写 `MCP:0x55`/`MCP:0x08`，长度 = payload + 4）；
                 `DSP_WRITE_SERIAL` / `DSP_READ_SERIAL` 走 DSP（`MCP:0xb`）的 0xB1 帧
@@ -153,8 +161,11 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                 所以旧号不同时带 `0x01` 并在结果里注明 `replaced '旧号'`。成败以
                 `0xB2`/`0xC0..` 回读为准——这颗 DSP 单次读偶发 `0x0000`/`0xFFFF`，
                 回读与读取都会自动重试；`0x1C` 那 22 字符（UPS 看到的那份）只记录不判定。
-                `[debug] enabled = true` 是整站离线调试模式（操作员记 DEBUG、序列号免验、
-                结果落 `data\debug\`）；**build.bat 有守卫，带着这个开关的 config.ini 打不出包**。
+                **Seakuda Functional Test - Eng** 是唯一不连库的包：操作员记 ENGINE、序列号免验、结果落 `data\eng\`，
+                并多出 Program（切程序）与 Manual（手动点仪器：SCPI / 继电器 / MCP 寄存器 / BPS）
+                两页；Operator 包里根本没有这段代码，不是靠开关隐藏。
+                revision 按程序各自发号（台账 station = `ft-pcba-905051`），
+                `db/ops/register_revision.py <程序码> --release release\<包名>` 登记。
 
 【db/docs/】
   production_flow.md       **产线流程与限制**（先看这份：各工站做什么、有哪些不能破的规矩）

@@ -34,7 +34,7 @@
 | **PC** 极性检查 | 扫电池序列号 → 放上相机 | 校验该序列号已登记、且已有 BS 记录 → 写 `pc_result` + 一图 `pc_image`。**无 Fail**；`force_pass` = 人工覆盖视觉误判 |
 | **WD** 焊接 | 选工单 → 输入这批的序列号 → 拿焊机导出的 Excel | 按 `products/*.json` 布局把焊点匹配成"焊接编号" → 写 `wd_result`（pass）+ `wd_detail`（一焊点一行） |
 | **BC** 装配 | 扫**印刷成品序列号** → 按 BOM 逐件扫 | 扫成品号先查库：**这个序列号已经是一台成品了吗**？不是 → 新的一台，从头扫；是 → 把这台**已经装了什么**显示出来，一个不缺就提示"已经组装完成"。每扫一个零部件也查库：**零件 / 电池 / 子产品都不能正装在别的成品里**（电池与子产品还必须已登记）。保存 = 一次事务：建成品 `item`（已存在就沿用那一条）+ 每装一件写一行 `composition`。**界面**：左边 Bill of materials，右边上面 Input（员工 + 工单）、下面扫描框 + OK / Cancel + 信息框。BOM 表 **4 列 Kind / Model / Name / Serial Number**：**第一行是这台成品**（扫上成品号就填进它的 Serial Number），之后**每个零部件位置一行**（要 3 件就 3 行）；**整行**上色 —— 有序列号的浅绿、还缺的浅红 |
-| **FT** 功能测试 | 选员工 → 扫/填被测单位的序列号 → 点 Start | 跑 config.ini `[test] steps_csv` 指定的那一份测试程序表；写 `ft_result` + 步骤明细 `ft_detail`。被测的可以是成品，也可以是 PCBA 零件（`test_type` 区分）；**同一台允许多次**（键 `(item_id, produced_time)`）。**未全绿不许 Start**：程序用到的每个 Device 要在 Connection 面板上都是绿的（每 5 秒自动补连 + 逐个测连，**测试进行中暂停**免得抢串口）。认证按 `item.serial` 反查，可用 `[test] model` 限定只收某型号。**离线可跑**：库里写不进去时整次运行（头行 + 每步）落到 `data/ft_result.csv` / `ft_detail.csv`，每分钟重试上传，传成功才从队列删。**`test_type = PCBA` 则整站离线**（板子在供应商处做）：员工 / 产品 ID / 工单不记录，序列号免查库，每次运行写成 `data\pcba\<model>\<serial>_r<revision>.csv`（测试机 step log 格式，版本号在文件名里），从不上传 |
+| **FT** 功能测试 | 选员工 → 扫/填被测单位的序列号 → 点 Start | 每个发布包只带**一个**测试程序（型号 + test_type 由包里的 `variant.ini` 决定，`apps/SkSB_FT/variants.csv` 列出所有包）；写 `ft_result`（含 `program` 列）+ 步骤明细 `ft_detail`。被测的可以是成品，也可以是 PCBA 零件（`test_type` 区分）；**同一台允许多次**（键 `(item_id, produced_time)`）。**未全绿不许 Start**：程序用到的每个 Device 要在 Connection 面板上都是绿的（每 5 秒自动补连 + 逐个测连，**测试进行中暂停**免得抢串口）。认证按 `item.serial` 反查，variant 的 model 限定只收某型号。**离线可跑**：库里写不进去时整次运行（头行 + 每步）落到 `data/ft_result.csv` / `ft_detail.csv`，每分钟重试上传，传成功才从队列删。**PCBA 变体则整站离线**（板子在供应商处做）：员工 / 产品 ID / 工单不记录，序列号免查库，每次运行写成 `data\pcba\<model>\<serial>_r<revision>.csv`（测试机 step log 格式，版本号在文件名里），从不上传。**SkSB_FT-Eng** 是工程师包：带全部程序 + Program/Manual 两页，不连库，结果落 `data\eng\` |
 | **HP** 高压测试 | 选员工 → 扫成品序列号 → 点开始 | 串口把 HiPot 测试仪切到 MANU、选 step、按 kind 切到该函数（ACW/DCW/GB），再把 `program` 里那几行 SCPI 逐行原样发下去（**参数在 config.ini 里**：`[test] station` 选 hipot 还是 ground，`[hipot]` / `[ground]` 段里是 `step` / `kind` / `program`），再用 `FUNCtion:TEST ON` 开测、读判定；写 `hp_result` + 明细 `hp_detail`；同一份 app 上两站；ground 同一步跑两次、中间提示换 Setup；**同一序列号允许多次**；任一步 Fail 即停；**离线可跑**（缓存 + 上传队列） |
 
 **不是每个型号都走全部工站。** 每个电池型号走哪些站，配在 WD 的 `products/*.json` 里
@@ -160,7 +160,7 @@ BS 是唯一会"顺手建"的（它建的正是电池本身），BC 会建成品
 - **FT 工站已有应用（`apps/SkSB_FT`，2026-10-14 建）**：表里那 60 次 run / 9130 步是
   测试程序导出的历史数据（`db/sql/import_ft_csvs.py` 导的），现在工站应用也会往里写。
   ⚠️ **但 FT 还不能上线**：两个测试程序 `PassCriteria` 里按名字引用的限值（`MB_*` / `BUB_*`）
-  在仓库里任何地方都不存在，`config.ini [test] limits_csv` 指向的文件要现场补 —— 补上之前，
+  在仓库里任何地方都不存在，程序目录里的 `limits.csv` 要现场补 —— 补上之前，
   带命名限值的步骤一律 FAIL（刻意选的行为：宁可红，不可假过）。
   **FT 挂的是 `item.id`**，不是序列号 ——
   测试程序印在报告上的号码有时会丢位（410141 少一位、905021/905051 只剩中间一段），
@@ -219,7 +219,7 @@ BS 是唯一会"顺手建"的（它建的正是电池本身），BC 会建成品
 - ❌ "170004 跳过 PC" → **反了**。跳过 PC 的是 **170000（BUB40-30，4 芯）**；
   **170004（BAT360-8，28 芯）要过 PC**。开关在 WD 的 `products/*.json`。
 - ❌ "改个限值不用发新版本" → 要发。revision = 软件 + 测试设置，改 `[test]` / `[hipot]` /
-  `[ground]` / 步骤表 / limits.csv 任何一处都要发新号并登记，否则结果行里的
+  `[ground]` / 步骤表 / limits.csv / `variant.ini` 任何一处都要发新号并登记，否则结果行里的
   `revision_ver` 会指向一套它对不上的参数。
 - ❌ "没登记到 revision 台账就不能测" → 不。BS / HP 离线排队，靠台账卡住会让已测出的
   数据永远传不上来；漏登记由 `preflight_checks.sql` 第 8 条查出来补。
