@@ -43,12 +43,17 @@ DEVICE_TYPES = ("DMM", "UPS", "PSU", "ELD", "PWA", "LCD", "LCD_DATA", "RLB", "RM
 # (manufacturer, model, device type) recognised on a port that identifies itself.
 # The USB relay boards are a special case: they have no port and do not answer
 # *IDN?, so refresh_ports() lists each board's programmed serial as its "port".
+# The GPM-8213 is a power meter: it is what a program calls PWA1/PWA2 and answers
+# the :NUMeric:NORMal:VALue? reads a power analyser is asked for. The IT87xx loads
+# are the ELD: they take FUNC POW / POW <W> / INP ON. The two bench instruments are
+# not interchangeable, so each family is named for what its command set does.
 AUTO_CONNECT_RULES = (
     ("Rigol Technologies", "DM3058E", "DMM"),
     ("ITECH", "IT6154", "PSU"),
+    ("ITECH Ltd.", "IT8701", "ELD"),
     ("ITECH Ltd.", "IT8702", "ELD"),
     ("GWInstek", "APS7100", "PSU"),
-    ("GWInstek", "GPM8213", "ELD"),
+    ("GWInstek", "GPM8213", "PWA"),
     ("ITECH Electronics", "IT6952A", "PSU"),
     ("USB", "USBRelay8", "RLB"),
     ("ITECH Ltd.", "IT8512G+", "ELD"),
@@ -67,14 +72,15 @@ AUTO_CONNECT_VID_TYPES = {0x2341: "RMC"}
 #   - the LCD module wears an FTDI FT232R (1027:24577 = 0x0403:0x6001) or a CH343
 #     USB-serial (1A86:55D3);
 #   - LCD_DATA is the LCD's own data channel, an STM32 virtual COM port
-#     (0483:5740, "USB Serial Device").
+#     (0483:5740, "USB Serial Device");
+#   - the UPS reports its 112-byte packet message through an FTDI port of its own.
 # 1A86:55D3 names two devices - the LCD on a Functional rig and the relay board on
 # the PCBA one - so the tuple lists both and the token's own type picks which one
 # this port serves (a program never needs both on the same port). The ids are
 # generic to the chip, so a rig with more than one should pin the real one in
 # [devices] ("LCD = LCD,COM7").
 AUTO_CONNECT_VID_PID = {
-    (0x0403, 0x6001): ("LCD",),
+    (0x0403, 0x6001): ("LCD", "UPS"),
     (0x1A86, 0x55D3): ("LCD", "RLB"),
     (0x0483, 0x5740): ("LCD_DATA",),
     # The voltage controller behind OTH1 is an ESP32-S3 on its own USB CDC
@@ -89,8 +95,11 @@ AUTO_CONNECT_VID_PID = {
 # GSC is the same shape of device pinned outright in [devices]: a voltage controller
 # or the like, which only ever needs the port to be there. LCD_DATA is the LCD's data
 # channel: the same board, so the same rule. RMC is a relay controller sketch: it
-# would answer '*IDN?' with an error line and treat the question as a command.
-NO_IDENTIFICATION_TYPES = frozenset({"LCD", "LCD_DATA", "GSC", "RMC"})
+# would answer '*IDN?' with an error line and treat the question as a command. UPS is
+# a 112-byte binary packet stream and never answers *IDN?: a text line written into
+# that stream is a command to its controller, and the health check only needs the
+# port to be there.
+NO_IDENTIFICATION_TYPES = frozenset({"LCD", "LCD_DATA", "GSC", "RMC", "UPS"})
 
 # Baud rates tried while identifying a serial port. Only the two rates this station's
 # instruments speak: every rate costs a timeout on a port that stays silent, and a
@@ -119,6 +128,14 @@ DEFAULT_PARAMS = {
 
 # How long an identification probe waits for a reply before trying the next baud.
 IDENTIFY_TIMEOUT_SEC = 0.2
+
+# A VISA ASRL<n>::INSTR resource is a COM port the VISA layer enumerates as well, not
+# a device of its own: COM19 and ASRL23 were one GPM-8213 on the 901050 rig, and
+# ASRL56 was a second alias of the other meter. Listing both counted every instrument
+# twice and let one physical meter answer for two tokens, so discovery takes the COM
+# port and never the alias. A rig that can only be reached through VISA still names
+# the resource outright in [devices] or in a program's devices.csv.
+ASRL_RESOURCE = re.compile(r'^ASRL\d+::INSTR$', re.IGNORECASE)
 
 # How many devices the health check asks at the same time. A rig has a handful; the
 # ceiling is only there so a huge program cannot open a thread per token.
@@ -182,6 +199,12 @@ class DeviceManager:
         self._identified = {}
         self.mcp = MCPService(log_fn=self.log)
         self._visa_rm = None
+        # Set by shutdown(): once the station is closing, nothing may open a port
+        # again. The health check runs on its own thread, so a pass that is half way
+        # through discovery would otherwise reconnect an instrument seconds after its
+        # handle was closed - and that instrument then stays held until it is power
+        # cycled.
+        self._closing = False
 
     # -- discovery ------------------------------------------------------
 
@@ -199,8 +222,12 @@ class DeviceManager:
 
     def refresh_ports(self) -> dict:
         """Enumerate serial and VISA ports, skipping the ones already connected."""
+        if self._closing:
+            return {}
         resource_manager = self._resource_manager()
-        visa_ports = list(resource_manager.list_resources()) if resource_manager else []
+        visa_ports = ([resource for resource in resource_manager.list_resources()
+                       if not ASRL_RESOURCE.match(resource.strip())]
+                      if resource_manager else [])
 
         connected_ports = {adapter.port for adapter in self.adapters.values() if adapter.port}
         ports = {}
@@ -350,6 +377,10 @@ class DeviceManager:
 
     def connect_device(self, name: str, device_type: str, port: str, params: dict = None) -> bool:
         """Open one instrument under the name the step table uses."""
+        if self._closing:
+            self.log(f"[Devices] {name}: the station is closing, {port} left untouched",
+                     "WARNING")
+            return False
         params = params or dict(DEFAULT_PARAMS.get(device_type, {}))
         if not port:
             self.log(f"[Devices] {name}: no port to connect", "ERROR")
@@ -814,8 +845,23 @@ class DeviceManager:
         return True, detail
 
     def shutdown(self):
+        """Close every instrument; safe to call more than once.
+
+        Every exit path runs this - the window button, the event loop ending, an
+        exception escaping main() - because a USB-serial instrument whose handle is
+        still open is not reachable again until it is power cycled. After the first
+        call nothing is allowed to reopen a port (see _closing).
+        """
+        self._closing = True
         for name in list(self.adapters):
-            self.disconnect_device(name)
+            try:
+                self.disconnect_device(name)
+            except Exception as exc:
+                # Keep going: one instrument that refuses to close must not leave the
+                # others held.
+                self.log(f"[Devices] {name} could not be closed: {exc}", "ERROR")
+        self.adapters.clear()
+        self.types.clear()
         self.mcp.shutdown()
         if self._visa_rm:
             try:

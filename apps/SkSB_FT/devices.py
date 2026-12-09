@@ -39,53 +39,117 @@ except Exception:  # pragma: no cover - a rig without an MCP2221 still runs
 # UPS binary packet
 # ----------------------------------------------------------------------
 
-UPS_PACKET_FORMAT = "<31h"
+# One message is 112 bytes: 56 little-endian int16 words, the last of which is the
+# firmware version. The layout below is the one the SW 01_62.x firmware streams (the
+# order and the /100 scaling come from the test script the firmware team ships with it).
+# The version word is also what proves a read started on a frame boundary: a window
+# taken mid-message puts some other measurement there.
+UPS_PACKET_FORMAT = "<56h"
 UPS_PACKET_SIZE = struct.calcsize(UPS_PACKET_FORMAT)
 UPS_PACKET_FIELDS = (
-    "Vac_rms_raw", "Vpack_raw", "MB_BMS_fetsON", "sw_fault", "temp_BBchg_raw",
-    "Ibat_raw", "fet_status", "sw_fault_code", "Pac_avg_raw", "Vpack_BB_raw",
-    "bms_ok", "UPS_ST_raw", "Vhv_serial_raw", "Ibat_BB_raw", "Vlv_raw",
-    "temp_TF_raw", "max_cell_temp", "max_cell_temp_BB", "max_int_temp",
-    "max_int_temp_BB", "max_cell_volt_raw", "max_cell_volt_BB_raw",
-    "min_cell_volt_raw", "min_cell_volt_BB_raw", "soc", "safety_fault",
-    "bb_chg_status", "mb_nack_cntr", "i2ca_cntr", "p_usbc", "SW_ver_raw",
-)
+    "ac_v_raw", "mb_v_raw", "mb_fet_on", "bb_chg_stat", "bb_tchg_raw",
+    "mb_i_raw", "mb_cell_vmin_raw", "sw_fault_code", "ac_p_raw", "bb_v_raw",
+    "bms_ok", "state_raw", "vhv_raw", "bb_i_raw", "vlv_raw",
+    "mb_cell_vmax_raw", "mb_safety_stat", "mb_tint_raw", "bb_cell_vmax_raw",
+    "bb_cell_vmin_raw", "bb_cell_tmax_raw", "temp_bat_raw", "fg_ok",
+    "mb_cell_tmax_raw", "soc", "mb_safety_fault", "bb_tint_raw",
+    "temp_cn_raw", "temp_tf_raw", "p_usb_raw", "soh", "cycle_count",
+    "time_raw",
+) + tuple(f"mb_sn_{n}" for n in range(1, 12)) \
+  + tuple(f"ups_sn_{n}" for n in range(1, 12)) \
+  + ("sw_version",)
+
+# The firmware versions this station knows how to read. A frame that reports anything
+# else is refused by name rather than decoded as if it were this layout - a 31-word
+# frame read as 56 words still produces 56 plausible-looking numbers.
+UPS_SW_VERSION_MIN = 160
+UPS_SW_VERSION_MAX = 170
 
 UPS_PROCESSED_FIELDS = (
     "ups_state", "ups_ac_v", "ups_ac_p", "ups_mb_soc", "ups_mb_v", "ups_mb_i",
-    "ups_bb_v", "ups_bb_i", "ups_vlv", "ups_vhv", "ups_temp_tf", "ups_mb_tcell",
-    "ups_mb_tint", "ups_mb_vcellmax", "ups_mb_vcellmin", "ups_bb_tcell",
-    "ups_bb_tint", "ups_bb_vcellmax", "ups_bb_vcellmin",
+    "ups_bb_v", "ups_bb_i", "ups_vlv", "ups_vhv", "ups_temp_tf", "ups_temp_bat",
+    "ups_temp_cn", "ups_mb_tcell", "ups_mb_tint", "ups_mb_vcellmax",
+    "ups_mb_vcellmin", "ups_bb_tcell", "ups_bb_tint", "ups_bb_vcellmax",
+    "ups_bb_vcellmin", "ups_bb_tchg", "ups_mb_soh", "ups_mb_cycle_cnt",
+    "ups_mb_fet_on", "ups_bb_chg_status", "ups_p_usb", "ups_fg_ok",
+    "ups_bms_ok", "ups_fault_code", "ups_safety_fault", "ups_safety_stat",
+    "ups_mb_sn", "ups_ups_sn", "ups_sw_version",
 )
 
 UPS_READ_FIELDS = UPS_PACKET_FIELDS + UPS_PROCESSED_FIELDS
 
+# Two frames: whatever offset the read starts at, a whole one is inside the window.
+UPS_FRAME_WINDOW = UPS_PACKET_SIZE * 2
+
+# A stream that never yields a frame is not a UPS (or it is not streaming). Each
+# attempt costs one read timeout, so ten of them is a couple of seconds at worst.
+UPS_FRAME_ATTEMPTS = 10
+
+
+def _ups_ascii(words) -> str:
+    """An 11-word serial number field as text, without the padding."""
+    return struct.pack(f"<{len(words)}h", *words).decode("ascii", errors="replace") \
+        .rstrip("\x00\ufffd\xff").strip()
+
 
 def parse_ups_packet(data: bytes) -> dict:
-    """Decode a 62-byte UPS packet and expose raw and engineering-unit values."""
+    """Decode one 112-byte UPS message and expose raw and engineering-unit values.
+
+    Raises ValueError when the version word is not one this station understands,
+    which is also how a read that started mid-message is rejected.
+    """
     packet = dict(zip(UPS_PACKET_FIELDS, struct.unpack(UPS_PACKET_FORMAT, data)))
-    packet.update({
-        "ups_state": round(packet["UPS_ST_raw"] * 0.1, 1),
-        "ups_ac_v": round(packet["Vac_rms_raw"] * 0.1, 1),
-        "ups_ac_p": round(packet["Pac_avg_raw"] * 0.1, 1),
-        "ups_mb_soc": packet["soc"],
-        "ups_mb_v": round(packet["Vpack_raw"] * 0.1, 1),
-        "ups_mb_i": round(packet["Ibat_raw"] * 0.1, 1),
-        "ups_bb_v": round(packet["Vpack_BB_raw"] * 0.1, 1),
-        "ups_bb_i": round(packet["Ibat_BB_raw"] * 0.1, 1),
-        "ups_vlv": round(packet["Vlv_raw"] * 0.1, 1),
-        "ups_vhv": round(packet["Vhv_serial_raw"] * 0.00080566 * 400, 1),
-        "ups_temp_tf": round(packet["temp_TF_raw"] * 0.1, 1),
-        "ups_mb_tcell": round(packet["max_cell_temp"], 1),
-        "ups_mb_tint": round(packet["max_int_temp"], 1),
-        "ups_mb_vcellmax": round(packet["max_cell_volt_raw"] * 0.1, 1),
-        "ups_mb_vcellmin": round(packet["min_cell_volt_raw"] * 0.1, 1),
-        "ups_bb_tcell": round(packet["max_cell_temp_BB"], 1),
-        "ups_bb_tint": round(packet["max_int_temp_BB"], 1),
-        "ups_bb_vcellmax": round(packet["max_cell_volt_BB_raw"] * 0.1, 1),
-        "ups_bb_vcellmin": round(packet["min_cell_volt_BB_raw"] * 0.1, 1),
-    })
+    version = packet["sw_version"]
+    if not UPS_SW_VERSION_MIN <= version <= UPS_SW_VERSION_MAX:
+        raise ValueError(f"not a UPS frame: word 56 says SW version {version}, "
+                         f"expected {UPS_SW_VERSION_MIN}..{UPS_SW_VERSION_MAX}")
+
+    packet["ups_state"] = round(packet["state_raw"] * 0.1, 1)
+    packet["ups_ac_v"] = round(packet["ac_v_raw"] * 0.1, 1)
+    packet["ups_ac_p"] = round(packet["ac_p_raw"] * 0.1, 1)
+    packet["ups_mb_soc"] = packet["soc"]
+    packet["ups_mb_v"] = round(packet["mb_v_raw"] / 100, 2)
+    packet["ups_mb_i"] = round(packet["mb_i_raw"] / 100, 2)
+    packet["ups_bb_v"] = round(packet["bb_v_raw"] / 100, 2)
+    packet["ups_bb_i"] = round(packet["bb_i_raw"] / 100, 2)
+    packet["ups_vlv"] = round(packet["vlv_raw"] / 100, 2)
+    packet["ups_vhv"] = round(packet["vhv_raw"] * 0.00080566 * 400, 1)
+    packet["ups_temp_tf"] = round(packet["temp_tf_raw"] / 100, 2)
+    packet["ups_temp_bat"] = round(packet["temp_bat_raw"] / 100, 2)
+    packet["ups_temp_cn"] = round(packet["temp_cn_raw"] / 100, 2)
+    packet["ups_mb_tcell"] = round(packet["mb_cell_tmax_raw"] / 100, 2)
+    packet["ups_mb_tint"] = round(packet["mb_tint_raw"] / 100, 2)
+    packet["ups_mb_vcellmax"] = round(packet["mb_cell_vmax_raw"] / 100, 2)
+    packet["ups_mb_vcellmin"] = round(packet["mb_cell_vmin_raw"] / 100, 2)
+    packet["ups_bb_tcell"] = round(packet["bb_cell_tmax_raw"] / 100, 2)
+    packet["ups_bb_tint"] = round(packet["bb_tint_raw"] / 100, 2)
+    packet["ups_bb_vcellmax"] = round(packet["bb_cell_vmax_raw"] / 100, 2)
+    packet["ups_bb_vcellmin"] = round(packet["bb_cell_vmin_raw"] / 100, 2)
+    packet["ups_bb_tchg"] = round(packet["bb_tchg_raw"] / 100, 2)
+    packet["ups_mb_soh"] = packet["soh"]
+    packet["ups_mb_cycle_cnt"] = packet["cycle_count"]
+    packet["ups_mb_fet_on"] = packet["mb_fet_on"]
+    packet["ups_bb_chg_status"] = packet["bb_chg_stat"]
+    packet["ups_p_usb"] = packet["p_usb_raw"]
+    packet["ups_fg_ok"] = packet["fg_ok"]
+    packet["ups_bms_ok"] = packet["bms_ok"]
+    packet["ups_fault_code"] = packet["sw_fault_code"]
+    packet["ups_safety_fault"] = packet["mb_safety_fault"]
+    packet["ups_safety_stat"] = packet["mb_safety_stat"]
+    packet["ups_mb_sn"] = _ups_ascii([packet[f"mb_sn_{n}"] for n in range(1, 12)])
+    packet["ups_ups_sn"] = _ups_ascii([packet[f"ups_sn_{n}"] for n in range(1, 12)])
+    packet["ups_sw_version"] = version
     return packet
+
+
+def find_ups_packet(data: bytes):
+    """The first window in `data` that is a whole UPS message, or None."""
+    for offset in range(0, max(0, len(data) - UPS_PACKET_SIZE) + 1):
+        try:
+            return parse_ups_packet(bytes(data[offset:offset + UPS_PACKET_SIZE]))
+        except (struct.error, ValueError):
+            continue
+    return None
 
 
 # ----------------------------------------------------------------------
@@ -114,8 +178,18 @@ class SerialBackend:
                                    stopbits=serial.STOPBITS_ONE, timeout=self.timeout)
 
     def close(self):
-        if self._conn and self._conn.is_open:
-            self._conn.close()
+        # The handle is dropped before the close is attempted: a port whose USB device
+        # was yanked can throw out of close(), and a backend that kept the handle would
+        # report itself open for the rest of the session - a USB-serial instrument left
+        # that way only comes back after it is power cycled.
+        connection, self._conn = self._conn, None
+        if connection is None:
+            return
+        try:
+            if connection.is_open:
+                connection.close()
+        except Exception:
+            pass
 
     @property
     def is_open(self):
@@ -163,21 +237,19 @@ class SerialBackend:
                 f"Unknown UPS data field '{field_name}'. "
                 f"Expected one of: {', '.join(UPS_READ_FIELDS)}")
 
-        while True:
+        for _attempt in range(UPS_FRAME_ATTEMPTS):
             if should_abort and should_abort():
                 return None
 
             self._conn.reset_input_buffer()
-            data = self._conn.read(UPS_PACKET_SIZE)
-            if len(data) < UPS_PACKET_SIZE:
-                continue
+            data = self._conn.read(UPS_FRAME_WINDOW)
+            packet = find_ups_packet(data)
+            if packet is not None:
+                return packet[field_name]
 
-            try:
-                packet = parse_ups_packet(data)
-            except struct.error:
-                continue
-
-            return packet[field_name]
+        raise RuntimeError(
+            f"no UPS frame arrived; the port is streaming something whose version "
+            f"word is not {UPS_SW_VERSION_MIN}..{UPS_SW_VERSION_MAX}")
 
 
 class VisaBackend:
@@ -216,9 +288,15 @@ class VisaBackend:
             self._conn.timeout = self._timeout_ms
 
     def close(self):
-        if self._conn:
-            self._conn.close()
-        self._conn = None
+        # Same rule as the serial backend: the session is forgotten first, so a close
+        # that throws cannot leave this backend claiming to be open.
+        connection, self._conn = self._conn, None
+        if connection is None:
+            return
+        try:
+            connection.close()
+        except Exception:
+            pass
 
     @property
     def is_open(self):

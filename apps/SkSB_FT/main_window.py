@@ -73,6 +73,22 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         """Stop the health check and close the devices before exiting."""
-        self.station.shutdown()
+        self.shutdown_station()
         self.log_tab.add_entry("Application", "Closing", "")
         event.accept()
+
+    def shutdown_station(self):
+        """Release every instrument port, whichever way the application is leaving.
+
+        closeEvent covers the window button; main() calls this again when the event
+        loop ends or an exception escapes, because a USB-serial instrument whose
+        handle survived the session only answers again after it is power cycled.
+        Station.shutdown() is idempotent, so the extra calls cost nothing.
+        """
+        try:
+            self.station.shutdown()
+        except Exception:
+            # Nothing left to report to and nothing to recover: raising here would
+            # leave the remaining instruments held, which is the one outcome that
+            # needs a power cycle to clear.
+            pass

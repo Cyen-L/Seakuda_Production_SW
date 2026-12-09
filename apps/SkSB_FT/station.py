@@ -140,6 +140,7 @@ class Station(QObject):
         self._active_run = None
         self._run_active = threading.Event()
         self._monitor = None
+        self._shutdown_done = False
         self._last_flush_error = None
         # An FT-Eng build switches program from the screen; an operator build keeps
         # whatever its variant.ini names.
@@ -379,8 +380,22 @@ class Station(QObject):
         return True
 
     def shutdown(self):
+        """Stop the threads and close every instrument; safe to call more than once.
+
+        Called from the window's closeEvent, and again from main() on the way out, so
+        the second call has to be a no-op rather than a second round of closes.
+        """
+        if self._shutdown_done:
+            return
+        self._shutdown_done = True
         if self._monitor is not None:
             self._monitor.stop()
+            if self._monitor.isRunning():
+                # A pass blocked in an instrument read outlives its wait. The ports are
+                # closed under it, and the manager refuses to open one again.
+                self.log_entry.emit(
+                    "Application", "Health check still running",
+                    "an instrument read did not return; the devices are closed anyway")
             self._monitor = None
         self._flush_timer.stop()
         # Answer whatever the run is asking before stopping it, or the runner thread

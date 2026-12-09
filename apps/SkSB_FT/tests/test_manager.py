@@ -6,6 +6,7 @@ stubs, so the cost of a check is counted instead of waited for.
 Run with:  python tests/test_manager.py
 """
 import os
+import struct
 import sys
 import time
 
@@ -93,6 +94,32 @@ class _Patched:
         DeviceManager._probe_serial_port = self._probe
         manager.pyvisa = self._pyvisa
         return False
+
+
+class _ClosableAdapter:
+    """A connected instrument that records how many times it was closed."""
+
+    def __init__(self, name, port=None):
+        self.name = name
+        self.port = port
+        self.closed = 0
+
+    def close(self):
+        self.closed += 1
+        self.port = None
+
+
+class _StubVisa:
+    """A VISA resource manager that lists resources and opens none of them."""
+
+    def __init__(self, resources):
+        self._resources = list(resources)
+
+    def list_resources(self):
+        return list(self._resources)
+
+    def open_resource(self, resource, **_kwargs):
+        raise OSError(f"{resource} is not an instrument in this test")
 
 
 def _manager():
@@ -482,6 +509,77 @@ def test_both_usb_boards_are_recognised_by_their_ids():
     assert devices._type_for_port({'vid': 0x1A86, 'pid': 0x55D3}) == "LCD"
 
 
+def test_shutdown_closes_every_connected_instrument():
+    """Closing the application has to release each port exactly once."""
+    devices = _manager()
+    first = _ClosableAdapter("DMM1", "COM3")
+    second = _ClosableAdapter("PSU1", "COM4")
+    devices.adapters = {"DMM1": first, "PSU1": second}
+    devices.types = {"DMM1": "DMM", "PSU1": "PSU"}
+
+    devices.shutdown()
+    devices.shutdown()
+
+    assert first.closed == 1, first.closed
+    assert second.closed == 1, second.closed
+    assert devices.adapters == {}
+
+
+def test_a_port_is_not_reopened_once_the_station_is_closing():
+    """A health-check pass still running must not take a port back after shutdown."""
+    devices = _manager()
+    devices.shutdown()
+
+    assert devices.connect_device("DMM1", "DMM", "COM3") is False
+    assert devices.adapters == {}
+    assert devices.refresh_ports() == {}
+
+
+def test_a_serial_handle_is_dropped_even_when_close_throws():
+    """A port whose device was unplugged can throw out of close(); the handle must go."""
+    from devices import SerialBackend
+
+    class _RefusingPort:
+        is_open = True
+
+        def close(self):
+            raise OSError("the device is gone")
+
+    backend = SerialBackend("COM3")
+    backend._conn = _RefusingPort()
+
+    backend.close()
+
+    assert backend._conn is None
+    assert backend.is_open is False
+
+
+def test_a_visa_asrl_alias_is_not_a_device_of_its_own():
+    """ASRL23 is COM19 seen through VISA; listing both counts one meter twice."""
+    with _Patched([_PortInfo("COM19")],
+                  reply="GWInstek,GPM-8213,GEZ873356") as patched:
+        manager.pyvisa = object()
+        devices = _manager()
+        devices._visa_rm = _StubVisa(["ASRL23::INSTR", "ASRL56::INSTR",
+                                      "USB0::0x1AB1::0x09C4::DM1::INSTR"])
+        ports = devices.refresh_ports()
+
+        assert "ASRL23::INSTR" not in ports, ports
+        assert "ASRL56::INSTR" not in ports, ports
+        assert "USB0::0x1AB1::0x09C4::DM1::INSTR" in ports, ports
+        assert "COM19" in ports, ports
+
+
+def test_the_power_meter_is_a_pwa_and_a_load_is_an_eld():
+    """GPM-8213 is what a program calls PWA; the IT87xx that takes FUNC POW is ELD."""
+    devices = _manager()
+
+    assert devices._type_for_port({'manufacturer': 'GWInstek',
+                                   'model': 'GPM-8213'}) == "PWA"
+    assert devices._type_for_port({'manufacturer': 'ITECH Ltd.',
+                                   'model': 'IT8701'}) == "ELD"
+
+
 def test_a_ch343_port_can_serve_the_lcd_or_the_relay_board():
     """One id, two rigs: the CH343 is the LCD on a Functional rig, the relay on PCBA."""
     devices = _manager()
@@ -499,6 +597,141 @@ def test_a_port_serves_only_the_types_its_ids_name():
 
     assert devices._find_port_for_type("LCD_DATA") == "COM41"
     assert devices._find_port_for_type("RLB") is None
+
+
+# One real 112-byte message captured from the 901050 bench (UPS SW 01_62):
+# 118.9 V AC, 46.33 V pack, SOC 96, state 1.4, MB SN 905021031112612000101.
+UPS_SAMPLE_MESSAGE = bytes.fromhex(
+    "a5 04 19 12 01 00 00 00 3c 0f e6 ff 4a 01 00 00"
+    "18 00 88 05 01 00 0e 00 c5 08 00 00 fb 11 4b 01"
+    "00 00 ac 0c 62 01 61 01 7a 0c 56 0b 01 00 c6 0b"
+    "60 00 00 00 ac 0c f4 0c 84 0e 3b 00 64 00 01 00"
+    "b5 06 39 30 35 30 32 31 30 33 31 31 31 32 36 31"
+    "32 30 30 30 31 30 31 00 ff ff ff ff ff ff ff ff"
+    "ff ff ff ff ff ff ff ff ff ff ff ff ff ff a2 00")
+
+
+class _UpsStreamPort:
+    """A fake UPS port that hands out preset chunks, one per read()."""
+
+    is_open = True
+
+    def __init__(self, chunks):
+        self._chunks = list(chunks)
+        self.resets = 0
+
+    def reset_input_buffer(self):
+        self.resets += 1
+
+    def read(self, _n=256):
+        if not self._chunks:
+            return b""
+        return self._chunks.pop(0)
+
+    def close(self):
+        self.is_open = False
+
+
+def _ups_message_with_soc(soc):
+    """The captured message with its SOC word replaced."""
+    values = list(struct.unpack(devices_module.UPS_PACKET_FORMAT, UPS_SAMPLE_MESSAGE))
+    values[devices_module.UPS_PACKET_FIELDS.index("soc")] = soc
+    return struct.pack(devices_module.UPS_PACKET_FORMAT, *values)
+
+
+def test_a_ups_message_decodes_with_the_firmware_scaling():
+    """The 56-word layout: volts in centi-volts, temperatures in centi-degrees."""
+    from devices import parse_ups_packet
+
+    packet = parse_ups_packet(UPS_SAMPLE_MESSAGE)
+
+    assert packet["ups_ac_v"] == 118.9, packet["ups_ac_v"]
+    assert packet["ups_state"] == 1.4, packet["ups_state"]
+    assert packet["ups_mb_soc"] == 96, packet["ups_mb_soc"]
+    assert packet["ups_mb_v"] == 46.33, packet["ups_mb_v"]
+    assert packet["ups_vlv"] == 46.03, packet["ups_vlv"]
+    assert packet["ups_mb_vcellmax"] == 3.31, packet["ups_mb_vcellmax"]
+    assert packet["ups_temp_cn"] == 33.16, packet["ups_temp_cn"]
+    assert packet["ups_sw_version"] == 162, packet["ups_sw_version"]
+    assert packet["ups_mb_sn"] == "905021031112612000101", packet["ups_mb_sn"]
+
+
+def test_a_ups_read_takes_the_frame_out_of_a_misaligned_window():
+    """A window that starts mid-message must not be decoded as if it were a frame."""
+    from devices import SerialBackend
+
+    message = UPS_SAMPLE_MESSAGE
+    misaligned = message[30:] + message
+    backend = SerialBackend("COM21")
+    backend._conn = _UpsStreamPort([misaligned])
+
+    assert backend.read_ups_value("ups_mb_soc") == 96
+
+
+def test_a_ups_read_retries_until_a_frame_arrives():
+    """An empty or garbage window costs one attempt, not a wrong measurement."""
+    from devices import SerialBackend
+
+    backend = SerialBackend("COM21")
+    backend._conn = _UpsStreamPort([b"", b"\xff" * devices_module.UPS_FRAME_WINDOW,
+                                    _ups_message_with_soc(42)])
+
+    assert backend.read_ups_value("ups_mb_soc") == 42
+
+
+def test_a_ups_port_that_never_streams_a_frame_is_an_error():
+    """Garbage must fail the step loudly, not read out as a plausible voltage."""
+    from devices import SerialBackend
+
+    backend = SerialBackend("COM21")
+    backend._conn = _UpsStreamPort(
+        [b"\xff" * devices_module.UPS_FRAME_WINDOW] * devices_module.UPS_FRAME_ATTEMPTS)
+
+    try:
+        backend.read_ups_value("soc")
+    except RuntimeError as exc:
+        assert "version word" in str(exc), exc
+    else:
+        raise AssertionError("a port that never sends a frame must raise")
+
+
+def test_a_frame_without_the_sw_01_62_version_word_is_refused():
+    """Only the SW 01_62.x layout is read; anything else fails instead of decoding."""
+    from devices import parse_ups_packet
+
+    without_version = bytes(UPS_SAMPLE_MESSAGE[:110]) + b"\x00\x00"
+
+    try:
+        parse_ups_packet(without_version)
+    except ValueError as exc:
+        assert "SW version" in str(exc), exc
+    else:
+        raise AssertionError("a frame without the SW 01_62 version word must be refused")
+
+
+def test_the_ups_packet_port_is_found_by_its_adapter_chip():
+    """The UPS streams its packets through an FTDI port, so an FTDI port serves UPS too."""
+    devices = _manager()
+    devices.available_ports = {'COM21': {'vid': 0x0403, 'pid': 0x6001}}
+
+    assert devices._types_from_vid_pid({'vid': 0x0403, 'pid': 0x6001}) == ("LCD", "UPS")
+    assert devices._find_port_for_type("UPS") == "COM21"
+    assert devices._find_port_for_type("LCD") == "COM21"
+
+
+def test_the_ups_health_check_never_writes_to_its_packet_stream():
+    """UPS answers *IDN? with the next binary frame, so the check must send nothing."""
+    from devices import DeviceAdapter
+
+    adapter = DeviceAdapter("UPS", "FTDI", "FT232R", "A50285BIA", identify=False)
+    backend = _StubBackend()
+    adapter._backend = backend
+    adapter.port = "COM21"
+
+    connected, detail = adapter.probe()
+
+    assert connected, detail
+    assert backend.writes == []
 
 
 def test_a_devices_line_declares_a_type_the_name_cannot():
@@ -769,7 +1002,19 @@ if __name__ == '__main__':
     test_the_general_serial_controller_is_a_known_type()
     test_the_voltage_controller_is_recognised_by_its_usb_ids()
     test_both_usb_boards_are_recognised_by_their_ids()
+    test_shutdown_closes_every_connected_instrument()
+    test_a_port_is_not_reopened_once_the_station_is_closing()
+    test_a_serial_handle_is_dropped_even_when_close_throws()
+    test_a_visa_asrl_alias_is_not_a_device_of_its_own()
+    test_the_power_meter_is_a_pwa_and_a_load_is_an_eld()
     test_a_ch343_port_can_serve_the_lcd_or_the_relay_board()
+    test_the_ups_packet_port_is_found_by_its_adapter_chip()
+    test_a_ups_message_decodes_with_the_firmware_scaling()
+    test_a_ups_read_takes_the_frame_out_of_a_misaligned_window()
+    test_a_ups_read_retries_until_a_frame_arrives()
+    test_a_ups_port_that_never_streams_a_frame_is_an_error()
+    test_a_frame_without_the_sw_01_62_version_word_is_refused()
+    test_the_ups_health_check_never_writes_to_its_packet_stream()
     test_a_port_serves_only_the_types_its_ids_name()
     test_a_devices_line_declares_a_type_the_name_cannot()
     test_a_bound_token_is_connected_on_its_own_port()
