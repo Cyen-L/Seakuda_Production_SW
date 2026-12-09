@@ -74,6 +74,332 @@ CREATE TABLE public.battery_spec (
 
 
 --
+-- Name: bi_detail; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.bi_detail (
+    bi_result_id bigint NOT NULL,
+    sampled_at timestamp with time zone NOT NULL,
+    phase character varying(32),
+    cycle integer,
+    run_status character varying(32),
+    battery_voltage numeric(6,2),
+    battery_current numeric(6,2),
+    soc smallint,
+    internal_temp numeric(5,2),
+    max_cell_temp numeric(5,2),
+    fet_status integer,
+    bms_status integer,
+    stack_voltage numeric(6,2),
+    cell_max integer,
+    cell_min integer,
+    fcc integer,
+    rc integer,
+    gauging_status integer,
+    fc boolean,
+    fd boolean,
+    vdq boolean,
+    edv2 boolean,
+    edv1 boolean,
+    edv0 boolean,
+    fccx boolean,
+    bms_cycle_count integer,
+    soh smallint,
+    fw_flags integer,
+    charger_status integer
+);
+
+
+--
+-- Name: TABLE bi_detail; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.bi_detail IS 'One row per sample of a Burn-In run: the moment plus every reading the software logged at it. Keyed by (bi_result_id, sampled_at) rather than a sequence number because the samples are not on a fixed grid - the measured gaps in the first run are mostly 5 s but include 1, 6, 7 and 24 s - and time is the order they are read in. Two samples at the same instant is a fault in the software: the key makes that insert fail loudly instead of silently dropping one. Every reading is nullable: the software logs blanks for a value it could not read (3-4 rows per 200 in the first run).';
+
+
+--
+-- Name: COLUMN bi_detail.sampled_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.sampled_at IS 'When this sample was taken, as the software logged it (local wall clock, Asia/Kuala_Lumpur).';
+
+
+--
+-- Name: COLUMN bi_detail.phase; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.phase IS 'What the rack was doing, as the software names it - charge / idle in the first run. No CHECK: the vocabulary is the software''s, see the file header.';
+
+
+--
+-- Name: COLUMN bi_detail.cycle; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.cycle IS 'The software''s cycle number within the run, 0-based; the rack is set to repeat the charge/discharge sequence 4 times. No CHECK - the repeat count is a setting in the BI software, not a fact about this table.';
+
+
+--
+-- Name: COLUMN bi_detail.run_status; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.run_status IS 'The run''s state at this sample (RUNNING / IDLE in the first run). Named run_status because the CSV column is just "status" and four other columns carry a status of their own.';
+
+
+--
+-- Name: COLUMN bi_detail.battery_voltage; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.battery_voltage IS 'Pack voltage at the terminals, in V (CSV: vbat_V).';
+
+
+--
+-- Name: COLUMN bi_detail.battery_current; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.battery_current IS 'Pack current in A (CSV: ibat_A), signed as the software logs it - positive while charging in the first run.';
+
+
+--
+-- Name: COLUMN bi_detail.soc; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.soc IS 'BMS state of charge, in % (CSV: soc_pct).';
+
+
+--
+-- Name: COLUMN bi_detail.internal_temp; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.internal_temp IS 'BMS internal temperature, in degC (CSV: int_temp_C).';
+
+
+--
+-- Name: COLUMN bi_detail.max_cell_temp; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.max_cell_temp IS 'Highest cell temperature, in degC (CSV: max_cell_temp_C).';
+
+
+--
+-- Name: COLUMN bi_detail.fet_status; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.fet_status IS 'BMS FET status word, decimal as the software writes it (5 in the first run). What the bits mean is in the software''s data dictionary.';
+
+
+--
+-- Name: COLUMN bi_detail.bms_status; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.bms_status IS 'BMS battery-status word, decimal (1416 in the first run). The fc / fd / vdq / edv2 / edv1 / edv0 / fccx flags are decoded from it; both forms are kept because the software reports both.';
+
+
+--
+-- Name: COLUMN bi_detail.stack_voltage; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.stack_voltage IS 'Stack voltage reported by the BMS, in V (CSV: stack_V). Not the same reading as battery_voltage - 46.35 vs 45.91 in the first run - so neither is derivable from the other.';
+
+
+--
+-- Name: COLUMN bi_detail.cell_max; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.cell_max IS 'Highest cell voltage, in mV (CSV: cell_max_mV).';
+
+
+--
+-- Name: COLUMN bi_detail.cell_min; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.cell_min IS 'Lowest cell voltage, in mV (CSV: cell_min_mV).';
+
+
+--
+-- Name: COLUMN bi_detail.fcc; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.fcc IS 'Full-charge capacity, in mAh (CSV: fcc_mAh).';
+
+
+--
+-- Name: COLUMN bi_detail.rc; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.rc IS 'Remaining capacity, in mAh (CSV: rc_mAh).';
+
+
+--
+-- Name: COLUMN bi_detail.gauging_status; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.gauging_status IS 'BMS gauging-status word (CSV: gauging_status, logged as hex like 0x0040 and stored as the number).';
+
+
+--
+-- Name: COLUMN bi_detail.fc; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.fc IS 'BMS flag, TRUE when the CSV logged 1 (FC); NULL when nothing was logged.';
+
+
+--
+-- Name: COLUMN bi_detail.fd; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.fd IS 'BMS flag, TRUE when the CSV logged 1 (FD); NULL when nothing was logged.';
+
+
+--
+-- Name: COLUMN bi_detail.vdq; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.vdq IS 'BMS flag, TRUE when the CSV logged 1 (VDQ); NULL when nothing was logged.';
+
+
+--
+-- Name: COLUMN bi_detail.edv2; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.edv2 IS 'BMS flag, TRUE when the CSV logged 1 (EDV2); NULL when nothing was logged.';
+
+
+--
+-- Name: COLUMN bi_detail.edv1; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.edv1 IS 'BMS flag, TRUE when the CSV logged 1 (EDV1); NULL when nothing was logged.';
+
+
+--
+-- Name: COLUMN bi_detail.edv0; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.edv0 IS 'BMS flag, TRUE when the CSV logged 1 (EDV0); NULL when nothing was logged.';
+
+
+--
+-- Name: COLUMN bi_detail.fccx; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.fccx IS 'BMS flag, TRUE when the CSV logged 1 (FCCX); NULL when nothing was logged.';
+
+
+--
+-- Name: COLUMN bi_detail.bms_cycle_count; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.bms_cycle_count IS 'The BMS''s own cycle counter (CSV: cc), as opposed to cycle - the rack''s cycle number within this run.';
+
+
+--
+-- Name: COLUMN bi_detail.soh; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.soh IS 'BMS state of health, in % (CSV: soh_pct).';
+
+
+--
+-- Name: COLUMN bi_detail.fw_flags; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.fw_flags IS 'BMS firmware-flags word (CSV: fw_flags, logged as hex like 0x001 and stored as the number).';
+
+
+--
+-- Name: COLUMN bi_detail.charger_status; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_detail.charger_status IS 'Charger status code as logged (CSV: charge_stat, 4 while charging); blank in the first rows of the first run, hence nullable.';
+
+
+--
+-- Name: bi_result; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.bi_result (
+    id bigint NOT NULL,
+    employee_id character varying(255),
+    item_id bigint NOT NULL,
+    produced_time timestamp with time zone NOT NULL,
+    finished_at timestamp with time zone,
+    pass boolean NOT NULL,
+    bi_version character varying(32),
+    produced_on date GENERATED ALWAYS AS (((produced_time AT TIME ZONE 'Asia/Kuala_Lumpur'::text))::date) STORED
+);
+
+
+--
+-- Name: TABLE bi_result; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.bi_result IS 'One Burn-In run on a unit: overall PASS/FAIL with who, when it started and finished. A unit may be run again (re-test after repair), so item_id is not unique - the key is (item_id, produced_time). The samples are in bi_detail. Written by the Burn-In software outside this repository, once per run, after the run ends.';
+
+
+--
+-- Name: COLUMN bi_result.employee_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_result.employee_id IS 'employee.id (the badge number) of the operator who ran the rack. Not employee.name - names repeat. NULL when the software has no operator signed in.';
+
+
+--
+-- Name: COLUMN bi_result.item_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_result.item_id IS 'item.id of the unit under test. The software prints its own serial; the item row is the only trustworthy link (same reason as ft_result.item_id).';
+
+
+--
+-- Name: COLUMN bi_result.produced_time; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_result.produced_time IS 'Run start, local wall clock (Asia/Kuala_Lumpur), like every timestamp here. Half of the idempotency key with item_id: re-sending a run must find this row and skip, not insert a second one. No DEFAULT on purpose - the software knows when its run started, the database does not.';
+
+
+--
+-- Name: COLUMN bi_result.finished_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_result.finished_at IS 'Run end. NULL means the run did not finish (aborted, or still running) - the software writes this together with pass, so a finished row always carries both.';
+
+
+--
+-- Name: COLUMN bi_result.pass; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_result.pass IS 'Overall verdict of the run. NOT NULL with no default, unlike ft_result.pass: the row is written once, after the run, and a default of FALSE would record an unfinished run as a failure.';
+
+
+--
+-- Name: COLUMN bi_result.bi_version; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_result.bi_version IS 'The BI software''s own version string (e.g. 2.0.1) as that software reports it. Deliberately not revision_ver: BI is built and released outside this repository, so its builds are not rows of the revision ledger - which is keyed by station and has no "bi" station. Text, because that software versions itself its own way.';
+
+
+--
+-- Name: COLUMN bi_result.produced_on; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.bi_result.produced_on IS 'Local production date; group daily reports by this, not by produced_time::date. The run''s *start* date: a run that starts 23:00 and ends 07:00 belongs to the day it started.';
+
+
+--
+-- Name: bi_result_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.bi_result ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.bi_result_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: bom_line; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -983,6 +1309,22 @@ ALTER TABLE ONLY public.battery_spec
 
 
 --
+-- Name: bi_detail bi_detail_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bi_detail
+    ADD CONSTRAINT bi_detail_pkey PRIMARY KEY (bi_result_id, sampled_at);
+
+
+--
+-- Name: bi_result bi_result_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bi_result
+    ADD CONSTRAINT bi_result_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: bom_line bom_line_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1167,6 +1509,14 @@ ALTER TABLE ONLY public.serial_rule
 
 
 --
+-- Name: bi_result uq_bi_result_item_time; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bi_result
+    ADD CONSTRAINT uq_bi_result_item_time UNIQUE (item_id, produced_time);
+
+
+--
 -- Name: ft_result uq_ft_result_item_time; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1220,6 +1570,34 @@ ALTER TABLE ONLY public.wd_result
 
 ALTER TABLE ONLY public.work_order
     ADD CONSTRAINT work_order_pkey1 PRIMARY KEY (id);
+
+
+--
+-- Name: idx_bi_result_employee; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_bi_result_employee ON public.bi_result USING btree (employee_id);
+
+
+--
+-- Name: idx_bi_result_item; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_bi_result_item ON public.bi_result USING btree (item_id);
+
+
+--
+-- Name: idx_bi_result_produced_on; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_bi_result_produced_on ON public.bi_result USING btree (produced_on);
+
+
+--
+-- Name: idx_bi_result_produced_time; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_bi_result_produced_time ON public.bi_result USING btree (produced_time);
 
 
 --
@@ -1458,6 +1836,30 @@ ALTER TABLE ONLY public.composition
 
 ALTER TABLE ONLY public.battery_spec
     ADD CONSTRAINT fk_battery_spec_model FOREIGN KEY (model_id, kind) REFERENCES public.model(id, kind) ON DELETE CASCADE;
+
+
+--
+-- Name: bi_detail fk_bi_detail_bi_result; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bi_detail
+    ADD CONSTRAINT fk_bi_detail_bi_result FOREIGN KEY (bi_result_id) REFERENCES public.bi_result(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: bi_result fk_bi_result_employee; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bi_result
+    ADD CONSTRAINT fk_bi_result_employee FOREIGN KEY (employee_id) REFERENCES public.employee(id) ON DELETE SET NULL;
+
+
+--
+-- Name: bi_result fk_bi_result_item; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bi_result
+    ADD CONSTRAINT fk_bi_result_item FOREIGN KEY (item_id) REFERENCES public.item(id) ON DELETE CASCADE;
 
 
 --

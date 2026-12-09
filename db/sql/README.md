@@ -12,7 +12,7 @@
 # 1) 建库
 sudo -u postgres createdb production_db
 
-# 2) 表结构 —— 16 张表 + 1 个视图（model_battery）
+# 2) 表结构 —— 18 张业务表 + 1 个视图（model_battery）
 sudo -u postgres psql -d production_db -f db/sql/schema.sql
 
 # 3) 主数据 —— 型号 / BOM / 员工 / 工单
@@ -58,13 +58,13 @@ composition / 各结果表）故意不在 seed 里**，重建出来就是干净�
 
 | 文件 | 用途 | 什么时候用 |
 |---|---|---|
-| `schema.sql` | 全库结构（16 张表 + 视图 `model_battery`，权威 DDL，**生成的，别手改**） | 建新库 |
+| `schema.sql` | 全库结构（18 张业务表 + 视图 `model_battery`，权威 DDL，**生成的，别手改**） | 建新库 |
 | `regenerate_schema.py` | 重新生成 `schema.sql`（pg_dump 输出 → 去掉 `legacy_*` 与 psql 元命令） | 改完结构之后 |
 | `import_ft_csvs.py` | 把 `temp/` 下测试程序导出的 CSV 导成 `ft_result` / `ft_detail` | 一次性；导入前 `ft_result` 必须是空的 |
 | `seed_master_data.sql` | 主数据：model / bom_line / employee / work_order | 建新库 |
 | `seed_revisions.sql` | 首批 5 条 revision 台账（BS/PC/WD/FT/HP 各 ver=1，含 fingerprint 与 changes），幂等 | 跑完 revision_migration.sql 之后 |
 | `grant_app_privileges.sql` | 给 `seakuda` 授权（含 `ALTER DEFAULT PRIVILEGES`） | 建新库 / 加表之后 |
-| `station_roles.sql` | 六个工站各一个最小权限角色 `seakuda_bs/pc/wd/hp/bc/ft`（每站只读、只写自己用到的表；只有 `seakuda_wd` 拿到 `wd_result` 的 UPDATE 与 `wd_detail` 的 DELETE）；`SkSB_Main` 继续用宽权限的 `seakuda` | 收紧工站权限时 |
+| `station_roles.sql` | 六个工站各一个最小权限角色 `seakuda_bs/pc/wd/hp/bc/ft`（每站只读、只写自己用到的表；只有 `seakuda_wd` 拿到 `wd_result` 的 UPDATE 与 `wd_detail` 的 DELETE），外加外部 Burn-In 软件的 `seakuda_bi`（只能读 `employee/item/bi_result`、写 `bi_result/bi_detail`，无 UPDATE/DELETE）；`SkSB_Main` 继续用宽权限的 `seakuda` | 收紧工站权限时 / 加 BI 之后 |
 | `preflight_checks.sql` | 只读数据预检（迁移前 / 改完主数据后都能跑；第 7 条会报出库里遗留的测试行） | 排障 / 做迁移前 |
 | `dashboard_readonly_role.sql` | 看板只读角色 `dash_ro` | 装 Metabase / Grafana 时 |
 | `ops_metrics.sql` | 趋势指标表（供 Grafana 画曲线） | 同上 |
@@ -127,6 +127,11 @@ ft_detail_response_text_migration.sql  ft_detail.response 由 varchar(255) 放�
                                      PCBA 程序第 21 步烧录固件时，Response 是
                                      STM32CubeProgrammer 的完整控制台日志（约 1.6 KB）。
                                      只放宽类型、不动存量行                        ✅ 已执行
+burn_in_tables_migration.sql         Burn-In 站（外部软件直连，不在本仓库）：建
+                                     bi_result / bi_detail。详情行按 (bi_result_id,
+                                     sampled_at) 存，取值域（phase/run_status/各状态字）
+                                     故意不加 CHECK，由 BI 软件的数据字典定义；
+                                     对外接口说明见 db/docs/burn_in_feed.md      ✅ 已执行
 ```
 
 导完 CSV 之后（`ft_result` 必须是空的，脚本自己会检查）：
@@ -149,6 +154,6 @@ python db/sql/regenerate_schema.py /tmp/schema_dump.sql
 `part` / `battery_model` / `product` / `product_part` / `product_subassembly` 九张表
 改名为 `legacy_*` 保留（回滚用）。**2026-10-20 已被 `drop_legacy_tables_migration.sql`
 整批 DROP**（删前导出了 6 张非空表共 87 行到 `backups/legacy_before_drop_20261020/`），
-所以库内现在只有 18 张表 + 视图 `model_battery`。
+所以库内现在只有 20 张表 + 视图 `model_battery`。
 
 变更史与决策理由见根目录 `README.md` §5 / §6；交接细节见 `db/docs/PROJECT_NOTES.txt`。

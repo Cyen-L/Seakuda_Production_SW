@@ -165,15 +165,19 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   ops_setup.md             运维基建：备份三层 / WAL 归档 / chrony 对时 / 参数
   dashboards_setup.md      看板部署：Windows 装 Grafana + Metabase、连库、导入
   battery_model_proposal.md 电池型号拆分的设计依据（**已实施**，随后又被 item 化取代）
+  burn_in_feed.md          Burn-In 结果入库的**对外接口说明**（英文，给维护 BI 软件的同事：
+                           连接与时区、两张表逐列映射、事务式写法、待确认口径）
 
 【db/sql/】  （要建/重建库看 db/sql/README.md，那里有实测过的五步）
   README.md                脚本索引 + 从零重建步骤
-  schema.sql               全库结构（16 张表 + 1 个视图，权威 DDL；**生成的，别手改**）
+  schema.sql               全库结构（18 张业务表 + 1 个视图，权威 DDL；**生成的，别手改**）
   regenerate_schema.py     重新生成 schema.sql（pg_dump 输出 → 去掉 legacy_* 与 psql 元命令）
   seed_master_data.sql     主数据：model / bom_line / employee / work_order
                            （**不含**生产数据）
   grant_app_privileges.sql 给应用角色 seakuda 授权（ALL TABLES + 默认权限）      ✅
   station_roles.sql        六个工站各一个最小权限角色 seakuda_bs/pc/wd/hp/bc/ft     ✅
+                           ＋ 外部 Burn-In 软件的 seakuda_bi（只读 employee/item/bi_result，
+                           只写 bi_result/bi_detail，无 UPDATE/DELETE）              ⬜
                            （2026-10-15 已建号 + 设口令，自检 0 行；每站只读、只写自己代码
                            真正用到的表，逐条 GRANT 都注明对应文件行号；只有 seakuda_wd 拿到
                            wd_result 的 UPDATE 与 wd_detail 的 DELETE；SkSB_Main 是通用表
@@ -192,6 +196,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
      serial_rule_and_dates_migration.sql / bs_result_missing_cells_note.sql /
      model_battery_view_migration.sql
      ft_tables_migration.sql  建 ft_result / ft_detail（DROP 掉空的 fc_*）        ✅
+     burn_in_tables_migration.sql  建 bi_result / bi_detail（外部 Burn-In 软件直连） ⬜
 
 【db/ops/】
   deploy_ops.sh            一键部署 备份/WAL归档/监控（自包含）      ✅已运行
@@ -256,12 +261,13 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
     sudo -u postgres psql -d production_db < xxx.sql
 
 ================================================================================
-4. 当前库结构（24 张表 + 1 个视图）
+4. 当前库结构（26 张表 + 1 个视图）
 ================================================================================
-表数口径（2026-11-23 从 schema.sql 数出）：
-    16 张业务表    model / bom_line / employee / work_order / revision / item /
+表数口径（2026-12-09 从 schema.sql 数出）：
+    18 张业务表    model / bom_line / employee / work_order / revision / item /
                    composition / bs_result / pc_result / pc_image / wd_result /
-                   wd_detail / ft_result / ft_detail / hp_result / hp_detail
+                   wd_detail / ft_result / ft_detail / hp_result / hp_detail /
+                   bi_result / bi_detail
      6 张运维表    ops_metrics / ops_backup_health / ops_query_calls / ops_os_metrics /
                    ops_host_state / ops_station_state（后者等跳板机换上新探针后删除）
      2 张待删      battery_spec / serial_rule —— 应用已改读 shared/，
@@ -323,8 +329,9 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                   再装进别的成品。部分唯一索引 uq_composition_live 保证一个件同一
                   时刻只在一个成品里
 
-结果（bs/pc/wd 按电池序列号、hp 按成品序列号、ft 按 item.id；一测定终身 = UNIQUE；
-     后五张表都有 revision_ver：这一行是在哪个发布下测出来的，NULL = 该机制上线前的历史行）
+结果（bs/pc/wd 按电池序列号、hp 按成品序列号、ft 与 bi 按 item.id；一测定终身 = UNIQUE；
+     后五张表都有 revision_ver：这一行是在哪个发布下测出来的，NULL = 该机制上线前的历史行；
+     bi_* 例外：BI 软件在本仓库之外发布，没有 revision_ver，改记它自己的 bi_version）
   bs_result    id, employee_id, battery_id(UNIQUE, FK→item.serial), produced_time,
                voltage[], voltage_max/min/mean/range, resistance[], 同名统计, revision_ver
                —— **BS = Battery Sorting，无 pass/fail；能进表即通过**
@@ -354,6 +361,19 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                   回复（ACW/DCW 漏电流 / GB 接地电阻）；**high_limit 由 station 发的
                   `...:CHISet` / `...:RHISet` 那一行推出**（测试仪不回显限值），
                   program 里没写限值就存 NULL
+  bi_result    id, employee_id, item_id(FK→item.id), produced_time, finished_at, pass,
+               bi_version
+               —— Burn-In（老化）结果；**不在本仓库跑**：同事的软件直连生产库、用
+                  `seakuda_bi` 写。跑完一次性写一行（`pass` / `finished_at` 同时给定，
+                  `finished_at` 为 NULL = 没跑完）；允许同一台多次
+  bi_detail    bi_result_id + sampled_at(PK), phase, cycle, run_status, 电压/电流/温度/
+               SOC/SOH/容量/电芯 mV、BMS 的各状态字与 FC/FD/VDQ/EDV* 标志
+               —— **一行一个采样点**（约 5 秒一条，一次跑几小时 = 上万行），所以键是
+                  (bi_result_id, sampled_at) 而不是序号：采样不在固定网格上、时间就是顺序。
+                  `phase` / `run_status` / 各状态字**故意不加 CHECK**，取值域由 BI 软件的
+                  数据字典定义（见 `migrations/burn_in_tables_migration.sql` 文件头）
+               —— **对方要照着写的那份接口说明在 `db/docs/burn_in_feed.md`**（建库参数、
+                  逐列映射、事务式写法、待确认口径），改列时与迁移一起改
 
 关键约束/索引（摘要）
   uq_composition_live      (component_item_id) WHERE removed_at IS NULL
@@ -361,6 +381,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   fk_bs/pc/wd_result_item  battery_id → item.serial（结果挂"那件实物"）
   fk_ft_result_item        item_id → item.id
   fk_hp_result_item        product_serial → item.serial；uq_hp_result_serial_time(序列号,时间)
+  fk_bi_result_item        item_id → item.id；uq_bi_result_item_time(item,开始时间)
+                           —— bi_detail 键是 (bi_result_id, sampled_at)，同一秒两条会报错
   ck_model_kind、ck_bom_line_not_self
   ck_composition_window（removed_at ≥ installed_at）、ck_composition_not_self
   uq_ft_result_item_time、ck_hp_detail_test_kind（ACW/DCW/GB）、ck_wd_detail_result
@@ -632,6 +654,26 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
      - 同日核对过：`905021031112612000101` / `…201` 的 `ft_result.revision_ver` 已经是 3
        （FT 台账里没有 2，`ft/3` 于 2026-12-02 发布），未改库
 
+(43) 2026-12-09 Burn-In 站（BI）入库（库结构变更，`burn_in_tables_migration.sql`）：
+     - 新增 `bi_result`（每次老化一行：操作员/被测机/开始与结束时刻/整轮 pass/软件版本）
+       + `bi_detail`（**一个采样点一行**，约 5 秒一条），**没有 `revision_ver`**、
+       **没有 `bi_access`**
+     - **不在本仓库跑**：同事的老化软件直连生产库写，角色 `seakuda_bi` 只对这两张表有
+       INSERT（无 UPDATE/DELETE，`bi_detail` 连 SELECT 都没有），各站自检脚本已把它算进
+       白名单（`station_roles.sql` 第 8 段）
+     - 与 FT/HP 的**形状差别**：detail 不是"每步一行"的工序日志，而是**时间序列**，所以
+       主键是 `(bi_result_id, sampled_at)` 而不是序号——实测采样间隔 5 s 为主、夹 1/6/7/24 s，
+       同一秒出现两条属于软件缺陷，要让它报错而不是静默丢一条
+     - 取值域（`phase` / `run_status` / 五个状态字）**故意不加 CHECK**，归 BI 软件的数据
+       字典管；`cycle`（跑 4 轮）也一样只存不约束。将来要收紧用
+       `ADD CONSTRAINT ... NOT VALID` + `VALIDATE`，不动历史行
+     - 跑完**一个事务**写完（先 header `RETURNING id`、再全部采样行），重发先按
+       `(item_id, produced_time)` 查 header 判幂等——所以 `pass` 是 NOT NULL 且无默认值
+     - 对外接口说明见 `db/docs/burn_in_feed.md`；已实测：重复 run 报 23505、超宽电压报
+       22003、未知 `phase` 取值可插入、`bi_detail` 读回被拒（42501）
+     - **未做**：`ops_metrics` 没有 `bi_rows`（曲线里看不到 BI）、`SkSB_Main` 单台履历
+       还没并 BI、`dash_ro` 未授 `bi_*`
+
 ================================================================================
 6. 关键设计决策
 ================================================================================
@@ -824,7 +866,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   SELECT query, calls, mean_exec_time FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20;
 从零重建一个库（实测过的五步；详见 db/sql/README.md）
   sudo -u postgres createdb production_db
-  sudo -u postgres psql -d production_db -f db/sql/schema.sql            # 表结构（22 张 + 1 视图）
+  sudo -u postgres psql -d production_db -f db/sql/schema.sql            # 表结构（26 张 + 1 视图）
   sudo -u postgres psql -d production_db -f db/sql/seed_master_data.sql  # 主数据（型号/BOM/工单）
   sudo -u postgres psql -d production_db -f db/sql/station_roles.sql     # 六个工站的最小权限角色
   sudo -u postgres psql -d production_db -f db/sql/grant_app_privileges.sql  # SkSB_Main 的宽权限角色

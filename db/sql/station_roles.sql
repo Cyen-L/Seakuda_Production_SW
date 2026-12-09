@@ -1,7 +1,8 @@
 -- station_roles.sql
 -- One least-privilege login role per workstation, so a station can only touch
 -- what its own code actually touches. Replaces the single wide-open "seakuda"
--- role for the six stations; SkSB_Main keeps "seakuda" (see the note at the end).
+-- role for the six stations and the Burn-In feed; SkSB_Main keeps "seakuda"
+-- (see the note at the end).
 --
 -- The privileges below are not guesses: each one was read out of the app's own
 -- SQL (file and line noted per station). Only two places in the whole repo need
@@ -32,7 +33,7 @@
 -- Finally point each app at its role: config.ini [database] user = seakuda_<station>.
 
 -- ===========================================================================
--- 1) The six login roles
+-- 1) The login roles
 -- ===========================================================================
 -- Guarded with IF NOT EXISTS so this file can be re-run after a change to the
 -- GRANTs below; the GRANTs themselves are idempotent.
@@ -40,7 +41,7 @@ DO $$
 DECLARE
     station text;
 BEGIN
-    FOREACH station IN ARRAY ARRAY['bs', 'pc', 'wd', 'hp', 'bc', 'ft'] LOOP
+    FOREACH station IN ARRAY ARRAY['bs', 'pc', 'wd', 'hp', 'bc', 'ft', 'bi'] LOOP
         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'seakuda_' || station) THEN
             EXECUTE format('CREATE ROLE %I WITH LOGIN', 'seakuda_' || station);
         END IF;
@@ -50,7 +51,7 @@ $$;
 
 -- The apps use unqualified table names, so they need to see the schema.
 GRANT USAGE ON SCHEMA public TO
-    seakuda_bs, seakuda_pc, seakuda_wd, seakuda_hp, seakuda_bc, seakuda_ft;
+    seakuda_bs, seakuda_pc, seakuda_wd, seakuda_hp, seakuda_bc, seakuda_ft, seakuda_bi;
 
 -- ===========================================================================
 -- 2) BS - apps/SkSB_BS (Seakuda Battery Sorter)
@@ -166,6 +167,27 @@ GRANT INSERT ON public.ft_result, public.ft_detail TO seakuda_ft;   -- database.
 GRANT USAGE ON SEQUENCE public.ft_result_id_seq TO seakuda_ft;
 
 -- ===========================================================================
+-- 8) BI - the Burn-In feed (no app in this repository)
+-- ===========================================================================
+-- The only role whose writes come from outside: a colleague's own software runs the
+-- Burn-In rack, exports a CSV per run and inserts it here. The contract it codes
+-- against is the column list in db/sql/migrations/burn_in_tables_migration.sql; the
+-- privileges below are the other half of that contract.
+--
+-- bi_result is in the SELECT list for two reasons, both of which read as plain
+-- INSERT at the call site: INSERT ... RETURNING id (the samples need the header id),
+-- and the look-up that makes re-sending a run idempotent ("is this run already in?").
+-- There is no UPDATE and no DELETE: a run is written once, after it ends, in one
+-- transaction, and a wrong run is corrected by deleting it as postgres, deliberately.
+GRANT SELECT ON
+    public.employee,          -- the operator's badge number resolves to a name
+    public.item,              -- the scanned serial resolves to item.id
+    public.bi_result          -- INSERT ... RETURNING id / "already sent?" look-up
+  TO seakuda_bi;
+GRANT INSERT ON public.bi_result, public.bi_detail TO seakuda_bi;
+GRANT USAGE ON SEQUENCE public.bi_result_id_seq TO seakuda_bi;
+
+-- ===========================================================================
 -- Deliberately not done
 -- ===========================================================================
 -- No ALTER DEFAULT PRIVILEGES. A station that gains a new table must be granted
@@ -176,7 +198,7 @@ GRANT USAGE ON SEQUENCE public.ft_result_id_seq TO seakuda_ft;
 -- ===========================================================================
 -- Verify: this must print NO ROWS
 -- ===========================================================================
--- Lists any write privilege that is not one of the twelve expected inserts and
+-- Lists any write privilege that is not one of the fourteen expected inserts and
 -- the two WD edits. Anything printed here is a mistake in the file above.
 SELECT r.rolname AS station, c.relname AS object, p.priv AS unexpected_write
 FROM pg_roles r
@@ -193,7 +215,8 @@ WHERE r.rolname ~ '^seakuda_'
              ('seakuda_wd', 'wd_result'),   ('seakuda_wd', 'wd_detail'),
              ('seakuda_hp', 'hp_result'),   ('seakuda_hp', 'hp_detail'),
              ('seakuda_bc', 'item'),        ('seakuda_bc', 'composition'),
-             ('seakuda_ft', 'ft_result'),   ('seakuda_ft', 'ft_detail')))
+             ('seakuda_ft', 'ft_result'),   ('seakuda_ft', 'ft_detail'),
+             ('seakuda_bi', 'bi_result'),   ('seakuda_bi', 'bi_detail')))
      OR (p.priv = 'UPDATE' AND (r.rolname, c.relname) = ('seakuda_wd', 'wd_result'))
      OR (p.priv = 'DELETE' AND (r.rolname, c.relname) = ('seakuda_wd', 'wd_detail'))
       )
@@ -226,5 +249,7 @@ ORDER BY 1, 2, 3;
 -- ===========================================================================
 -- Roll back (only after moving the apps back to "seakuda")
 -- ===========================================================================
--- DROP OWNED BY seakuda_bs, seakuda_pc, seakuda_wd, seakuda_hp, seakuda_bc, seakuda_ft;
--- DROP ROLE seakuda_bs, seakuda_pc, seakuda_wd, seakuda_hp, seakuda_bc, seakuda_ft;
+-- DROP OWNED BY seakuda_bs, seakuda_pc, seakuda_wd, seakuda_hp, seakuda_bc, seakuda_ft,
+--                seakuda_bi;
+-- DROP ROLE seakuda_bs, seakuda_pc, seakuda_wd, seakuda_hp, seakuda_bc, seakuda_ft,
+--           seakuda_bi;
