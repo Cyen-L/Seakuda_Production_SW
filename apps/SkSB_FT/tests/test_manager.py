@@ -774,6 +774,20 @@ def test_a_ups_read_retries_until_a_frame_arrives():
     assert backend.read_ups_value("ups_mb_soc") == 42
 
 
+def test_a_ups_field_name_is_matched_without_regard_to_case():
+    """The Command column is hand-typed: UPS_MB_SOC and ups_mb_soc mean the same."""
+    from devices import SerialBackend
+
+    def read(name):
+        backend = SerialBackend("COM21")
+        backend._conn = _UpsStreamPort([UPS_SAMPLE_MESSAGE])
+        return backend.read_ups_value(name)
+
+    assert read("UPS_MB_SOC") == 96
+    assert read(" Ups_Mb_Soc ") == 96
+    assert read("ups_sw_version") == 162
+
+
 def test_a_ups_port_that_never_streams_a_frame_is_an_error():
     """Garbage must fail the step loudly, not read out as a plausible voltage."""
     from devices import SerialBackend
@@ -1112,6 +1126,7 @@ if __name__ == '__main__':
     test_a_ups_message_decodes_with_the_firmware_scaling()
     test_a_ups_read_takes_the_frame_out_of_a_misaligned_window()
     test_a_ups_read_retries_until_a_frame_arrives()
+    test_a_ups_field_name_is_matched_without_regard_to_case()
     test_a_ups_port_that_never_streams_a_frame_is_an_error()
     test_a_frame_without_the_sw_01_62_version_word_is_refused()
     test_the_ups_health_check_never_writes_to_its_packet_stream()

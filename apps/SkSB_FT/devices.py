@@ -78,6 +78,11 @@ UPS_PROCESSED_FIELDS = (
 
 UPS_READ_FIELDS = UPS_PACKET_FIELDS + UPS_PROCESSED_FIELDS
 
+# The Command column is typed by hand, in whatever case the author used, so a field
+# name is looked up by its lowercase form and the canonical spelling is what the
+# packet carries.
+UPS_FIELD_LOOKUP = {name.lower(): name for name in UPS_READ_FIELDS}
+
 # Two frames: whatever offset the read starts at, a whole one is inside the window.
 UPS_FRAME_WINDOW = UPS_PACKET_SIZE * 2
 
@@ -232,7 +237,10 @@ class SerialBackend:
 
     def read_ups_value(self, field_name: str, should_abort=None):
         """Read one value out of the UPS's continuous binary packet stream."""
-        if field_name not in UPS_READ_FIELDS:
+        # The field name is typed into the step table by hand, so its case is not
+        # trusted: UPS_MB_SOC, ups_mb_soc and Ups_MB_Soc all name the same field.
+        wanted = UPS_FIELD_LOOKUP.get((field_name or "").strip().lower())
+        if wanted is None:
             raise ValueError(
                 f"Unknown UPS data field '{field_name}'. "
                 f"Expected one of: {', '.join(UPS_READ_FIELDS)}")
@@ -245,7 +253,7 @@ class SerialBackend:
             data = self._conn.read(UPS_FRAME_WINDOW)
             packet = find_ups_packet(data)
             if packet is not None:
-                return packet[field_name]
+                return packet[wanted]
 
         raise RuntimeError(
             f"no UPS frame arrived; the port is streaming something whose version "
