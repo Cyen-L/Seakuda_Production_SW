@@ -470,6 +470,85 @@ the run merely powers up, with nothing to wait for, is declared in the program's
 devices.csv with `Deferred = 1` instead (see "What the program needs" above).
 
 
+Reading the UPS packet
+----------------------
+A UPS does not answer questions: it streams a fixed binary message, 112 bytes per
+frame. Two actions read one value out of it, and both need Device = UPS:
+
+    READ_UPS    <field>                read the field once, judged like QUERY
+    WAIT_UPS    <field>,<timeout_sec>  poll until PassCriteria matches or time is up
+
+    22,1,UPS,READ_UPS,ups_mb_soc,,,RUN,ups_mb_soc,0.5,1,Pack SOC,Read the pack SOC
+    37,1,UPS,WAIT_UPS,ups_state,3,,RUN,"==1.4",0.2,1,Charging,Wait for the charger to settle
+
+READ_UPS aborts as N/A when the run is stopped; WAIT_UPS needs a PassCriteria and
+gives up after the timeout it is given. Neither writes anything to the port - the
+station cuts a frame out of the stream and reads the field out of that frame.
+
+Field names come in two families. The raw one is what the word holds; the
+engineering one has the unit applied. Either can be named:
+
+    ups_mb_soc      the pack SOC, as the integer the frame carries
+    soc             the same word, raw
+
+Names are matched without regard to case or surrounding spaces (UPS_MB_SOC,
+ups_mb_soc and Ups_Mb_Soc are one field), but the ups_ prefix is part of the
+name: TEMP_CN alone is not a field, ups_temp_cn is. A misspelt field fails the
+step and lists every name there is.
+
+Words 0-32 (the measurements):
+
+  word  raw field            engineering field      unit, scale
+     0  ac_v_raw             ups_ac_v               V  RMS,     x0.1
+     1  mb_v_raw             ups_mb_v               V,         /100
+     2  mb_fet_on            ups_mb_fet_on          0/1 flag
+     3  bb_chg_stat          ups_bb_chg_status      status code
+     4  bb_tchg_raw          ups_bb_tchg            degC,      /100
+     5  mb_i_raw             ups_mb_i               A,         /100
+     6  mb_cell_vmin_raw     ups_mb_vcellmin        V,         /100
+     7  sw_fault_code        ups_fault_code         fault code
+     8  ac_p_raw             ups_ac_p               W,         x0.1
+     9  bb_v_raw             ups_bb_v               V,         /100
+    10  bms_ok               ups_bms_ok             0/1 flag
+    11  state_raw            ups_state              state,     x0.1
+    12  vhv_raw              ups_vhv                V,         x0.00080566x400
+    13  bb_i_raw             ups_bb_i               A,         /100
+    14  vlv_raw              ups_vlv                V,         /100
+    15  mb_cell_vmax_raw     ups_mb_vcellmax        V,         /100
+    16  mb_safety_stat       ups_safety_stat        status code
+    17  mb_tint_raw          ups_mb_tint            degC,      /100
+    18  bb_cell_vmax_raw     ups_bb_vcellmax        V,         /100
+    19  bb_cell_vmin_raw     ups_bb_cell_vmin       V,         /100
+    20  bb_cell_tmax_raw     ups_bb_tcell           degC,      /100
+    21  temp_bat_raw         ups_temp_bat           degC,      /100
+    22  fg_ok                ups_fg_ok              0/1 flag
+    23  mb_cell_tmax_raw     ups_mb_tcell           degC,      /100
+    24  soc                  ups_mb_soc             %,         as is
+    25  mb_safety_fault      ups_safety_fault       fault code
+    26  bb_tint_raw          ups_bb_tint            degC,      /100
+    27  temp_cn_raw          ups_temp_cn            degC,      /100
+    28  temp_tf_raw          ups_temp_tf            degC,      /100
+    29  p_usb_raw            ups_p_usb              as is
+    30  soh                  ups_mb_soh             %,         as is
+    31  cycle_count          ups_mb_cycle_cnt       count
+    32  time_raw             -                      as is, no engineering name
+
+Words 33-43 and 44-54 are the two serial numbers, 11 words each, ASCII:
+
+    ups_mb_sn          the pack serial, e.g. 905021031112612000101
+    ups_ups_sn         the UPS's own, blank (0xFF) on the rigs seen so far
+
+Word 55 is the firmware version, and it is also the frame check:
+
+    ups_sw_version     162 on the bench; a frame is only believed when this word
+                       is 160-170, because a window taken mid-message still
+                       decodes into 33 plausible numbers
+
+A stream whose version word is outside that range fails the step with the number
+it found, rather than reporting a shifted frame as a measurement. The station reads
+a two-frame window and cuts the frame out of it, so it does not matter where in the
+stream the read starts.
+
 The PCBA programs - BPS, flash streams and calibration
 ------------------------------------------------------
 The two PCBA step tables are the tester's own, so the actions they are written
