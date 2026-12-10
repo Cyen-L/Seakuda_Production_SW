@@ -476,6 +476,46 @@ def test_a_declared_vid_pid_is_resolved_to_its_port():
     assert calls == [('DMM1', 'DMM', 'COM7', None)], calls
 
 
+def test_a_declared_vid_pid_with_a_serial_picks_that_board():
+    """The 901050 rig's two GPM-8213 share 2184:0052; the serial says which is which."""
+    devices = _manager()
+    devices.declared = {
+        'PWA1': {'type': 'PWA', 'address': '2184:0052@GEZ873356', 'baud': None},
+        'PWA2': {'type': 'PWA', 'address': '2184:0052@GEZ873374', 'baud': None},
+    }
+    calls = _patch_connect(devices)
+    original = manager.serial.tools.list_ports.comports
+    manager.serial.tools.list_ports.comports = lambda: [
+        _PortInfo('COM20', vid=0x2184, pid=0x0052, serial_number='GEZ873374'),
+        _PortInfo('COM19', vid=0x2184, pid=0x0052, serial_number='GEZ873356')]
+    try:
+        devices._discover_missing(['PWA1', 'PWA2'])
+    finally:
+        manager.serial.tools.list_ports.comports = original
+
+    assert calls == [('PWA1', 'PWA', 'COM19', None),
+                     ('PWA2', 'PWA', 'COM20', None)], calls
+
+
+def test_a_serial_that_is_not_attached_does_not_fall_back_to_its_twin():
+    """A re-typed serial leaves the row red; the other meter must not stand in."""
+    devices = _manager()
+    devices.declared = {'PWA1': {'type': 'PWA', 'address': '2184:0052@GEZ000000',
+                                 'baud': None}}
+    calls = _patch_connect(devices)
+    devices.available_ports = {'COM20': {'port': 'COM20', 'vid': 0x2184, 'pid': 0x0052}}
+    devices.refresh_ports = lambda: devices.available_ports
+    original = manager.serial.tools.list_ports.comports
+    manager.serial.tools.list_ports.comports = lambda: [
+        _PortInfo('COM20', vid=0x2184, pid=0x0052, serial_number='GEZ873374')]
+    try:
+        devices._discover_missing(['PWA1'])
+    finally:
+        manager.serial.tools.list_ports.comports = original
+
+    assert calls == [], calls
+
+
 def test_a_pinned_address_that_fails_is_not_replaced_by_discovery():
     """devices.csv said which board it is; another RLB must not stand in for it."""
     devices = _manager()
@@ -1123,6 +1163,8 @@ if __name__ == '__main__':
     test_a_program_devices_file_names_the_port()
     test_a_token_the_program_does_not_mention_keeps_the_station_rule()
     test_a_declared_vid_pid_is_resolved_to_its_port()
+    test_a_declared_vid_pid_with_a_serial_picks_that_board()
+    test_a_serial_that_is_not_attached_does_not_fall_back_to_its_twin()
     test_a_pinned_address_that_fails_is_not_replaced_by_discovery()
     test_a_pinned_binding_that_fails_is_not_replaced_by_discovery()
     test_describe_reports_where_each_part_came_from()

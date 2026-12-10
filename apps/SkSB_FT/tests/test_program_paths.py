@@ -274,6 +274,21 @@ class DeviceFileTests(_TempApp):
             loader.load_devices(path)
         self.assertIn("Address", str(caught.exception))
 
+    def test_a_vid_pid_row_can_name_the_serial_too(self):
+        """Two boards of one model: '<vid>:<pid>@<serial>' picks one of them."""
+        path = self.write_devices(["PWA1,PWA,2184:0052@GEZ873356,"])
+
+        devices = loader.load_devices(path)
+
+        self.assertEqual(devices["PWA1"]['address'], "2184:0052@GEZ873356")
+
+    def test_a_serial_on_something_that_is_not_a_pair_is_refused(self):
+        path = self.write_devices(["PWA1,PWA,COM19@GEZ873356,"])
+
+        with self.assertRaises(loader.ProgramError) as caught:
+            loader.load_devices(path)
+        self.assertIn("@", str(caught.exception))
+
 
 class VisualCheckPictureTests(_TempApp):
     """A picture a step names sits beside its step table."""

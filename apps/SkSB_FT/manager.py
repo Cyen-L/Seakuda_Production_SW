@@ -277,14 +277,20 @@ class DeviceManager:
         self.available_ports = ports
         return ports
 
-    def find_port_by_vid_pid(self, vid, pid):
-        """The first serial port whose USB ids match, or None.
+    def find_port_by_vid_pid(self, vid, pid, serial_number=None):
+        """The first serial port whose USB ids (and serial, when given) match, or None.
 
         None on either side matches anything: a step can wait on the product id alone
         ('the board, whatever adapter vendor') or on the vendor id alone. Plain
         enumeration, not identification - a step waiting for a board to be plugged in
         wants an answer now, not after two identification timeouts.
+
+        A serial is what picks one instrument out of two that share the ids, as the
+        901050 rig's two GPM-8213 do: '2184:0052@GEZ873356' is the meter that reports
+        that serial, not whichever of the two Windows enumerated first. It is read off
+        a label and typed by hand, so case and surrounding spaces do not count.
         """
+        wanted = (serial_number or "").strip().casefold() or None
         for port_info in serial.tools.list_ports.comports():
             port_vid = getattr(port_info, 'vid', None)
             port_pid = getattr(port_info, 'pid', None)
@@ -292,6 +298,10 @@ class DeviceManager:
                 continue
             if pid is not None and port_pid != pid:
                 continue
+            if wanted is not None:
+                port_serial = (getattr(port_info, 'serial_number', '') or '').strip()
+                if port_serial.casefold() != wanted:
+                    continue
             return port_info.device
         return None
 
@@ -735,10 +745,15 @@ class DeviceManager:
         return type_text, type_source, '', 'auto'
 
     def _declared_port(self, address):
-        """The port a devices.csv address names: a COM/VISA/serial, or a <vid>:<pid>."""
-        if usb_ids.is_pair(address):
-            vid, pid = usb_ids.parse(address)
-            return self.find_port_by_vid_pid(vid, pid)
+        """The port a devices.csv address names: a COM/VISA/serial, or a <vid>:<pid>.
+
+        A '<vid>:<pid>@<usb serial>' address names one of two boards that share the
+        ids; the serial is resolved against the ports attached right now.
+        """
+        pair_text, serial_number = usb_ids.split_serial(address)
+        if usb_ids.is_pair(pair_text):
+            vid, pid = usb_ids.parse(pair_text)
+            return self.find_port_by_vid_pid(vid, pid, serial_number)
         return address
 
     @staticmethod

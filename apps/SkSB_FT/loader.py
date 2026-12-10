@@ -212,11 +212,12 @@ def load_devices(devices_path) -> Dict[str, dict]:
         GSC,GSC,COM16,,
         MCP:0x08,MCP,,,1
 
-    Address is optional - a COM port, a VISA resource, a <vid>:<pid> pair or a relay
-    board's serial - and empty means "find it by type". A token this file does not
-    mention keeps whatever the station's own rules say, so a program only lists what
-    is different about it. The type is checked against the station's drivers by the
-    caller, which is where they live.
+    Address is optional - a COM port, a VISA resource, a <vid>:<pid> pair, that pair
+    with the adapter's USB serial ('2184:0052@GEZ873356', to pick one of two boards
+    that report the same ids) or a relay board's serial - and empty means "find it by
+    type". A token this file does not mention keeps whatever the station's own rules
+    say, so a program only lists what is different about it. The type is checked
+    against the station's drivers by the caller, which is where they live.
 
     Deferred (optional, 1 or 0) says the run is what brings the device up, so the
     start gate must not wait for it - see deferred_tokens().
@@ -239,14 +240,19 @@ def load_devices(devices_path) -> Dict[str, dict]:
             raise ProgramError(f"Row {row_number}: {token} needs a Type")
 
         address = (row.get('Address') or '').strip()
-        if address and ':' in address and '::' not in address \
-                and not usb_ids.is_pair(address):
+        pair_text, serial_number = usb_ids.split_serial(address)
+        if serial_number is not None and not usb_ids.is_pair(pair_text):
+            raise ProgramError(
+                f"Row {row_number}: {token} Address '{address}': what comes before "
+                "'@' must be a <vid>:<pid> pair")
+        if pair_text and ':' in pair_text and '::' not in pair_text \
+                and not usb_ids.is_pair(pair_text):
             raise ProgramError(
                 f"Row {row_number}: {token} Address '{address}' has more than one ':' - "
                 "a USB id pair is '<vid>:<pid>', and a VISA resource uses '::'")
-        if address and usb_ids.is_pair(address):
+        if usb_ids.is_pair(pair_text):
             try:
-                usb_ids.parse(address)
+                usb_ids.parse(pair_text)
             except ValueError as exc:
                 raise ProgramError(f"Row {row_number}: {token} Address: {exc}")
 

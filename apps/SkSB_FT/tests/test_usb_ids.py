@@ -45,6 +45,16 @@ class UsbIdTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             usb_ids.parse("zz:def")
 
+    def test_a_serial_suffix_is_split_off_the_pair(self):
+        """'<vid>:<pid>@<serial>' names one of two boards that share the ids."""
+        self.assertEqual(usb_ids.split_serial("2184:0052@GEZ873356"),
+                         ("2184:0052", "GEZ873356"))
+        self.assertEqual(usb_ids.split_serial(" 2184:0052 @ GEZ873356 "),
+                         ("2184:0052", "GEZ873356"))
+        self.assertEqual(usb_ids.split_serial("2184:0052@"), ("2184:0052", None))
+        self.assertEqual(usb_ids.split_serial("COM19"), ("COM19", None))
+        self.assertEqual(usb_ids.split_serial(""), ("", None))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -6,10 +6,27 @@
     ':24577'          any vendor
     '1027:'           any product
     ':'               any device
+    '2184:0052@GEZ873356'  the pair plus the USB serial the adapter reports, to
+                      name one of two boards that share the ids
 
 The base is chosen for the pair, not for each half: '0403:6001' has to mean
 0x0403/0x6001, or the station looks for a device that does not exist.
 """
+
+# What separates the pair from the serial: '@' is not part of a COM port name, a
+# VISA resource or a relay board's serial, so an address carrying one is this form.
+SERIAL_SEPARATOR = "@"
+
+
+def split_serial(text):
+    """(pair text, serial or None): '2184:0052@GEZ873356' -> ('2184:0052', 'GEZ873356').
+
+    Two adapters of one model report the same ids, so the ids alone cannot say which
+    one a devices.csv row means - the serial the port reports can. An address without
+    '@' is returned whole, with no serial.
+    """
+    pair_text, _, serial_text = (text or "").strip().partition(SERIAL_SEPARATOR)
+    return pair_text.strip(), (serial_text.strip() or None)
 
 
 def is_pair(text) -> bool:
