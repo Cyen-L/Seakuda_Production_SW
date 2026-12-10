@@ -1,0 +1,26 @@
+# 推送台账
+
+每次 `git push` 之后追加一条：时间、远程与分支、提交范围、这批提交的内容、以及工作区当时没被推上去的东西。
+按时间倒序，最新在最上面。
+
+---
+
+## 2026-12-10 11:29 — origin/main `adfe7d6..24374f4`（9 个提交）
+
+FT 901050 台架从「连不上」到「能跑完整套」的一轮，全部在 `apps/SkSB_FT`：
+
+| 提交 | 内容 |
+|---|---|
+| `24374f4` | 不写库的结果改落 `apps/SkSB_FT/result/`：engineer 版，或任何版本 `[eng] connection_check = false`（原先是 `data/eng/`，且该开关只对 engineer 生效） |
+| `1080bf4` | README 新增 "Reading the UPS packet"：READ_UPS / WAIT_UPS 的全部字段、换算与帧校验 |
+| `cc2efed` | READ_UPS/WAIT_UPS 的字段名大小写与首尾空格不敏感（`ups_` 前缀仍是名字的一部分） |
+| `d3ccbe9` | 901050 功率表绑定：PWA1=COM19、PWA2=COM20 |
+| `ef51352` | 两台电子负载各钉一个 token（ELD1=IT8615、ELD2=IT8701），带编号的 token 不再回落到同类第一台 |
+| `1694a54` | 不再给功率表发 `*IDN?`（GPM-8213 的答复要等下一次写入才发出，会把型号串混进测量读） |
+| `5ae948c` | 每次 query 前丢弃未读的旧答复（VISA 侧补 `clear()`） |
+| `8f8d4f3` | 901050 的 DMM1/DMM2 按 VISA 资源串钉住 |
+| `b7ae987` | 台架设备识别（GPM-8213 = PWA、IT87xx = ELD、跳过 ASRL 别名、UPS 走 FTDI）、UPS 按 SW 01_62 的 56 word 解析、关闭时逐个 close 串口 |
+
+验证：worktree 与主检出 `test_manager.py` / `test_offline.py` 均 `ALL TESTS PASSED`，`unittest discover` 239 tests OK（worktree 用的是已提交的 step 表）。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/config.ini`（`connection_check = false` 调试态）、`variant.ini`（`role = engineer` 调试态）、`variants.csv`、`functional/901050/{test_step,limits}.csv`、`functional/905021/{test_step,limits}.csv`、未跟踪的 `test_step/final/`。
