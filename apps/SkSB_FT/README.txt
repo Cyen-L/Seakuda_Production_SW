@@ -35,9 +35,9 @@ apps\SkSB_FT\variants.csv is the list of what gets released:
 An operator package carries exactly one program - its model folder, the limits
 above it and the pictures - and writes results to ft_result. The engineer package
 carries every program, adds the Program and Manual pages, and never writes a
-result: its runs go to result\ and are never uploaded. A station of any build with
-`[eng] connection_check = false` keeps its runs in result\ too - no ft_result row is
-written while that switch is off.
+result: its runs go to result\, one CSV per run, and are never uploaded. A station
+of any build with `[eng] connection_check = false` keeps its runs there too - no
+ft_result row is written while that switch is off.
 
 The release folder is the name the station PC shows; the exe inside keeps the
 application's own name:
@@ -669,10 +669,11 @@ program and switches the database off completely.
     out, and the Log page is not filled with "Database Error" every minute,
   * the operator is always ENGINE and the scanned serial is taken on trust; the
     loaded program's model is recorded as the unit's model,
-  * every run is appended to result\ft_result.csv and result\ft_detail.csv - the
-    queue's own columns, in a folder offline.flush() never reads, so such a run
-    cannot reach ft_result even by accident. The item_id column holds the serial,
-    which is what a hand import would have to resolve anyway,
+  * every run is a CSV of its own in result\, named <serial>-<yyMMddHHmmss>.csv
+    (261210153025 is 2026-12-10 15:30:25) in the tester's step-log columns - a
+    folder offline.flush() never reads, so such a run cannot reach ft_result even
+    by accident. The serial and the run's time are in the name, so the file holds
+    only the run's steps; a second run in the same second keeps both files ("_2"),
   * two extra pages: Program switches between the programs the package carries,
     and Manual moves one instrument by hand (SCPI write/query/read, relay
     channels, MCP registers, a raw BPS command).

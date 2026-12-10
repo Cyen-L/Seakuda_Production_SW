@@ -530,9 +530,9 @@ class Station(QObject):
         if self.engineer or not self.check_connections:
             # No database involved: an engineer build has none, and a station with the
             # connection check off is being debugged on the bench. Its runs are kept in
-            # result/ so they can be read there instead of in ft_result.
-            self._save_local_run(employee_id, test_run.metadata.get('ProductSerial') or "",
-                                 produced_time, passed, details, revision_ver)
+            # result/, one file per run, so a run can be read on its own.
+            self._save_local_run(test_run.metadata.get('ProductSerial') or "",
+                                 produced_time, details)
             return
 
         if item_id is None:
@@ -560,16 +560,16 @@ class Station(QObject):
         self.log_entry.emit("PCBA", "Result written", path)
         self.run_saved.emit(True, f"PCBA result written to {Path(path).name}")
 
-    def _save_local_run(self, employee_id, serial, produced_time, passed, details,
-                        revision_ver):
-        """A run that is not going to the database is kept in result/ instead."""
+    def _save_local_run(self, serial, produced_time, details):
+        """A run that is not going to the database keeps one CSV of its own in result/."""
         try:
-            offline.local_run(employee_id, serial, self.test_type, produced_time,
-                              passed, details, revision_ver)
+            path = offline.local_run(serial, produced_time, details)
         except Exception as exc:
             self.run_saved.emit(False, f"the result could not be written: {exc}")
             return
-        self.run_saved.emit(True, "written to result/, nothing uploaded")
+        self.log_entry.emit("Engineer" if self.engineer else "Run", "Result written",
+                            path)
+        self.run_saved.emit(True, f"result written to {Path(path).name}")
 
     @staticmethod
     def _detail_rows(test_run):

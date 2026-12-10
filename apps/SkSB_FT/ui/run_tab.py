@@ -97,12 +97,12 @@ class RunTab(QWidget):
                     "data\\pcba as one CSV and is never uploaded.")
             style = "background-color: #ffe9b3; color: #6b4b00;"
         elif self.station.engineer:
-            text = ("ENGINEER BUILD - no database. Results are written to "
-                    "result on this PC and are never uploaded.")
+            text = ("ENGINEER BUILD - no database. Each run is written to result on this "
+                    "PC as one CSV named by serial and time, and is never uploaded.")
             style = "background-color: #f8d2d2; color: #8a1f1f;"
         elif not self.station.check_connections:
-            text = ("CONNECTION CHECK OFF - results are written to result on this PC "
-                    "and are never uploaded.")
+            text = ("CONNECTION CHECK OFF - each run is written to result on this PC "
+                    "and is never uploaded.")
             style = "background-color: #f8d2d2; color: #8a1f1f;"
         else:
             return None

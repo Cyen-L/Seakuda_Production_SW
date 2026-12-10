@@ -27,8 +27,8 @@ def result_dir():
     Folder for the runs that are not going to the database.
 
     An engineer build has no ft_result to write to, and a station with the connection
-    check off is being debugged on the bench - both keep their runs here, one pair of
-    CSVs per station, and nothing in this folder is ever uploaded.
+    check off is being debugged on the bench - both keep their runs here, one CSV per
+    run, and nothing in this folder is ever uploaded.
     """
     return app_dir() / "result"
 

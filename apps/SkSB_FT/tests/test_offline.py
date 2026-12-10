@@ -193,23 +193,24 @@ def test_two_runs_queue_and_upload_in_order():
         assert [h[4] for h in headers] == [True, False]
 
 
-def test_a_local_run_goes_to_the_result_folder_and_is_never_uploaded():
+def test_a_local_run_is_one_file_named_by_serial_and_time():
     """An FT-Eng build - or any rig with the connection check off - keeps its runs."""
     with _TempData() as tmp:
-        offline.local_run('ENGINE', 'SN-1', 'Functional', datetime(2026, 10, 20, 9, 30, 0),
-                          True, [{'step': 1, 'tested_at': datetime(2026, 10, 20, 9, 30, 0)}],
-                          3)
+        path = Path(offline.local_run('SN-1', datetime(2026, 10, 20, 9, 30, 0),
+                                      _pcba_details()))
 
+        assert path == tmp / 'result' / 'SN-1-261020093000.csv'
         assert offline.pending_runs() == 0
         assert not (tmp / offline.RESULT_CSV).exists()
         assert not (tmp / offline.DETAIL_CSV).exists()
 
-        folder = tmp / 'result'
-        result = offline._read_csv(offline.LOCAL_RESULT_CSV, offline.RESULT_HEADER, folder)[0]
-        assert result['item_id'] == 'SN-1' and result['employee_id'] == 'ENGINE'
-        assert result['test_type'] == 'Functional' and result['revision_ver'] == '3'
-        detail = offline._read_csv(offline.LOCAL_DETAIL_CSV, offline.DETAIL_HEADER, folder)[0]
-        assert detail['item_id'] == 'SN-1' and detail['step'] == '1'
+        with path.open(newline='', encoding='utf-8') as f:
+            reader = csv.DictReader(f)
+            rows = list(reader)
+        assert reader.fieldnames == offline.STEP_LOG_HEADER
+        assert [row['Step'] for row in rows] == ['1', '2']
+        assert rows[0]['Timestamp'] == '2026-10-20 09:30:00'
+        assert rows[1]['Result'] == 'FAIL'
 
         conn = _FakeConn()
         offline.database.get_connection = lambda: conn
@@ -220,17 +221,18 @@ def test_a_local_run_goes_to_the_result_folder_and_is_never_uploaded():
         assert conn.executed == []
 
 
-def test_a_local_file_keeps_the_queue_columns_so_it_can_be_imported():
+def test_each_local_run_gets_a_file_of_its_own():
     with _TempData() as tmp:
-        offline.local_run('ENGINE', 'SN-1', 'Functional', datetime(2026, 10, 20, 9, 30, 0),
-                          True, [{'step': 1, 'tested_at': datetime(2026, 10, 20, 9, 30, 0)}],
-                          3)
+        first = Path(offline.local_run('SN-1', datetime(2026, 10, 20, 9, 30, 0),
+                                       _pcba_details()))
+        second = Path(offline.local_run('SN-1', datetime(2026, 10, 20, 9, 30, 0),
+                                        _pcba_details()))
 
-        folder = tmp / 'result'
-        result = offline._read_csv(offline.LOCAL_RESULT_CSV, offline.RESULT_HEADER, folder)
-        detail = offline._read_csv(offline.LOCAL_DETAIL_CSV, offline.DETAIL_HEADER, folder)
-        assert list(result[0].keys()) == offline.RESULT_HEADER
-        assert list(detail[0].keys()) == offline.DETAIL_HEADER
+        assert first.name == 'SN-1-261020093000.csv'
+        # Two runs in the same second on the same serial: the first file is kept.
+        assert second.name == 'SN-1-261020093000_2.csv'
+        assert sorted(p.name for p in (tmp / 'result').glob('*.csv')) == [
+            'SN-1-261020093000.csv', 'SN-1-261020093000_2.csv']
 
 
 def _pcba_details():
@@ -342,8 +344,8 @@ if __name__ == '__main__':
     test_a_run_already_in_the_database_is_not_duplicated()
     test_an_unreachable_database_keeps_the_run()
     test_two_runs_queue_and_upload_in_order()
-    test_a_local_run_goes_to_the_result_folder_and_is_never_uploaded()
-    test_a_local_file_keeps_the_queue_columns_so_it_can_be_imported()
+    test_a_local_run_is_one_file_named_by_serial_and_time()
+    test_each_local_run_gets_a_file_of_its_own()
     test_a_pcba_run_is_one_csv_per_board_in_the_tester_layout()
     test_a_second_run_on_the_same_board_keeps_the_first_file()
     test_a_pcba_file_is_never_queued_or_uploaded()
