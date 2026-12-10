@@ -5,6 +5,16 @@
 
 ---
 
+## 2026-12-10 14:53 — origin/main `443bd24..d644824`（1 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `d644824` | READ_UPS：进入读取前先清一次串口输入缓冲，并返回窗口里**最新**的一整帧（原来正向扫描，返回的是最旧那帧）；跨两次 `read()` 的半帧保留续读，不再每次 `reset` 倒掉重来 |
+
+验证：worktree 与主检出 `test_manager.py` 均 `ALL TESTS PASSED`，`unittest discover` 239 tests OK。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/variant.ini`（`role = engineer` 调试态）、`functional/901050/{test_step,limits}.csv`、`functional/905021/{test_step,limits}.csv`、未跟踪的 `apps/SkSB_FT/result/` 与 `test_step/final/`。
+
 ## 2026-12-10 11:29 — origin/main `adfe7d6..24374f4`（9 个提交）
 
 FT 901050 台架从「连不上」到「能跑完整套」的一轮，全部在 `apps/SkSB_FT`：
