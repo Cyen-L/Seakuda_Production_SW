@@ -5,6 +5,17 @@
 
 ---
 
+## 2026-12-10 15:35 — origin/main `31edc9c..f9277ac`（2 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `f9277ac` | 901050 的 `devices.csv`：PWA1=`2184:0052@GEZ873356`、PWA2=`2184:0052@GEZ873374`，改按 VID:PID + USB 描述符序列号绑定，不再依赖会变的 COM 号 |
+| `0c4d878` | `devices.csv` 的 Address 支持 `<vid>:<pid>@<serial>`（`usb_ids.split_serial`；端口序列号大小写与首尾空格不敏感）；`@` 前不是 id 对时加载即拒绝 |
+
+验证：真实端口表现算 PWA1→COM19、PWA2→COM20，序列号写错→`None`（该行亮红、不顶替成另一台）；worktree 与主检出 `test_manager.py` 均 `ALL TESTS PASSED`，`unittest discover` 242 tests OK。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/variant.ini`（`role = engineer` 调试态）、`functional/901050/{test_step,limits}.csv`、`functional/905021/{test_step,limits}.csv`、未跟踪的 `apps/SkSB_FT/result/` 与 `test_step/final/`。
+
 ## 2026-12-10 14:53 — origin/main `443bd24..d644824`（1 个提交）
 
 | 提交 | 内容 |
