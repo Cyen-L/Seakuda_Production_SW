@@ -86,8 +86,9 @@ UPS_FIELD_LOOKUP = {name.lower(): name for name in UPS_READ_FIELDS}
 # Two frames: whatever offset the read starts at, a whole one is inside the window.
 UPS_FRAME_WINDOW = UPS_PACKET_SIZE * 2
 
-# A stream that never yields a frame is not a UPS (or it is not streaming). Each
-# attempt costs one read timeout, so ten of them is a couple of seconds at worst.
+# A stream that never yields a frame is not a UPS (or it is not streaming). An
+# attempt waits at most one read timeout; a window full of bytes without a frame
+# restarts the attempt, so ten of them is a few seconds at worst.
 UPS_FRAME_ATTEMPTS = 10
 
 
@@ -148,8 +149,13 @@ def parse_ups_packet(data: bytes) -> dict:
 
 
 def find_ups_packet(data: bytes):
-    """The first window in `data` that is a whole UPS message, or None."""
-    for offset in range(0, max(0, len(data) - UPS_PACKET_SIZE) + 1):
+    """The newest whole UPS message in `data`, or None.
+
+    A frame carries no header, so the bytes have to be searched. The search runs
+    backwards: when the window holds two frames the one at the front is already a
+    frame older, and a step that just switched a load wants the newest reading.
+    """
+    for offset in range(len(data) - UPS_PACKET_SIZE, -1, -1):
         try:
             return parse_ups_packet(bytes(data[offset:offset + UPS_PACKET_SIZE]))
         except (struct.error, ValueError):
@@ -245,15 +251,28 @@ class SerialBackend:
                 f"Unknown UPS data field '{field_name}'. "
                 f"Expected one of: {', '.join(UPS_READ_FIELDS)}")
 
+        # The UPS streams on its own clock, so the port can be holding frames that
+        # were sent before this step asked - a load switch read back one frame late
+        # on the bench. Everything buffered up to now is dropped, and what is
+        # decoded is the newest whole frame in the bytes that arrive afterwards.
+        self._conn.reset_input_buffer()
+        data = bytearray()
         for _attempt in range(UPS_FRAME_ATTEMPTS):
             if should_abort and should_abort():
                 return None
 
-            self._conn.reset_input_buffer()
-            data = self._conn.read(UPS_FRAME_WINDOW)
-            packet = find_ups_packet(data)
+            # A frame that straddles two reads is kept rather than purged, so a
+            # slow stream is completed instead of being restarted each attempt.
+            data += self._conn.read(max(1, UPS_FRAME_WINDOW - len(data)))
+            packet = find_ups_packet(bytes(data))
             if packet is not None:
                 return packet[wanted]
+
+            # Two whole frames and still no version word this station knows: not a
+            # UPS (or the stream is corrupt). Start the next attempt from clean.
+            if len(data) >= UPS_FRAME_WINDOW:
+                data.clear()
+                self._conn.reset_input_buffer()
 
         raise RuntimeError(
             f"no UPS frame arrived; the port is streaming something whose version "

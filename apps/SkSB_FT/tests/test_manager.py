@@ -774,6 +774,29 @@ def test_a_ups_read_retries_until_a_frame_arrives():
     assert backend.read_ups_value("ups_mb_soc") == 42
 
 
+def test_a_ups_read_takes_the_newest_frame_out_of_the_window():
+    """Two frames in one window: the value must come from the later one."""
+    from devices import SerialBackend
+
+    backend = SerialBackend("COM21")
+    backend._conn = _UpsStreamPort([_ups_message_with_soc(96)
+                                    + _ups_message_with_soc(42)])
+
+    assert backend.read_ups_value("ups_mb_soc") == 42
+
+
+def test_a_ups_read_purges_the_port_once_and_completes_a_split_frame():
+    """Stale bytes are dropped before the read; a frame split across reads is kept."""
+    from devices import SerialBackend
+
+    port = _UpsStreamPort([UPS_SAMPLE_MESSAGE[:50], UPS_SAMPLE_MESSAGE[50:]])
+    backend = SerialBackend("COM21")
+    backend._conn = port
+
+    assert backend.read_ups_value("ups_mb_soc") == 96
+    assert port.resets == 1, port.resets
+
+
 def test_a_ups_field_name_is_matched_without_regard_to_case():
     """The Command column is hand-typed: UPS_MB_SOC and ups_mb_soc mean the same."""
     from devices import SerialBackend
@@ -1126,6 +1149,8 @@ if __name__ == '__main__':
     test_a_ups_message_decodes_with_the_firmware_scaling()
     test_a_ups_read_takes_the_frame_out_of_a_misaligned_window()
     test_a_ups_read_retries_until_a_frame_arrives()
+    test_a_ups_read_takes_the_newest_frame_out_of_the_window()
+    test_a_ups_read_purges_the_port_once_and_completes_a_split_frame()
     test_a_ups_field_name_is_matched_without_regard_to_case()
     test_a_ups_port_that_never_streams_a_frame_is_an_error()
     test_a_frame_without_the_sw_01_62_version_word_is_refused()
