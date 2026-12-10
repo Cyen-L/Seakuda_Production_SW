@@ -5,6 +5,16 @@
 
 ---
 
+## 2026-12-10 16:37 — origin/main `1461402..dba7fd9`（1 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `dba7fd9` | FT-Eng（以及任何 `connection_check = false` 的台架）每次运行单独一个结果 CSV：`result\<serial>-<yyMMddHHmmss>.csv`（如 `4100229999990010-261210153025.csv`），列沿用 ft_detail 的每行布局（Step/Timestamp/Device/…），序列号与时间只在文件名里；不再追加 `result\ft_result.csv` + `ft_detail.csv`。同一秒同一序列号保留两份（第二份 `_2`）。`offline.local_run` 换签名，`station._save_local_run` 跟着改并在 Log 页记路径；`paths.py`、`apps/SkSB_FT/README.txt`、`db/docs/production_flow.md`（原写着 `data\eng\`）同步 |
+
+验证：worktree 与主检出 `test_offline.py` 均 `ALL TESTS PASSED`，`test_manager.py` `ALL TESTS PASSED`，`unittest discover` 242 tests OK。exe 未重打（要 `build.bat ft-eng` 才生效）；主检出 `result\` 里旧的 `ft_result.csv` / `ft_detail.csv` 没删。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/variant.ini`（`role = engineer` 调试态）、`functional/901050/{test_step,limits}.csv`、`functional/905021/{test_step,limits}.csv`、未跟踪的 `apps/SkSB_FT/result/` 与 `test_step/final/`。
+
 ## 2026-12-10 16:17 — origin/main `0642049..ab7776a`（1 个提交）
 
 | 提交 | 内容 |
