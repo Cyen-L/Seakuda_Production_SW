@@ -110,9 +110,16 @@ One row per Device token this program wires differently from the station:
            that only takes commands: it is never sent *IDN?).
   Address  Where the device is, or empty to find it by type. Write the USB id pair
            (1A86:55D3, 303A:1001) rather than a COM number: the port changes when a
-           cable is moved, the ids do not. Also accepted: a COM port (COM4), a VISA
-           resource (USB0::0x1AB1::...::INSTR), a relay board's serial (SkdR1), or
-           the PCAN channel a BPS answers on (PCAN_USBBUS1).
+           cable is moved, the ids do not. Two instruments of one model report the
+           same ids - the 901050 rig's two GPM-8213 are both 2184:0052 - so append
+           the serial the port itself reports to name one of them:
+           2184:0052@GEZ873356. That serial is compared without regard to case or
+           surrounding spaces, and one that is not attached leaves the row red
+           instead of connecting the twin. The @serial form needs an id pair in
+           front of it; anything else before the @ is refused when the file loads.
+           Also accepted: a COM port (COM4), a VISA resource
+           (USB0::0x1AB1::...::INSTR), a relay board's serial (SkdR1), or the PCAN
+           channel a BPS answers on (PCAN_USBBUS1).
            Either half of an id pair may be left out.
   Baud     Optional; the type's default is used when it is empty.
   Deferred Optional, 1 or 0 (default 0): the run is what brings this device up, so
@@ -551,6 +558,22 @@ A stream whose version word is outside that range fails the step with the number
 it found, rather than reporting a shifted frame as a measurement. The station reads
 a two-frame window and cuts the frame out of it, so it does not matter where in the
 stream the read starts.
+
+The frame a read returns is a fresh one. Clearing the port is not enough on its
+own: a frame the adapter had already latched keeps arriving after the clear, and on
+the bench that frame was read back as the answer one state late (a load switched by
+the step before still showed the old current). So a read clears the port, waits
+0.25 s - about one frame's time on the wire at 9600 baud - for that frame to land,
+clears again to throw it away, then waits 0.5 s for the next frame. The window is
+searched from its newest end, so when two frames are in hand the later one wins.
+
+That costs about 1.8 s per step: the 0.25 s settle, the 0.5 s wait, and the read
+itself. WAIT_UPS goes through the same read, so each of its polls pays it too; with
+the 1 s poll interval a wait asks about every 2.5 s. A wait with no timeout (0) is
+unaffected in meaning - it simply takes a little longer to notice a change. What
+the waits cannot remove is the UPS's own period: a frame about once a second means
+a reading can never describe the state closer than that, however quickly it is
+read.
 
 The PCBA programs - BPS, flash streams and calibration
 ------------------------------------------------------
