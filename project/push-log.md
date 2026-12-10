@@ -5,6 +5,16 @@
 
 ---
 
+## 2026-12-10 16:17 — origin/main `0642049..ab7776a`（1 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `ab7776a` | `apps/SkSB_FT/README.txt` 补两处：`devices.csv` 的 Address 支持 `<vid>:<pid>@<serial>`（901050 两台 GPM-8213 的写法与「序列号对不上就亮红」）；READ_UPS 取帧时序（清缓冲 → 0.25 s → 再清 → 0.5 s → 读，窗口取最新帧）与约 1.8 s/步、WAIT_UPS 每轮 poll 同样付费 |
+
+验证：纯文档改动，未跑测试（前一条提交的代码测试为 242 tests OK）。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/variant.ini`（`role = engineer` 调试态）、`functional/901050/{test_step,limits}.csv`、`functional/905021/{test_step,limits}.csv`、未跟踪的 `apps/SkSB_FT/result/` 与 `test_step/final/`。
+
 ## 2026-12-10 15:59 — origin/main `0899101..f5bd2f6`（1 个提交）
 
 | 提交 | 内容 |
