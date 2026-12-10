@@ -539,6 +539,45 @@ def test_the_voltage_controller_is_recognised_by_its_usb_ids():
     assert manager.AUTO_CONNECT_VID_PID[(0x303A, 0x1001)] == ("GSC",)
 
 
+def test_a_numbered_token_never_runs_on_its_sibling():
+    """ELD2 is the second load: it must not be served by ELD1's connection."""
+    devices = _manager()
+    devices.adapters = {"ELD1": _StubAdapter("ELD1")}
+    devices.types = {"ELD1": "ELD"}
+
+    assert devices.resolve_step_device_name("ELD1") == "ELD1"
+    assert devices.resolve_step_device_name("ELD2") is None, "ELD2 took ELD1's load"
+    assert devices.resolve_step_device_name("ELD3") is None
+
+
+def test_an_unnumbered_token_still_takes_the_alias():
+    """Some step tables write PSU and PSU1 for one supply; that alias has to work."""
+    devices = _manager()
+    devices.adapters = {"PSU1": _StubAdapter("PSU1")}
+    devices.types = {"PSU1": "PSU"}
+
+    assert devices.resolve_step_device_name("PSU") == "PSU1"
+
+    devices.adapters = {"PSU": _StubAdapter("PSU")}
+    devices.types = {"PSU": "PSU"}
+
+    assert devices.resolve_step_device_name("PSU1") == "PSU"
+
+
+def test_the_it8615_is_an_electronic_load():
+    """The 901050 rig's first load is an IT8615, the second an IT8701.
+
+    Their *IDN? lines do not agree on the manufacturer: the IT8615 answers
+    "ITECH Electronics" and the IT8701 "ITECH Ltd.".
+    """
+    devices = _manager()
+
+    assert devices._type_for_port({'manufacturer': 'ITECH Electronics',
+                                   'model': 'IT8615'}) == "ELD"
+    assert devices._type_for_port({'manufacturer': 'ITECH Ltd.',
+                                   'model': 'IT8701'}) == "ELD"
+
+
 def test_a_power_meter_is_never_asked_who_it_is():
     """GPM-8213 releases each answer on the next write, so a *IDN? would land in a
     measurement read; every exchange with it has to be the same NUM query."""
@@ -1057,6 +1096,9 @@ if __name__ == '__main__':
     test_the_lcd_data_token_names_the_data_channel()
     test_the_general_serial_controller_is_a_known_type()
     test_the_voltage_controller_is_recognised_by_its_usb_ids()
+    test_a_numbered_token_never_runs_on_its_sibling()
+    test_an_unnumbered_token_still_takes_the_alias()
+    test_the_it8615_is_an_electronic_load()
     test_a_power_meter_is_never_asked_who_it_is()
     test_both_usb_boards_are_recognised_by_their_ids()
     test_a_query_does_not_return_the_answer_nobody_read()

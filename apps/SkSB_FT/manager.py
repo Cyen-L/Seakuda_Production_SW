@@ -50,6 +50,9 @@ DEVICE_TYPES = ("DMM", "UPS", "PSU", "ELD", "PWA", "LCD", "LCD_DATA", "RLB", "RM
 AUTO_CONNECT_RULES = (
     ("Rigol Technologies", "DM3058E", "DMM"),
     ("ITECH", "IT6154", "PSU"),
+    # The IT8615 reports "ITECH Electronics" as its manufacturer (the IT8701 says
+    # "ITECH Ltd."), so the two loads on the 901050 rig are matched by different names.
+    ("ITECH Electronics", "IT8615", "ELD"),
     ("ITECH Ltd.", "IT8701", "ELD"),
     ("ITECH Ltd.", "IT8702", "ELD"),
     ("GWInstek", "APS7100", "PSU"),
@@ -164,6 +167,18 @@ def token_type(token: str):
         if key in normalized:
             return device_type
     return None
+
+
+def token_instance(token: str):
+    """A token split into its family and the number it carries: ELD2 -> ('ELD', 2).
+
+    A token with no number ('PSU') comes back as ('PSU', None), which is what tells an
+    alias apart from a second instrument of the same type.
+    """
+    match = re.match(r'^([A-Za-z_]+?)(\d+)$', (token or '').strip())
+    if match:
+        return match.group(1).upper(), int(match.group(2))
+    return (token or "").strip().upper(), None
 
 
 def is_mcp_token(token: str) -> bool:
@@ -523,9 +538,20 @@ class DeviceManager:
             return token
         wanted = self.type_of(token)
         if wanted:
+            family, number = token_instance(token)
             for name, device_type in self.types.items():
-                if device_type == wanted:
-                    return name
+                if device_type != wanted:
+                    continue
+                # A numbered token is an instrument of its own: letting ELD2 run on
+                # ELD1 puts the 60 W steps on the 250 W load and then reports them as
+                # if the second load had measured them. Only an unnumbered alias may
+                # stand in - PSU for PSU1 and the other way round, which is how some
+                # step tables are written.
+                other_family, other_number = token_instance(name)
+                if number is not None and other_number is not None:
+                    if other_family != family or other_number != number:
+                        continue
+                return name
         return None
 
     def get_adapter(self, token: str):
