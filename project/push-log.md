@@ -5,6 +5,16 @@
 
 ---
 
+## 2026-12-10 15:59 — origin/main `0899101..f5bd2f6`（1 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `f5bd2f6` | READ_UPS 仍读回旧帧：改为 清缓冲 → 等 0.25 s（让适配器已 latched 的那帧落进驱动）→ 再清一次把它丢掉 → 等 0.5 s → 再读；每次读取按一帧（112 B）取，帧已在缓冲里时不再空等一个超时。`WAIT_UPS` 共用同一函数 |
+
+验证：worktree 与主检出 `test_manager.py` 均 `ALL TESTS PASSED`，`unittest discover` 242 tests OK。真机未验：主检出的调试会话（`apps\SkSB_FT\main.py`，PID 28348/26028）仍占着 COM21，打开报 `Access is denied`。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/variant.ini`（`role = engineer` 调试态）、`functional/901050/{test_step,limits}.csv`、`functional/905021/{test_step,limits}.csv`、未跟踪的 `apps/SkSB_FT/result/` 与 `test_step/final/`。
+
 ## 2026-12-10 15:35 — origin/main `31edc9c..f9277ac`（2 个提交）
 
 | 提交 | 内容 |
