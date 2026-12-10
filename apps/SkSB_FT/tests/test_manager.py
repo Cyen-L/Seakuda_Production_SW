@@ -791,6 +791,21 @@ def test_a_ups_message_decodes_with_the_firmware_scaling():
     assert packet["ups_mb_sn"] == "905021031112612000101", packet["ups_mb_sn"]
 
 
+class _NoUpsSettle:
+    """Run a UPS read without its settle and wait: the timing is not what is tested."""
+
+    def __enter__(self):
+        self._settle = devices_module.UPS_SETTLE_SEC
+        self._wait = devices_module.UPS_FRESH_WAIT_SEC
+        devices_module.UPS_SETTLE_SEC = 0
+        devices_module.UPS_FRESH_WAIT_SEC = 0
+
+    def __exit__(self, *_exc):
+        devices_module.UPS_SETTLE_SEC = self._settle
+        devices_module.UPS_FRESH_WAIT_SEC = self._wait
+        return False
+
+
 def test_a_ups_read_takes_the_frame_out_of_a_misaligned_window():
     """A window that starts mid-message must not be decoded as if it were a frame."""
     from devices import SerialBackend
@@ -800,7 +815,8 @@ def test_a_ups_read_takes_the_frame_out_of_a_misaligned_window():
     backend = SerialBackend("COM21")
     backend._conn = _UpsStreamPort([misaligned])
 
-    assert backend.read_ups_value("ups_mb_soc") == 96
+    with _NoUpsSettle():
+        assert backend.read_ups_value("ups_mb_soc") == 96
 
 
 def test_a_ups_read_retries_until_a_frame_arrives():
@@ -811,7 +827,8 @@ def test_a_ups_read_retries_until_a_frame_arrives():
     backend._conn = _UpsStreamPort([b"", b"\xff" * devices_module.UPS_FRAME_WINDOW,
                                     _ups_message_with_soc(42)])
 
-    assert backend.read_ups_value("ups_mb_soc") == 42
+    with _NoUpsSettle():
+        assert backend.read_ups_value("ups_mb_soc") == 42
 
 
 def test_a_ups_read_takes_the_newest_frame_out_of_the_window():
@@ -822,19 +839,25 @@ def test_a_ups_read_takes_the_newest_frame_out_of_the_window():
     backend._conn = _UpsStreamPort([_ups_message_with_soc(96)
                                     + _ups_message_with_soc(42)])
 
-    assert backend.read_ups_value("ups_mb_soc") == 42
+    with _NoUpsSettle():
+        assert backend.read_ups_value("ups_mb_soc") == 42
 
 
-def test_a_ups_read_purges_the_port_once_and_completes_a_split_frame():
-    """Stale bytes are dropped before the read; a frame split across reads is kept."""
+def test_a_ups_read_clears_the_port_twice_before_it_starts_reading():
+    """The frame left over from before the step is dropped, not answered with.
+
+    A frame split across two reads is kept: clearing twice happens before the read,
+    so it cannot throw away the half frame that is being completed.
+    """
     from devices import SerialBackend
 
     port = _UpsStreamPort([UPS_SAMPLE_MESSAGE[:50], UPS_SAMPLE_MESSAGE[50:]])
     backend = SerialBackend("COM21")
     backend._conn = port
 
-    assert backend.read_ups_value("ups_mb_soc") == 96
-    assert port.resets == 1, port.resets
+    with _NoUpsSettle():
+        assert backend.read_ups_value("ups_mb_soc") == 96
+    assert port.resets == 2, port.resets
 
 
 def test_a_ups_field_name_is_matched_without_regard_to_case():
@@ -844,7 +867,8 @@ def test_a_ups_field_name_is_matched_without_regard_to_case():
     def read(name):
         backend = SerialBackend("COM21")
         backend._conn = _UpsStreamPort([UPS_SAMPLE_MESSAGE])
-        return backend.read_ups_value(name)
+        with _NoUpsSettle():
+            return backend.read_ups_value(name)
 
     assert read("UPS_MB_SOC") == 96
     assert read(" Ups_Mb_Soc ") == 96
@@ -860,7 +884,8 @@ def test_a_ups_port_that_never_streams_a_frame_is_an_error():
         [b"\xff" * devices_module.UPS_FRAME_WINDOW] * devices_module.UPS_FRAME_ATTEMPTS)
 
     try:
-        backend.read_ups_value("soc")
+        with _NoUpsSettle():
+            backend.read_ups_value("soc")
     except RuntimeError as exc:
         assert "version word" in str(exc), exc
     else:
@@ -1192,7 +1217,7 @@ if __name__ == '__main__':
     test_a_ups_read_takes_the_frame_out_of_a_misaligned_window()
     test_a_ups_read_retries_until_a_frame_arrives()
     test_a_ups_read_takes_the_newest_frame_out_of_the_window()
-    test_a_ups_read_purges_the_port_once_and_completes_a_split_frame()
+    test_a_ups_read_clears_the_port_twice_before_it_starts_reading()
     test_a_ups_field_name_is_matched_without_regard_to_case()
     test_a_ups_port_that_never_streams_a_frame_is_an_error()
     test_a_frame_without_the_sw_01_62_version_word_is_refused()

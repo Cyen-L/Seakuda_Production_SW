@@ -91,6 +91,17 @@ UPS_FRAME_WINDOW = UPS_PACKET_SIZE * 2
 # restarts the attempt, so ten of them is a few seconds at worst.
 UPS_FRAME_ATTEMPTS = 10
 
+# Clearing the port cannot take back bytes the adapter had already latched before
+# the clear, and that frame - produced before the step asked - is what read back
+# one state late on the bench. A frame is 112 bytes, about 120 ms on the wire at
+# 9600 baud, so after this much of a settle the one in flight has landed in the
+# driver and the second clear throws it away.
+UPS_SETTLE_SEC = 0.25
+
+# Then the UPS is given this long to send the first frame of this read, so the
+# answer was produced after the step started even when a frame takes a second.
+UPS_FRESH_WAIT_SEC = 0.5
+
 
 def _ups_ascii(words) -> str:
     """An 11-word serial number field as text, without the padding."""
@@ -251,11 +262,21 @@ class SerialBackend:
                 f"Unknown UPS data field '{field_name}'. "
                 f"Expected one of: {', '.join(UPS_READ_FIELDS)}")
 
-        # The UPS streams on its own clock, so the port can be holding frames that
-        # were sent before this step asked - a load switch read back one frame late
-        # on the bench. Everything buffered up to now is dropped, and what is
-        # decoded is the newest whole frame in the bytes that arrive afterwards.
+        if should_abort and should_abort():
+            return None
+
+        # The UPS streams on its own clock, so the port can be delivering a frame
+        # that was produced before this step asked - a load switch read back one
+        # frame late on the bench. Clearing the port drops what is already queued;
+        # the settle lets the frame the adapter had latched finish arriving, and
+        # the second clear drops that one too instead of reading it as the answer.
         self._conn.reset_input_buffer()
+        time.sleep(UPS_SETTLE_SEC)
+        self._conn.reset_input_buffer()
+        # What arrives from here on was produced for this read, so the step cannot
+        # answer with the state from before it ran.
+        time.sleep(UPS_FRESH_WAIT_SEC)
+
         data = bytearray()
         for _attempt in range(UPS_FRAME_ATTEMPTS):
             if should_abort and should_abort():
@@ -263,7 +284,8 @@ class SerialBackend:
 
             # A frame that straddles two reads is kept rather than purged, so a
             # slow stream is completed instead of being restarted each attempt.
-            data += self._conn.read(max(1, UPS_FRAME_WINDOW - len(data)))
+            data += self._conn.read(max(1, min(UPS_PACKET_SIZE,
+                                               UPS_FRAME_WINDOW - len(data))))
             packet = find_ups_packet(bytes(data))
             if packet is not None:
                 return packet[wanted]
@@ -272,7 +294,6 @@ class SerialBackend:
             # UPS (or the stream is corrupt). Start the next attempt from clean.
             if len(data) >= UPS_FRAME_WINDOW:
                 data.clear()
-                self._conn.reset_input_buffer()
 
         raise RuntimeError(
             f"no UPS frame arrived; the port is streaming something whose version "
