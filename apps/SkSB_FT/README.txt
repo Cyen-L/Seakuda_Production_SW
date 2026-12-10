@@ -35,7 +35,9 @@ apps\SkSB_FT\variants.csv is the list of what gets released:
 An operator package carries exactly one program - its model folder, the limits
 above it and the pictures - and writes results to ft_result. The engineer package
 carries every program, adds the Program and Manual pages, and never writes a
-result: its runs go to data\eng and are never uploaded.
+result: its runs go to result\ and are never uploaded. A station of any build with
+`[eng] connection_check = false` keeps its runs in result\ too - no ft_result row is
+written while that switch is off.
 
 The release folder is the name the station PC shows; the exe inside keeps the
 application's own name:
@@ -61,7 +63,7 @@ it, and the ledger compares it with what was registered:
 
     [build]
     role        operator - one program, results in the database
-                engineer - any program in the package, no database (data\eng)
+                engineer - any program in the package, no database (result\)
     test_type   PCBA or Functional - the folder under test_step\ and what
                 ft_result.test_type records
     model       the item model ID this release tests (905021), not the name
@@ -149,8 +151,9 @@ start gate stays red:
   [ui]
       start_on_scan  true (default) starts the run from the scan; false waits for
                   Start so the unit can be looked at first
-  [eng]           Seakuda Functional Test - Eng only: connection_check / pause_each_step - see
-                  "Engineer build" below. An operator station ignores it.
+  [eng]           connection_check / pause_each_step - see "Engineer build" below.
+                  pause_each_step is the Eng package's; connection_check is read by
+                  every build (off means "bench rig": no gate, no ft_result row).
 
 
 The Run page
@@ -643,11 +646,10 @@ program and switches the database off completely.
     out, and the Log page is not filled with "Database Error" every minute,
   * the operator is always ENGINE and the scanned serial is taken on trust; the
     loaded program's model is recorded as the unit's model,
-  * every run is appended to data\eng\ft_result_eng.csv and
-    data\eng\ft_detail_eng.csv - the queue's own columns, in a folder
-    offline.flush() never reads, so an engineer run cannot reach ft_result even by
-    accident. The item_id column holds the serial, which is what a hand import
-    would have to resolve anyway,
+  * every run is appended to result\ft_result.csv and result\ft_detail.csv - the
+    queue's own columns, in a folder offline.flush() never reads, so such a run
+    cannot reach ft_result even by accident. The item_id column holds the serial,
+    which is what a hand import would have to resolve anyway,
   * two extra pages: Program switches between the programs the package carries,
     and Manual moves one instrument by hand (SCPI write/query/read, relay
     channels, MCP registers, a raw BPS command).
@@ -658,10 +660,13 @@ so an engineer build cannot be mistaken for a released one. Anything left in the
 offline queue by an earlier session stays there until a station with a database
 runs again.
 
-`[eng] connection_check = false` drops the gate only: the health check still
-runs and the Connection panel still paints what is really there, but Start is not
-held back by it. `[eng] pause_each_step = true` holds after every step. An operator
-station reads neither and always waits for every device.
+`[eng] connection_check = false` is the bench-rig switch, and it is read by every
+build, not just the Eng package: Start is not held back by the devices, and the run
+is written to result\ instead of ft_result - the Run page says so in a red banner.
+The health check itself still runs and the Connection panel still paints what is
+really there. A released station leaves it out (or true), which is what keeps it
+waiting for every device and writing every result. `[eng] pause_each_step = true`
+is the Eng package's own: it holds after every step.
 
 
 PCBA mode - testing boards at the supplier's site

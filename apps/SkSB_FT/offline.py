@@ -16,10 +16,11 @@ ON CONFLICT (item_id, produced_time) DO NOTHING and the steps with
 ON CONFLICT (ft_result_id, step) DO NOTHING - so retrying a half-written run cannot double
 it. Rows leave the CSVs only after their transaction commits.
 
-Debug mode writes elsewhere. An FT-Eng build keeps its runs in data/eng/ with the
-same columns, and flush() never reads that folder: an engineer run must be unable to
-reach ft_result even by accident. The columns match on purpose, so a run that turns
-out to matter can still be imported by hand.
+Debug mode writes elsewhere. A run that is not going to the database - an FT-Eng
+build, or a station with the connection check off - is kept in result/ with the same
+columns, and flush() never reads that folder: such a run must be unable to reach
+ft_result even by accident. The columns match on purpose, so a run that turns out to
+matter can still be imported by hand.
 """
 import csv
 import os
@@ -35,13 +36,14 @@ import paths
 RESULT_CSV = 'ft_result.csv'
 DETAIL_CSV = 'ft_detail.csv'
 
-# An engineer build writes elsewhere. FT-Eng has no database at all: its runs go to
-# data/eng/ with the queue's own columns, and flush() never reads that folder - an
-# engineer run must be unable to reach ft_result even by accident. The columns match on
-# purpose, so a run that turns out to matter can still be imported by hand.
-ENGINEER_DIR = 'eng'
-ENGINEER_RESULT_CSV = 'ft_result_eng.csv'
-ENGINEER_DETAIL_CSV = 'ft_detail_eng.csv'
+# A run that never reaches the database is written to result/, not to data/. That is
+# every run on an engineer build (it has no database at all) and every run on a station
+# whose connection check is off (it is being debugged on the bench). The files keep the
+# queue's own columns and flush() never reads this folder, so such a run cannot reach
+# ft_result even by accident; the columns match on purpose, so a run that turns out to
+# matter can still be imported by hand.
+LOCAL_RESULT_CSV = 'ft_result.csv'
+LOCAL_DETAIL_CSV = 'ft_detail.csv'
 
 # PCBA mode. A board is tested at the supplier's site, so there is no ft_result to
 # write to and nothing to upload - the CSV is the run's only record, and it comes back
@@ -142,16 +144,17 @@ def queue_run(employee_id, item_id, test_type, produced_time, passed, details,
                 program)
 
 
-def engineer_run(employee_id, serial, test_type, produced_time, passed, details,
-                 revision_ver=None, program=None):
+def local_run(employee_id, serial, test_type, produced_time, passed, details,
+              revision_ver=None, program=None):
     """
-    Write one run made on an engineer build to data/eng/, where flush() never looks.
+    Write one run that is not going to the database into result/.
 
-    The columns are the queue's own, so the file can be imported by hand later. The
-    item_id column holds the scanned serial: an engineer run has no database id, and
-    the serial is the value a hand import has to resolve into one.
+    That is an engineer build (no database) and a station with the connection check
+    off (debugged on the bench). The columns are the queue's own, so the file can be
+    imported by hand later; the item_id column holds the scanned serial, because such
+    a run has no database id and the serial is what a hand import has to resolve.
     """
-    _record_run(paths.data_dir() / ENGINEER_DIR, ENGINEER_RESULT_CSV, ENGINEER_DETAIL_CSV,
+    _record_run(paths.result_dir(), LOCAL_RESULT_CSV, LOCAL_DETAIL_CSV,
                 {'item_id': str(serial)}, employee_id, test_type, produced_time, passed,
                 details, revision_ver, program)
 

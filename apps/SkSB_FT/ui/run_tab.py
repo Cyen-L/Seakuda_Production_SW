@@ -98,7 +98,11 @@ class RunTab(QWidget):
             style = "background-color: #ffe9b3; color: #6b4b00;"
         elif self.station.engineer:
             text = ("ENGINEER BUILD - no database. Results are written to "
-                    "data\\eng on this PC and are never uploaded.")
+                    "result on this PC and are never uploaded.")
+            style = "background-color: #f8d2d2; color: #8a1f1f;"
+        elif not self.station.check_connections:
+            text = ("CONNECTION CHECK OFF - results are written to result on this PC "
+                    "and are never uploaded.")
             style = "background-color: #f8d2d2; color: #8a1f1f;"
         else:
             return None

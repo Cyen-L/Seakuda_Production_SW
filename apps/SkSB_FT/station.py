@@ -106,11 +106,12 @@ class Station(QObject):
             # not reachable: the variant's test_type alone turns the database off, so a
             # copy cannot be handed out that uploads half a batch (see offline.py).
             self.offline = (not self.engineer) and config.test_type() == 'PCBA'
-            # An engineer build may drop the green-devices gate. An operator station
-            # never does: the devices are the test, and a run against a missing
-            # instrument is worthless.
+            # The connection check is a station switch, not an engineer-only one: with
+            # it off the run does not wait for the devices and its result is kept in
+            # result/ instead of ft_result. A released station leaves it on - the
+            # devices are the test, and a run against a missing instrument is worthless.
             self.check_connections = (True if self.offline
-                                      else not self.engineer or config.connection_check())
+                                      else config.connection_check())
             self.start_on_scan = config.start_on_scan()
             # Step-through is an engineer tool too: it is what makes a run stop so the
             # sequence can be watched, and an operator station must never hold.
@@ -192,10 +193,15 @@ class Station(QObject):
         self._monitor.failed.connect(
             lambda error: self.log_entry.emit("Devices Error", error, ""))
         self._monitor.start()
+        if self.engineer or not self.check_connections:
+            # Either way the station has no business writing to ft_result: the build has
+            # no database, or the rig is being debugged with the check switched off.
+            self.log_entry.emit("Engineer" if self.engineer else "Run",
+                                "Results stay on this PC",
+                                "written to result/ and never uploaded"
+                                + ("" if self.engineer else
+                                   " - the connection check is off"))
         if self.engineer:
-            self.log_entry.emit("Engineer", "Engineer build - no database",
-                                f"results are written to data/{offline.ENGINEER_DIR} "
-                                "and never uploaded")
             if not self.check_connections:
                 self.log_entry.emit("Engineer", "Connection check off",
                                     "Start does not wait for the devices; the panel still "
@@ -521,9 +527,12 @@ class Station(QObject):
                                 produced_time, details, revision_ver)
             return
 
-        if self.engineer:
-            self._save_eng_run(employee_id, test_run.metadata.get('ProductSerial') or "",
-                               produced_time, passed, details, revision_ver)
+        if self.engineer or not self.check_connections:
+            # No database involved: an engineer build has none, and a station with the
+            # connection check off is being debugged on the bench. Its runs are kept in
+            # result/ so they can be read there instead of in ft_result.
+            self._save_local_run(employee_id, test_run.metadata.get('ProductSerial') or "",
+                                 produced_time, passed, details, revision_ver)
             return
 
         if item_id is None:
@@ -551,17 +560,16 @@ class Station(QObject):
         self.log_entry.emit("PCBA", "Result written", path)
         self.run_saved.emit(True, f"PCBA result written to {Path(path).name}")
 
-    def _save_eng_run(self, employee_id, serial, produced_time, passed, details,
-                      revision_ver):
-        """An engineer build has no ft_result to write to: the run goes to data/eng."""
+    def _save_local_run(self, employee_id, serial, produced_time, passed, details,
+                        revision_ver):
+        """A run that is not going to the database is kept in result/ instead."""
         try:
-            offline.engineer_run(employee_id, serial, self.test_type, produced_time,
-                                 passed, details, revision_ver)
+            offline.local_run(employee_id, serial, self.test_type, produced_time,
+                              passed, details, revision_ver)
         except Exception as exc:
-            self.run_saved.emit(False, f"the engineer result could not be written: {exc}")
+            self.run_saved.emit(False, f"the result could not be written: {exc}")
             return
-        self.run_saved.emit(True, f"engineer build - written to data/{offline.ENGINEER_DIR}, "
-                                  "nothing uploaded")
+        self.run_saved.emit(True, "written to result/, nothing uploaded")
 
     @staticmethod
     def _detail_rows(test_run):

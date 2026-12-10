@@ -68,9 +68,11 @@ DEVICES_SUFFIX = '.devices.csv'
 TEST_TYPES = ('PCBA', 'Functional')
 
 # Engineer mode: an FT-Eng build runs with no database at all. The operator and the
-# unit are taken on trust and the result goes to data/eng/ instead of ft_result - for
+# unit are taken on trust and the result goes to result/ instead of ft_result - for
 # bringing a rig up and for testing the test flow where the station network is not
-# reachable. The two switches below are only read on that side.
+# reachable. The result goes to that folder whenever the connection check is off too,
+# on any build: a rig debugged with the check switched off never writes ft_result.
+# The two switches below are only read on that side.
 ENG_DEFAULTS = {
     'connection_check': 'true',
     'pause_each_step': 'false',
@@ -329,11 +331,12 @@ def health_check_seconds():
 
 def connection_check():
     """
-    Whether an engineer run waits for every device to be green: `[eng] connection_check`.
+    Whether a run waits for every device to be green: `[eng] connection_check`.
 
-    Absent means yes, which is what a released station does. The health check
-    itself always runs either way - this only decides whether Start is held back by
-    its answer. Only read on an FT-Eng build; an operator station always waits.
+    Absent means yes, which is what a released station does. With it off the run does
+    not wait for the devices and its result is kept in result/ instead of ft_result -
+    the switch says "this rig is being debugged on the bench". The health check itself
+    always runs either way; this only decides whether Start is held back by its answer.
     """
     return _flag('eng', 'connection_check', default=True)
 

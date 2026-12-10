@@ -78,11 +78,14 @@ class _TempData:
     def __enter__(self):
         self._tmp = tempfile.TemporaryDirectory()
         self._original = offline.paths.data_dir
+        self._original_result = offline.paths.result_dir
         offline.paths.data_dir = lambda: Path(self._tmp.name)
+        offline.paths.result_dir = lambda: Path(self._tmp.name) / 'result'
         return Path(self._tmp.name)
 
     def __exit__(self, *exc):
         offline.paths.data_dir = self._original
+        offline.paths.result_dir = self._original_result
         self._tmp.cleanup()
         return False
 
@@ -190,22 +193,22 @@ def test_two_runs_queue_and_upload_in_order():
         assert [h[4] for h in headers] == [True, False]
 
 
-def test_an_engineer_run_goes_to_its_own_folder_and_is_never_uploaded():
-    """An FT-Eng build must not be able to reach ft_result, even by accident."""
+def test_a_local_run_goes_to_the_result_folder_and_is_never_uploaded():
+    """An FT-Eng build - or any rig with the connection check off - keeps its runs."""
     with _TempData() as tmp:
-        offline.engineer_run('ENGINE', 'SN-1', 'Functional', datetime(2026, 10, 20, 9, 30, 0),
-                             True, [{'step': 1, 'tested_at': datetime(2026, 10, 20, 9, 30, 0)}],
-                             3)
+        offline.local_run('ENGINE', 'SN-1', 'Functional', datetime(2026, 10, 20, 9, 30, 0),
+                          True, [{'step': 1, 'tested_at': datetime(2026, 10, 20, 9, 30, 0)}],
+                          3)
 
         assert offline.pending_runs() == 0
         assert not (tmp / offline.RESULT_CSV).exists()
         assert not (tmp / offline.DETAIL_CSV).exists()
 
-        folder = tmp / offline.ENGINEER_DIR
-        result = offline._read_csv(offline.ENGINEER_RESULT_CSV, offline.RESULT_HEADER, folder)[0]
+        folder = tmp / 'result'
+        result = offline._read_csv(offline.LOCAL_RESULT_CSV, offline.RESULT_HEADER, folder)[0]
         assert result['item_id'] == 'SN-1' and result['employee_id'] == 'ENGINE'
         assert result['test_type'] == 'Functional' and result['revision_ver'] == '3'
-        detail = offline._read_csv(offline.ENGINEER_DETAIL_CSV, offline.DETAIL_HEADER, folder)[0]
+        detail = offline._read_csv(offline.LOCAL_DETAIL_CSV, offline.DETAIL_HEADER, folder)[0]
         assert detail['item_id'] == 'SN-1' and detail['step'] == '1'
 
         conn = _FakeConn()
@@ -217,15 +220,15 @@ def test_an_engineer_run_goes_to_its_own_folder_and_is_never_uploaded():
         assert conn.executed == []
 
 
-def test_an_engineer_file_keeps_the_queue_columns_so_it_can_be_imported():
+def test_a_local_file_keeps_the_queue_columns_so_it_can_be_imported():
     with _TempData() as tmp:
-        offline.engineer_run('ENGINE', 'SN-1', 'Functional', datetime(2026, 10, 20, 9, 30, 0),
-                             True, [{'step': 1, 'tested_at': datetime(2026, 10, 20, 9, 30, 0)}],
-                             3)
+        offline.local_run('ENGINE', 'SN-1', 'Functional', datetime(2026, 10, 20, 9, 30, 0),
+                          True, [{'step': 1, 'tested_at': datetime(2026, 10, 20, 9, 30, 0)}],
+                          3)
 
-        folder = tmp / offline.ENGINEER_DIR
-        result = offline._read_csv(offline.ENGINEER_RESULT_CSV, offline.RESULT_HEADER, folder)
-        detail = offline._read_csv(offline.ENGINEER_DETAIL_CSV, offline.DETAIL_HEADER, folder)
+        folder = tmp / 'result'
+        result = offline._read_csv(offline.LOCAL_RESULT_CSV, offline.RESULT_HEADER, folder)
+        detail = offline._read_csv(offline.LOCAL_DETAIL_CSV, offline.DETAIL_HEADER, folder)
         assert list(result[0].keys()) == offline.RESULT_HEADER
         assert list(detail[0].keys()) == offline.DETAIL_HEADER
 
@@ -339,8 +342,8 @@ if __name__ == '__main__':
     test_a_run_already_in_the_database_is_not_duplicated()
     test_an_unreachable_database_keeps_the_run()
     test_two_runs_queue_and_upload_in_order()
-    test_an_engineer_run_goes_to_its_own_folder_and_is_never_uploaded()
-    test_an_engineer_file_keeps_the_queue_columns_so_it_can_be_imported()
+    test_a_local_run_goes_to_the_result_folder_and_is_never_uploaded()
+    test_a_local_file_keeps_the_queue_columns_so_it_can_be_imported()
     test_a_pcba_run_is_one_csv_per_board_in_the_tester_layout()
     test_a_second_run_on_the_same_board_keeps_the_first_file()
     test_a_pcba_file_is_never_queued_or_uploaded()
