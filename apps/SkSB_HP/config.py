@@ -67,9 +67,10 @@ STATION_DEFAULTS = {
 def _read_config():
     """Read config.ini, creating it with the defaults when it does not exist.
 
-    Only the connection and what each station runs live here. The serial *rules*
-    (how a product serial is shaped) do not: they are the same for every station and
-    live in the database (serial_rule).
+    The connection, the instrument link, the station's test programme and any
+    per-station serial length pins live here. The defaults of the serial *rules*
+    (how a product serial is shaped) are shared by every station and live in
+    shared/serials.py; [serial] only pins the lengths this station must have.
     """
     config = configparser.ConfigParser()
     file_created = not Path(CONFIG_FILE).exists()
