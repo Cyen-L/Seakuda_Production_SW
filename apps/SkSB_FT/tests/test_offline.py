@@ -304,6 +304,27 @@ def test_a_pcba_file_is_never_queued_or_uploaded():
         assert conn.executed == []
 
 
+def test_an_unuploaded_run_is_noted_in_an_append_only_txt():
+    with _TempData() as tmp:
+        first = offline.note_unuploaded_run(
+            'SN-1', datetime(2026, 10, 20, 9, 30, 0), 'E1', 42, 'Functional', True,
+            'server closed\nconnection', logged_at=datetime(2026, 10, 20, 9, 31, 0))
+        second = offline.note_unuploaded_run(
+            'SN-2', datetime(2026, 10, 20, 9, 40, 0), 'E1', 43, 'Functional', False,
+            'timeout', logged_at=datetime(2026, 10, 20, 9, 41, 0))
+
+        assert Path(first) == tmp / 'result' / offline.UNUPLOADED_NOTE
+        assert Path(second) == Path(first)
+        lines = Path(first).read_text(encoding='utf-8').splitlines()
+        assert lines[0].split('\t') == offline.UNUPLOADED_HEADER
+        assert len(lines) == 3
+        assert lines[1].split('\t') == [
+            '2026-10-20 09:31:00', 'SN-1', '2026-10-20 09:30:00', 'E1', '42',
+            'Functional', 'True', 'server closed connection']
+        assert lines[2].split('\t')[-1] == 'timeout'
+        assert offline.pending_runs() == 0
+
+
 def test_a_queued_row_with_a_control_character_still_uploads():
     """A file queued by an older build must heal on the next flush, not block forever.
 
@@ -349,5 +370,6 @@ if __name__ == '__main__':
     test_a_pcba_run_is_one_csv_per_board_in_the_tester_layout()
     test_a_second_run_on_the_same_board_keeps_the_first_file()
     test_a_pcba_file_is_never_queued_or_uploaded()
+    test_an_unuploaded_run_is_noted_in_an_append_only_txt()
     test_a_queued_row_with_a_control_character_still_uploads()
     print('ALL TESTS PASSED')

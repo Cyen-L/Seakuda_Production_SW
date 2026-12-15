@@ -16,6 +16,11 @@ ON CONFLICT (item_id, produced_time) DO NOTHING and the steps with
 ON CONFLICT (ft_result_id, step) DO NOTHING - so retrying a half-written run cannot double
 it. Rows leave the CSVs only after their transaction commits.
 
+Every operator run also keeps an archive copy in result/, one CSV per run, named by
+the serial and the run's timestamp. When the database refuses a run, one line is
+appended to result/not_uploaded.txt as well - an append-only record that survives
+the later upload from the queue.
+
 Debug mode writes elsewhere. A run that is not going to the database - an FT-Eng
 build, or a station with the connection check off - gets a file of its own in
 result/, named by the serial and the run's timestamp, and flush() never reads that
@@ -34,6 +39,9 @@ import paths
 
 RESULT_CSV = 'ft_result.csv'
 DETAIL_CSV = 'ft_detail.csv'
+UNUPLOADED_NOTE = 'not_uploaded.txt'
+UNUPLOADED_HEADER = ['logged_at', 'serial', 'produced_time', 'employee_id', 'item_id',
+                     'test_type', 'pass', 'reason']
 
 # PCBA mode. A board is tested at the supplier's site, so there is no ft_result to
 # write to and nothing to upload - the CSV is the run's only record, and it comes back
@@ -135,14 +143,15 @@ def queue_run(employee_id, item_id, test_type, produced_time, passed, details,
 
 def local_run(serial, produced_time, details):
     """
-    Write one run that is not going to the database as a file of its own in result/.
+    Write one run as a file of its own in result/.
 
-    That is an engineer build (no database) and a station with the connection check
-    off (debugged on the bench). One CSV per run, named by the scanned serial and the
-    run's own timestamp - <serial>-<yyMMddHHmmss>.csv - in the tester's step-log
-    columns: every run can be opened on its own instead of having to be read out of a
-    file every run on the rig was appended to. Nothing is queued, so flush() never
-    sees these files. Returns the path written.
+    An operator run keeps one of these as its archive copy whether or not the
+    database takes it; an engineer build and a station with the connection check
+    off (debugged on the bench) have nothing else. One CSV per run, named by the
+    scanned serial and the run's own timestamp - <serial>-<yyMMddHHmmss>.csv - in
+    the tester's step-log columns: every run can be opened on its own instead of
+    having to be read out of a file every run on the rig was appended to. Nothing
+    is queued, so flush() never sees these files. Returns the path written.
     """
     folder = paths.result_dir()
     stem = f"{_file_part(serial)}-{_name_stamp(produced_time)}"
@@ -234,6 +243,43 @@ def _record_run(folder, result_name, detail_name, key, employee_id, test_type,
 def pending_runs():
     """How many runs are waiting - for the status line and the log."""
     return len(_read_csv(RESULT_CSV, RESULT_HEADER))
+
+
+def note_unuploaded_run(serial, produced_time, employee_id, item_id, test_type, passed,
+                        reason, logged_at=None):
+    """
+    Append one run the database did not take to result/not_uploaded.txt.
+
+    The note is append-only: one tab-separated line per refused run, with the header
+    written once. A later upload from the queue never rewrites it - it stays as the
+    record that this run reached the database late. Returns the path written.
+    """
+    folder = paths.result_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / UNUPLOADED_NOTE
+    new_file = not path.exists()
+    cells = [
+        _moment(logged_at or datetime.now()),
+        _note_text(serial),
+        _moment(produced_time),
+        _note_text(employee_id),
+        _note_text(item_id),
+        _note_text(test_type),
+        'True' if passed else 'False',
+        _note_text(reason),
+    ]
+    with open(path, 'a', newline='', encoding='utf-8') as f:
+        if new_file:
+            f.write('\t'.join(UNUPLOADED_HEADER) + '\n')
+        f.write('\t'.join(cells) + '\n')
+    return str(path)
+
+
+def _note_text(value):
+    """One cell of the unuploaded note: tabs and line breaks folded into spaces."""
+    if value is None:
+        return ''
+    return ' '.join(str(value).split())
 
 
 def flush():

@@ -521,21 +521,35 @@ class Station(QObject):
         # Stamped with the run, not the upload: a queued run must keep the revision it was
         # made under even if the release is replaced before it reaches the database.
         revision_ver = config.revision()
+        serial = test_run.metadata.get('ProductSerial') or ""
 
         if self.offline:
-            self._save_pcba_run(test_run.metadata.get('ProductSerial') or "",
-                                produced_time, details, revision_ver)
+            self._save_pcba_run(serial, produced_time, details, revision_ver)
             return
 
         if self.engineer or not self.check_connections:
             # No database involved: an engineer build has none, and a station with the
             # connection check off is being debugged on the bench. Its runs are kept in
             # result/, one file per run, so a run can be read on its own.
-            self._save_local_run(test_run.metadata.get('ProductSerial') or "",
-                                 produced_time, details)
+            self._save_local_run(serial, produced_time, details)
             return
 
+        # An operator run keeps a local archive copy in result/ whether or not the
+        # database takes it; the upload below is still the only way into ft_result.
+        archive_error = None
+        try:
+            archive_path = offline.local_run(serial, produced_time, details)
+            self.log_entry.emit("Run", "Result written", archive_path)
+        except Exception as exc:
+            archive_error = str(exc)
+            self.log_entry.emit("Run Error", "Result archive failed", archive_error)
+
         if item_id is None:
+            reason = "no unit resolved"
+            if archive_error:
+                reason += f" (result archive failed: {archive_error})"
+            self._note_unuploaded_run(serial, produced_time, employee_id, None, passed,
+                                      reason)
             self.run_saved.emit(False, "no unit resolved - the run was not saved")
             return
 
@@ -544,8 +558,11 @@ class Station(QObject):
                                      produced_time, passed, details)
 
         def failed(error):
-            self._queue_unwritten_run(error, employee_id, item_id, produced_time, passed,
-                                      details, revision_ver)
+            reason = str(error)
+            if archive_error:
+                reason += f" (result archive failed: {archive_error})"
+            self._queue_unwritten_run(error, reason, employee_id, item_id, produced_time,
+                                      passed, details, revision_ver, serial)
 
         tasks.run_in_background(work, self._saved, failed, parent=self)
 
@@ -604,23 +621,45 @@ class Station(QObject):
     def _saved(self, ft_result_id):
         self.run_saved.emit(True, f"saved as ft_result #{ft_result_id}")
 
-    def _queue_unwritten_run(self, error, employee_id, item_id, produced_time, passed,
-                             details, revision_ver):
+    def _queue_unwritten_run(self, error, reason, employee_id, item_id, produced_time,
+                             passed, details, revision_ver, serial):
         """The database would not take the run: keep it on disk instead of losing it.
 
         Reported as saved, because it is - the operator's result is no longer only in the
         tester's own log, and the flush timer uploads it once the database answers again.
         Only a failed queue write is a real loss, and that is reported as one.
         """
+        queue_error = None
         try:
             offline.queue_run(employee_id, item_id, self.test_type, produced_time, passed,
                               details, revision_ver)
         except Exception as exc:
-            self.run_saved.emit(False, f"{error} - and queueing it locally failed too: {exc}")
+            queue_error = str(exc)
+
+        if queue_error:
+            reason += f" (local queue failed: {queue_error})"
+        self._note_unuploaded_run(serial, produced_time, employee_id, item_id, passed,
+                                  reason)
+
+        if queue_error:
+            self.run_saved.emit(False, f"{error} - and queueing it locally failed too: "
+                                       f"{queue_error}")
             return
         self.run_saved.emit(True, "database unavailable - queued locally, it will upload "
                                   "by itself once the database answers")
         self.log_entry.emit("Database", "Run queued locally", str(error))
+
+    def _note_unuploaded_run(self, serial, produced_time, employee_id, item_id, passed,
+                             reason):
+        """Record a run the database did not take in result/not_uploaded.txt."""
+        try:
+            path = offline.note_unuploaded_run(
+                serial, produced_time, employee_id, item_id, self.test_type, passed,
+                reason)
+        except Exception as exc:
+            self.log_entry.emit("Run Error", "Unuploaded note failed", str(exc))
+            return
+        self.log_entry.emit("Run", "Unuploaded result noted", path)
 
     # -- database queries -----------------------------------------------
 
