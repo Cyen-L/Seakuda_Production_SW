@@ -5,6 +5,18 @@
 
 ---
 
+## 2026-12-15 17:02 — origin/main `d314b52..eeb7820`（3 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `eeb7820` | `apps/SkSB_FT/variants.csv` 补上 `Final_First 901050` 一行（`Seakuda Functional Test - Final_First - 901050 - Rev1,operator,Final_First,901050,1`），此前 `build.bat ft final_first 901050` 报 `no row in apps\SkSB_FT\variants.csv for final_first 901050` |
+| `faa303b` | 之前留在本地未推的提交：新增七章服务器文档 `db/docs/server_documentation.md` |
+| `faa41f4` | 之前留在本地未推的提交：新增英文 `README_ENG.md`，原 `README.md` 改名为 `README_CN.md` |
+
+验证：`loader.load_steps` 实读主检出 `test_step/final_first/901050/test_step.csv` 得 244 个 step（含 `Temp` 列与 999 号 `INPUT, =={ProductSerial}`）。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_HP/config.ini`、`apps/SkSB_FT/variant.ini`（调试态）、`functional/901050/{test_step,limits}.csv`、`functional/905021/{test_step,limits}.csv`、未跟踪的 `'2026-12-11'`、`apps/SkSB_FT/result/` 与 `test_step/final_first/`。
+
 ## 2026-12-15 15:30 — origin/main `d2094d9..ffb53eb`（2 个提交）
 
 | 提交 | 内容 |
