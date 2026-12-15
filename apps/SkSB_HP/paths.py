@@ -21,3 +21,8 @@ def app_dir():
 def data_dir():
     """Folder for the runtime files: logs and caches."""
     return app_dir() / "data"
+
+
+def result_dir():
+    """Folder for the local archive copy: one CSV per pass, kept for good."""
+    return app_dir() / "result"

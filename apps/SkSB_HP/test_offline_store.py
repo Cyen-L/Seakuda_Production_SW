@@ -101,14 +101,17 @@ from tester import StepOutcome                # noqa: E402
 
 
 def _in_temp_data_dir(work):
-    """Run `work(folder)` with the queue pointed at a folder of its own."""
+    """Run `work(folder)` with the data and result folders of its own."""
     with tempfile.TemporaryDirectory() as folder:
         real_data_dir = paths.data_dir
+        real_result_dir = paths.result_dir
         paths.data_dir = lambda: Path(folder)
+        paths.result_dir = lambda: Path(folder) / 'result'
         try:
             return work(Path(folder))
         finally:
             paths.data_dir = real_data_dir
+            paths.result_dir = real_result_dir
 
 
 def _step(**overrides):
@@ -138,9 +141,11 @@ def _inserted_detail():
 # --- the online write --------------------------------------------------------
 
 def test_the_online_write_carries_the_programmed_limit():
-    store = offline_store.OfflineStore(REACHABLE)
-    mode, detail = store.save_result(1, 'S', '2026-10-15 14:00:00', True, [_step()])
-    assert (mode, detail) == ('db', None)
+    def work(folder):
+        store = offline_store.OfflineStore(REACHABLE)
+        return store.save_result(1, 'S', '2026-10-15 14:00:00', True, [_step()])
+
+    assert _in_temp_data_dir(work) == ('db', None)
     sql, params = _inserted_detail()
     assert 'high_limit' in sql
     assert params == (11, 1, 'ACW', 1.5, 9.0, 0.005, 2.0, True)
@@ -148,16 +153,73 @@ def test_the_online_write_carries_the_programmed_limit():
 
 def test_each_kind_keeps_its_own_limit_and_units():
     steps = [_step(high_limit=9.0), _step(kind='GB', high_limit=30.0, set_value=30.0)]
-    offline_store.OfflineStore(REACHABLE).save_result(1, 'S', 't', True, steps)
+
+    def work(folder):
+        offline_store.OfflineStore(REACHABLE).save_result(1, 'S', 't', True, steps)
+
+    _in_temp_data_dir(work)
     sql, params = _inserted_detail()
     assert params[4] == 30.0 and params[2] == 'GB'
 
 
 def test_a_step_the_station_set_no_limit_for_writes_null():
-    offline_store.OfflineStore(REACHABLE).save_result(
-        1, 'S', 't', True, [_step(high_limit=None)])
+    def work(folder):
+        offline_store.OfflineStore(REACHABLE).save_result(
+            1, 'S', 't', True, [_step(high_limit=None)])
+
+    _in_temp_data_dir(work)
     sql, params = _inserted_detail()
     assert params[4] is None
+
+
+# --- the local archive copy --------------------------------------------------
+
+def test_an_online_pass_also_keeps_a_local_archive_copy():
+    steps = [_step(), _step(kind='GB', step=2, set_value=30.0, high_limit=30.0,
+                            measured=0.05, test_time=1.0, passed=False)]
+
+    def work(folder):
+        result = offline_store.OfflineStore(REACHABLE).save_result(
+            1, '90502103111261200001', '2026-10-15 14:00:00', True, steps)
+        archive = folder / 'result' / '90502103111261200001-261015140000.csv'
+        with open(archive, newline='', encoding='utf-8') as f:
+            return result, archive.exists(), [dict(row) for row in csv.DictReader(f)]
+
+    result, exists, rows = _in_temp_data_dir(work)
+    assert result == ('db', None) and exists
+    assert len(rows) == 2
+    assert rows[0]['employee_id'] == '1'
+    assert rows[0]['product_serial'] == '90502103111261200001'
+    assert rows[0]['produced_time'] == '2026-10-15 14:00:00'
+    assert rows[0]['overall_pass'] == 'True'
+    assert (rows[0]['step'], rows[0]['test_kind']) == ('1', 'ACW')
+    assert (rows[0]['high_limit'], rows[0]['measured_value']) == ('9.0', '0.005')
+    assert (rows[1]['step'], rows[1]['test_kind'], rows[1]['pass']) == ('2', 'GB', 'False')
+    assert rows[1]['overall_pass'] == 'True'
+
+
+def test_an_offline_pass_is_archived_and_upload_keeps_the_archive():
+    def work(folder):
+        mode, detail = offline_store.OfflineStore({}).save_result(
+            1, 'S123', '2026-10-15 14:00:00', True, [_step()])
+        reachable = offline_store.OfflineStore(REACHABLE).flush_queue()
+        archive = folder / 'result' / 'S123-261015140000.csv'
+        return (mode, detail), reachable, _details(folder), archive.exists()
+
+    result, reachable, queued, archived = _in_temp_data_dir(work)
+    assert result == ('queue', None)
+    assert reachable is True and queued == []
+    assert archived is True
+
+
+def test_a_second_pass_with_the_same_name_gets_its_own_file():
+    def work(folder):
+        for _ in range(2):
+            offline_store.archive_result(1, 'S', '2026-10-15 14:00:00', True, [_step()])
+        return sorted(path.name for path in (folder / 'result').glob('*.csv'))
+
+    names = _in_temp_data_dir(work)
+    assert names == ['S-261015140000.csv', 'S-261015140000_2.csv']
 
 
 # --- the local queue ---------------------------------------------------------
@@ -252,6 +314,9 @@ if __name__ == '__main__':
     test_the_online_write_carries_the_programmed_limit()
     test_each_kind_keeps_its_own_limit_and_units()
     test_a_step_the_station_set_no_limit_for_writes_null()
+    test_an_online_pass_also_keeps_a_local_archive_copy()
+    test_an_offline_pass_is_archived_and_upload_keeps_the_archive()
+    test_a_second_pass_with_the_same_name_gets_its_own_file()
     test_a_queued_pass_keeps_the_limit()
     test_a_queued_pass_without_a_limit_keeps_the_field_empty()
     test_an_older_queue_file_is_carried_over_to_the_new_columns()

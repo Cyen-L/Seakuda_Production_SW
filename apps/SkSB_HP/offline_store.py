@@ -19,6 +19,10 @@ hp_result.csv holds one row per pass (who, which product, when, verdict);
 hp_detail.csv holds one row per run, linked back to its header by
 (product_serial, produced_time) - the same pair that is unique in hp_result. They
 upload in that order, because a detail row needs its header's id.
+
+Every pass also keeps a local archive copy in result/, one CSV per pass, named by
+the product serial and the pass's timestamp - whether or not the database takes it.
+The archive is never uploaded or removed.
 """
 import csv
 import os
@@ -66,6 +70,11 @@ HP_RESULT_HEADER = ['employee_id', 'product_serial', 'produced_time', 'pass',
 # seconds.
 HP_DETAIL_HEADER = ['product_serial', 'produced_time', 'step', 'test_kind',
                     'set_value', 'high_limit', 'measured_value', 'test_time', 'pass']
+# The local archive copy in result/: each pass is one file, with the header's own
+# fields repeated on every step row so a file can be read on its own.
+ARCHIVE_HEADER = ['employee_id', 'product_serial', 'produced_time', 'revision_ver',
+                  'overall_pass', 'step', 'test_kind', 'set_value', 'high_limit',
+                  'measured_value', 'test_time', 'pass']
 
 # psycopg2 raises these when the link itself is the problem, so a later retry can
 # succeed. Every other failure - a constraint, a missing column, a permission - keeps
@@ -90,9 +99,11 @@ def _read_csv(name, header):
         return []
 
 
-def _write_csv_atomic(name, header, rows):
+def _write_csv_atomic(name, header, rows, folder=None):
     """Rewrite a CSV through a temp file plus an atomic replace."""
-    path = _csv_path(name)
+    folder = folder or paths.data_dir()
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(str(folder), name)
     fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(path), suffix='.tmp')
     try:
         with os.fdopen(fd, 'w', newline='', encoding='utf-8') as f:
@@ -107,6 +118,52 @@ def _write_csv_atomic(name, header, rows):
         except OSError:
             pass
         raise
+
+
+def _file_part(value):
+    """A serial as a file name: without the characters Windows refuses."""
+    text = str(value).strip()
+    for char in '<>:"/\\|?*':
+        text = text.replace(char, '_')
+    return text or 'run'
+
+
+def _name_stamp(value):
+    """A pass timestamp as a file name wants it: '261015140000' (year cut to two)."""
+    digits = ''.join(char for char in str(value) if char.isdigit())
+    return digits[2:] or 'unknown'
+
+
+def archive_result(employee_id, product_serial, produced_time, passed, steps,
+                   revision_ver=''):
+    """Write one pass as a file of its own under result/. Returns the path written."""
+    folder = paths.result_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    stem = f"{_file_part(product_serial)}-{_name_stamp(produced_time)}"
+    path = folder / f"{stem}.csv"
+    suffix = 1
+    while path.exists():
+        suffix += 1
+        path = folder / f"{stem}_{suffix}.csv"
+
+    rows = []
+    for ordinal, step in enumerate(steps, start=1):
+        rows.append({
+            'employee_id': employee_id or '',
+            'product_serial': product_serial,
+            'produced_time': produced_time,
+            'revision_ver': revision_ver or '',
+            'overall_pass': passed,
+            'step': ordinal,
+            'test_kind': step.kind,
+            'set_value': _cell(step.set_value),
+            'high_limit': _cell(step.high_limit),
+            'measured_value': _cell(step.measured),
+            'test_time': _cell(step.test_time),
+            'pass': step.passed,
+        })
+    _write_csv_atomic(path.name, ARCHIVE_HEADER, rows, folder)
+    return str(path)
 
 
 def _append_csv(name, header, row):
@@ -343,15 +400,25 @@ class OfflineStore:
 
         Returns (mode, detail):
           ('db', None)      the rows are in the database
+          ('db', detail)    in the database, but the local archive copy failed
           ('queue', None)   buffered locally, the database was unreachable
           ('queue', detail) buffered locally, but the write failed for a permanent
                             reason (schema mismatch, constraint, permission) a retry
                             cannot fix; the caller has to tell the operator.
+
+        Whether online or offline, the pass is also written to result/ as a local
+        archive copy (see archive_result).
         """
         detail = None
         # Read once, so the row and its queued copy name the same revision even if
         # config.ini is edited while the station sits on the offline path.
         revision_ver = revision()
+        archive_error = None
+        try:
+            archive_result(employee_id, product_serial, produced_time, passed, steps,
+                           revision_ver)
+        except Exception as exc:
+            archive_error = f'local archive failed: {type(exc).__name__}: {exc}'
         conn = self.connect()
         if conn is not None:
             try:
@@ -381,7 +448,7 @@ class OfflineStore:
                                 (result_id, ordinal, step.kind, step.set_value,
                                  step.high_limit, step.measured, step.test_time,
                                  step.passed))
-                return ('db', None)
+                return ('db', archive_error)
             except Exception as exc:
                 if not isinstance(exc, TRANSIENT_ERRORS):
                     detail = f'{type(exc).__name__}: {exc}'
@@ -391,6 +458,7 @@ class OfflineStore:
         # Offline, or the online write failed: buffer it locally instead of losing it.
         self._queue_result(employee_id, product_serial, produced_time, passed, steps,
                            revision_ver)
+        detail = '; '.join(part for part in (detail, archive_error) if part) or None
         return ('queue', detail)
 
     def _queue_result(self, employee_id, product_serial, produced_time, passed, steps,

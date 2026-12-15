@@ -457,6 +457,11 @@ class RunTab(QWidget):
             self.status_label.setText("Saved to the database")
             self.log_signal.emit("Write", "HiPot saved",
                                  f"serial={self.product_serial} (database)")
+            if detail:
+                QMessageBox.warning(
+                    self, "Saved to the database",
+                    "the database took it, but the local archive copy could not be "
+                    f"written:\n{detail}")
         else:
             self.status_label.setText("Saved locally - it will upload when the database is back")
             self.log_signal.emit("Write", "HiPot queued",

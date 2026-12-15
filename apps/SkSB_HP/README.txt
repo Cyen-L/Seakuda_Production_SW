@@ -68,6 +68,13 @@ Under data/ next to the executable:
         hp_result.csv is one row per pass; hp_detail.csv one row per run, linked by
         (product_serial, produced_time).
 
+Under result/ next to the executable:
+    <serial>-<yyMMddHHmmss>.csv
+        local archive copy, one CSV per pass, kept whether the database took the
+        pass or it went to the upload queue. Never uploaded or removed; a second
+        pass with the same serial and timestamp gets a _2 suffix instead of
+        overwriting the first.
+
 A pass taken offline is stored in those queues; the status line says "Saved locally
 - it will upload when the database is back". A row the database refuses for a
 permanent reason stays in the queue and is reported in the Log ("Upload rejected").
@@ -86,12 +93,13 @@ FILES
     hipot.py            The command vocabulary (MANU / MEASURE? / the *IDN? match),
                         how many runs each station makes, and the reply parser
                         (pure logic; what each station programmes is config.ini's)
-    offline_store.py    Offline-first data layer: local CSV cache + upload queue
+    offline_store.py    Offline-first data layer: local CSV cache, upload queue,
+                        and the result/ archive copy
     store.py            Online/Offline mode, cache/queue timers, background calls
     serials.py          Re-exports the shared serial rules (shared/serials.py)
     config.py           Reads config.ini ([database], [serial], [test] and each
                         station's step: [hipot] / [ground])
-    paths.py            Locates config.ini and data/ next to the exe when frozen
+    paths.py            Locates config.ini, data/ and result/ next to the exe when frozen
     tasks.py            Runs blocking calls on a background thread
     logger.py           Activity log backed by shared/activity_log.py
     test_hipot.py       Unit tests for hipot.py (run: python test_hipot.py)
@@ -99,7 +107,8 @@ FILES
     test_offline_store.py  Unit tests for the hp_detail rows, database stubbed
                         (run: python test_offline_store.py)
     config.ini.example  Template; copy to config.ini and edit
-    data/               activity_log.csv lives here
+    data/               activity_log.csv and the caches/queues live here
+    result/             one archived CSV per pass lives here
 
 CONFIGURATION (config.ini, next to the executable)
 --------------------------------------------------
