@@ -1,3 +1,5 @@
+[English](README_ENG.md) | 简体中文
+
 ================================================================================
  Seakuda 产线数据中台 —— 总纲 / 索引 (README)
 ================================================================================
@@ -23,7 +25,8 @@
 1. 目录结构
 ================================================================================
 Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
-├─ README.md            本文件（总纲 + 索引 + 关键信息）
+├─ README_CN.md         本文件（总纲 + 索引 + 关键信息，中文版）
+├─ README_ENG.md        英文版（English version）
 ├─ requirements.txt     统一环境依赖（七个应用 + BTS 共用；build.bat 打包与源码运行都用它）
 ├─ .gitattributes       换行规范（文本 LF / Windows 脚本 CRLF）
 ├─ build.bat            一键构建八个应用（或单个：build.bat main|bs|pc|wd|bc|hp|ft|bts）
