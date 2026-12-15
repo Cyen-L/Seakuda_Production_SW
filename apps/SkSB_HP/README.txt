@@ -111,6 +111,11 @@ CONFIGURATION (config.ini, next to the executable)
     baudrate   115200
     timeout    0.2
     port       optional hint: a port to try first; leave empty to scan all ports
+    Serial number lengths, in digits (0 or a missing key = the shared line rule):
+    model_prefix_length   leading digits that name the model (default 6)
+    part_length           component serial length (default 16)
+    battery_length        battery serial length (default 14)
+    product_length        assembled product serial length (default 20)
 
     [test]
     station         which station this copy runs at: "hipot" or "ground"

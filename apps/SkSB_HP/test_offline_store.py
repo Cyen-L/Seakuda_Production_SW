@@ -94,7 +94,8 @@ _psycopg2.Error = Exception
 _psycopg2.connect = _connect
 sys.modules['psycopg2'] = _psycopg2
 
-import paths                                  # noqa: E402  (after the stand-in)
+import config                                 # noqa: E402  (after the stand-in)
+import paths                                  # noqa: E402
 import offline_store                          # noqa: E402
 from tester import StepOutcome                # noqa: E402
 
@@ -235,6 +236,18 @@ def test_a_row_queued_without_a_limit_uploads_as_null():
     assert params[4] is None
 
 
+def test_serial_rules_take_their_lengths_from_config_ini():
+    with tempfile.TemporaryDirectory() as folder:
+        real = config.CONFIG_FILE
+        config.CONFIG_FILE = Path(folder) / 'config.ini'
+        config.CONFIG_FILE.write_text('[serial]\nproduct_length = 22\n', encoding='utf-8')
+        try:
+            rules = offline_store.OfflineStore({}).serial_rules()
+        finally:
+            config.CONFIG_FILE = real
+    assert rules == (6, {'part': 16, 'battery': 14, 'product': 22})
+
+
 if __name__ == '__main__':
     test_the_online_write_carries_the_programmed_limit()
     test_each_kind_keeps_its_own_limit_and_units()
@@ -244,4 +257,5 @@ if __name__ == '__main__':
     test_an_older_queue_file_is_carried_over_to_the_new_columns()
     test_the_flush_uploads_the_queued_limit()
     test_a_row_queued_without_a_limit_uploads_as_null()
+    test_serial_rules_take_their_lengths_from_config_ini()
     print('ALL TESTS PASSED')

@@ -12,8 +12,8 @@ password = <seakuda-password>
 ; any of them means releasing a new revision - not just a new build.
 revision = 1
 
-; The shape of a serial is NOT configured here: it lives in the database
-; (table serial_rule), so every station reads the same rule and it cannot drift.
+; The shape of a serial defaults to the shared line rule (shared/serials.py);
+; the lengths pinned in [serial] below override it for this station.
 
 [serial]
 ; The tester is found automatically: every COM port is asked *IDN? and the one
@@ -23,6 +23,13 @@ port =
 baudrate = 115200
 timeout = 0.2
 idn_match = GPT-9804
+
+; Serial number lengths in digits. 0 (or a missing key) uses the shared line rule:
+; model_prefix_length 6, part_length 16, battery_length 14, product_length 20.
+model_prefix_length = 6
+part_length = 16
+battery_length = 14
+product_length = 20
 
 [test]
 ; Which station this copy of the app is ('hipot' or 'ground'), and how long to

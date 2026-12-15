@@ -113,6 +113,18 @@ def revision():
     return int(text) if text.isdigit() else None
 
 
+def serial_settings():
+    """This station's own serial length pins, from config.ini's [serial] section.
+
+    The shape of a serial is a constant of the line (shared/serials.py); this section
+    only pins a length this station must have. A value of 0 - or a key that is not
+    there at all - means "do not override, use the shared rule", so a station pins
+    what it must and inherits the rest. The instrument link settings in the same
+    section are ignored by the merged rule (see shared/serials.py).
+    """
+    return dict(_read_config()['serial'])
+
+
 def load_serial_config():
     """Instrument link settings.
 

@@ -30,7 +30,7 @@ import psycopg2
 import paths
 import serials
 from serials import KIND_PRODUCT
-from config import CONFIG_FILE, revision
+from config import CONFIG_FILE, revision, serial_settings
 from shared import release
 
 # The stations write local wall-clock timestamps and the columns are timestamptz,
@@ -298,10 +298,10 @@ class OfflineStore:
     def serial_rules(self):
         """(prefix_length, {kind: length}) for the line - see shared/serials.py.
 
-        No per-station pins here: this station's [serial] section already holds the
-        instrument link settings, so the shared rule is used as it stands.
+        The shared rule with this station's [serial] pins laid over it; a pin of 0
+        (or a missing key) leaves the shared length alone.
         """
-        return serials.line_rules()
+        return serials.line_rules(serial_settings())
 
     def known_models(self):
         """{kind: {model id}} from the cache, which a scanned code's prefix is checked against."""

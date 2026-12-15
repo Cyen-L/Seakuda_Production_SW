@@ -10,6 +10,7 @@ from pathlib import Path
 
 import config
 import hipot
+import serials
 
 # The real CONFIG_FILE, restored after every test.
 _REAL_CONFIG_FILE = config.CONFIG_FILE
@@ -141,6 +142,29 @@ def test_the_limit_that_gets_recorded_comes_from_the_programme():
     assert hipot.high_limit(run.program) == 3.5
 
 
+# --- serial lengths from [serial] --------------------------------------------
+
+def _serial_rules(text):
+    with tempfile.TemporaryDirectory() as folder:
+        config.CONFIG_FILE = Path(folder) / 'config.ini'
+        config.CONFIG_FILE.write_text(text, encoding='utf-8')
+        try:
+            return serials.line_rules(config.serial_settings())
+        finally:
+            config.CONFIG_FILE = _REAL_CONFIG_FILE
+
+
+def test_the_serial_lengths_come_from_the_serial_section():
+    text = ('[serial]\nmodel_prefix_length = 4\nproduct_length = 22\n'
+            'idn_match = GPT-9804\n')
+    assert _serial_rules(text) == (4, {'part': 16, 'battery': 14, 'product': 22})
+
+
+def test_a_zero_or_missing_serial_length_uses_the_shared_rule():
+    assert _serial_rules('[serial]\nproduct_length = 0\n') == serials.line_rules()
+    assert _serial_rules('[serial]\nidn_match = GPT-9804\n') == serials.line_rules()
+
+
 # --- a file that says nothing, or something wrong ----------------------------
 
 def test_a_missing_station_section_runs_the_defaults():
@@ -254,6 +278,8 @@ if __name__ == '__main__':
     test_the_station_name_is_read_case_insensitively()
     test_the_result_timeout_comes_from_the_test_section()
     test_the_limit_that_gets_recorded_comes_from_the_programme()
+    test_the_serial_lengths_come_from_the_serial_section()
+    test_a_zero_or_missing_serial_length_uses_the_shared_rule()
     test_a_missing_station_section_runs_the_defaults()
     test_a_key_left_out_falls_back_to_its_own_default()
     test_a_file_this_app_creates_carries_both_stations()
