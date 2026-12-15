@@ -5,6 +5,16 @@
 
 ---
 
+## 2026-12-15 10:21 — origin/main `8207043..29a8b6e`（1 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `29a8b6e` | `SkSB_FT` 彻底去掉 `ft_result.program`：`database.save_run()` 回到 6 列 INSERT（不再带 `program`），`station._save_run()` / `_queue_unwritten_run()` 不再传它，离线队列 `RESULT_HEADER` / `queue_run()` / `_record_run()` / `_upload()` 同步去掉（老队列文件里多出的 `program` 列按列名读会被忽略）；删掉从未执行的 `db/sql/migrations/ft_result_program_migration.sql`；`db/sql/preflight_checks.sql` 第 8 条 FT 台账 station 改为由 `lower(test_type)` + `item.model_id` 推导（`produced_on < 2026-12-09` 的老行仍算 `'ft'`）；`db/sql/import_tbi_ft.py` 去掉探测 `program` 列的分支与提示；`README.md`、`db/docs/production_flow.md`、`db/docs/revision_policy.md` 文档同步。台账自检 `station_code()` / `check_settings_ledger()` 保留（按 variant 的 `ft-<test_type>-<model>` 对台账，与结果列无关） |
+
+验证：主检出 `unittest discover` 243 tests OK，`test_offline.py` / `test_manager.py` 均 `ALL TESTS PASSED`；生产库上 `EXPLAIN INSERT INTO ft_result (employee_id, item_id, test_type, produced_time, pass, revision_ver) ...` 通过、预检 #8 推导 SQL 可执行（老行落到 `ft`）。生产库未改任何结构，不需要迁移；`release\` 下现有 V1.1.0 包仍含旧代码，需用当前代码重打 Operator 包。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/variant.ini`（调试态）、`functional/901050/{test_step,limits}.csv`、`functional/905021/{test_step,limits}.csv`、未跟踪的 `apps/SkSB_FT/result/` 与 `test_step/final_first/`。
+
 ## 2026-12-15 09:27 — origin/main `5ddcd44..d2269c7`（1 个提交）
 
 | 提交 | 内容 |
