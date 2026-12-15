@@ -61,6 +61,7 @@ composition / 各结果表）故意不在 seed 里**，重建出来就是干净�
 | `schema.sql` | 全库结构（18 张业务表 + 视图 `model_battery`，权威 DDL，**生成的，别手改**） | 建新库 |
 | `regenerate_schema.py` | 重新生成 `schema.sql`（pg_dump 输出 → 去掉 `legacy_*` 与 psql 元命令） | 改完结构之后 |
 | `import_ft_csvs.py` | 把 `temp/` 下测试程序导出的 CSV 导成 `ft_result` / `ft_detail` | 一次性；导入前 `ft_result` 必须是空的 |
+| `import_tbi_ft.py` | 把 `temp/TBI/<product>/<stage>/<serial>-<time>.csv` 导入 `ft_result` / `ft_detail`（FUNCTIONAL / FINAL TEST- 1st / FINAL TEST- 2nd 对应 Functional / Final_First / Final_Second） | 可重跑；已存在的同一 `(item_id, produced_time)` 跳过 |
 | `seed_master_data.sql` | 主数据：model / bom_line / employee / work_order | 建新库 |
 | `seed_revisions.sql` | 首批 5 条 revision 台账（BS/PC/WD/FT/HP 各 ver=1，含 fingerprint 与 changes），幂等 | 跑完 revision_migration.sql 之后 |
 | `grant_app_privileges.sql` | 给 `seakuda` 授权（含 `ALTER DEFAULT PRIVILEGES`） | 建新库 / 加表之后 |
@@ -139,6 +140,9 @@ burn_in_tables_migration.sql         Burn-In 站（外部软件直连，不在�
 ```bash
 # 口令从环境变量取；PGPASSWORD 没设时自动读 apps/SkSB_Main/config.ini
 env\Scripts\python.exe db/sql/import_ft_csvs.py [csv-root]     # 默认 temp/
+
+# 之后的 TBI 批次（可重复执行；先 --dry-run 看数量）
+env\Scripts\python.exe db/sql/import_tbi_ft.py [csv-root] [--dry-run]  # 默认 temp/TBI
 ```
 
 **改了结构之后**：跑一遍 `regenerate_schema.py` 把 `schema.sql` 重新导出来，和迁移脚本一起提交 ——
