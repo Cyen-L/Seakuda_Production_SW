@@ -3,7 +3,7 @@ import serial.tools.list_ports
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
                              QGroupBox, QLabel, QComboBox, QPushButton,
                              QLineEdit, QMessageBox)
-from PyQt5.QtCore import pyqtSignal
+from PyQt5.QtCore import QTimer, pyqtSignal
 
 # Import local modules
 from utils import BAUDRATES, BYTESIZES, PARITIES, STOPBITS
@@ -18,6 +18,9 @@ class ConnectionTab(QWidget):
     disconnect_signal = pyqtSignal()  # Request to stop the active serial reader.
     activity_occurred = pyqtSignal(str, str)  # User action for the application log.
 
+    # Interval for keeping the port list in sync with devices plugged in or removed.
+    PORT_REFRESH_MS = 1000
+
     def __init__(self):
 
         super().__init__()
@@ -27,6 +30,28 @@ class ConnectionTab(QWidget):
 
         # Refresh the available serial ports to populate the port selection combo box.
         self.update_ports()
+
+        # Refresh the port list every second, but only while this tab is visible.
+        self.port_refresh_timer = QTimer(self)
+        self.port_refresh_timer.setInterval(self.PORT_REFRESH_MS)
+        self.port_refresh_timer.timeout.connect(self.update_ports)
+
+    def showEvent(self, event):
+        """
+        Start the periodic port refresh when the Connection tab becomes visible.
+        """
+
+        super().showEvent(event)
+        self.update_ports()
+        self.port_refresh_timer.start()
+
+    def hideEvent(self, event):
+        """
+        Stop the periodic port refresh when the Connection tab is not visible.
+        """
+
+        super().hideEvent(event)
+        self.port_refresh_timer.stop()
 
     def init_ui(self):
         """
@@ -120,18 +145,32 @@ class ConnectionTab(QWidget):
 
     def update_ports(self):
         """
-        Refresh the selectable port list
+        Refresh the selectable port list, preserving the current selection.
         """
+
+        # Leave the list untouched while the dropdown is open so it does not close under the user.
+        if self.port_combo.view().isVisible():
+            return
 
         # Identify available serial ports
         ports = [port.device for port in serial.tools.list_ports.comports()]
 
+        # Skip rebuilding when the list has not changed since the last refresh.
+        current_items = [self.port_combo.itemText(i) for i in range(self.port_combo.count())]
+        if ports == current_items:
+            return
+
+        # Remember the selected or typed port so a periodic refresh keeps it.
+        current_text = self.port_combo.currentText().strip()
+
         # Clear the existing items in the port combo box
         self.port_combo.clear()
 
-        # Add identified ports to the combo box and set the first available port as the default selection
+        # Add identified ports to the combo box
         self.port_combo.addItems(ports)
-        if ports:
+        if current_text:
+            self.port_combo.setCurrentText(current_text)
+        elif ports:
             self.port_combo.setCurrentText(ports[0])
 
     def on_connect(self):
