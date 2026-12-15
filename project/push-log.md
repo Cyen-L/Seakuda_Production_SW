@@ -5,6 +5,16 @@
 
 ---
 
+## 2026-12-15 09:27 — origin/main `5ddcd44..d2269c7`（1 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `d2269c7` | `SkSB_Main` 的 Trace 树把 FT 的 `test_type` 显示出来：`database.fetch_ft_results()` 多查 `ft_result.test_type`，`trace._ft_results()` 把节点 Type 写成 `FT - Functional` / `FT - Final_First` / `FT - Final_Second`（空 test_type 仍显示 `FT`），`station` 仍为 `FT` 所以还能展开步骤；`test_trace.py` 补对应断言 |
+
+验证：worktree 与主检出 `test_trace.py` 均 `ALL TESTS PASSED`；用生产库模拟展开序列号 `905021031112612000101` 得到 14 条 FT，最后一条显示 `FT - Final_First` / `PASS (2026-12-12 12:22 by Local)`。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/variant.ini`（`role = engineer`、`test_type = functional`、`model = 901050` 调试态）、`functional/901050/{test_step,limits}.csv`、`functional/905021/{test_step,limits}.csv`、未跟踪的 `apps/SkSB_FT/result/`、`test_step/final_first/` 与 `'2026-12-10`。
+
 ## 2026-12-15 09:20 — origin/main `0da2ab6..68636ae`（2 个提交）
 
 | 提交 | 内容 |
