@@ -25,6 +25,8 @@ apps\SkSB_FT\variants.csv is the list of what gets released:
     release,role,test_type,model,revision
     Seakuda Functional Test - Functional - 901050 - Rev1,operator,Functional,901050,1
     Seakuda Functional Test - PCBA - 905051 - Rev1,operator,PCBA,905051,1
+    Seakuda Functional Test - Final_First - 905021 - Rev1,operator,Final_First,905021,1
+    Seakuda Functional Test - Final_Second - 905021 - Rev1,operator,Final_Second,905021,1
     Seakuda Functional Test - Eng,engineer,,,
 
     build.bat ft                     every operator row
@@ -64,8 +66,9 @@ it, and the ledger compares it with what was registered:
     [build]
     role        operator - one program, results in the database
                 engineer - any program in the package, no database (result\)
-    test_type   PCBA or Functional - the folder under test_step\ and what
-                ft_result.test_type records
+    test_type   PCBA, Functional, Final_First or Final_Second - the folder
+                under test_step\ (in lower case: pcba, functional,
+                final_first, final_second) and what ft_result.test_type records
     model       the item model ID this release tests (905021), not the name
                 (48V Battery). It names the step table, so it is required.
     revision    1, 2, 3 ... counted per program (ft-pcba-905051 has its own

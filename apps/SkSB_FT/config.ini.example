@@ -16,7 +16,7 @@ password =
 #   [build]
 #   role = operator          operator: one program, results in the database
 #                            engineer: any program in the package, no database
-#   test_type = Functional   PCBA (a board) or Functional (a finished unit)
+#   test_type = Functional   PCBA | Functional | Final_First | Final_Second
 #   model = 905021           the item model id, not the name
 #   revision = 1             1, 2, 3 ... counted per variant
 #

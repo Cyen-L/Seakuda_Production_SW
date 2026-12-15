@@ -131,6 +131,19 @@ class ProgramPathTests(_TempApp):
         self.write_variant(model="905021", test_type="pcba")
         self.assertEqual(config.load_test_config()["test_type"], "PCBA")
 
+    def test_the_final_test_types_resolve_to_their_own_folders(self):
+        for folder, canonical in (("final_first", "Final_First"),
+                                  ("final_second", "Final_Second")):
+            self.write_step_table(f"test_step/{folder}/905021/test_step.csv")
+            self.write_variant(model="905021", test_type=folder)
+
+            loaded = config.load_test_config()
+
+            self.assertEqual(loaded["test_type"], canonical)
+            self.assertEqual(loaded["steps_csv"],
+                             f"test_step/{folder}/905021/test_step.csv")
+            self.assertEqual(config.test_type(), canonical)
+
     def test_the_kind_of_test_is_read_before_the_program_is_found(self):
         """The Run page asks this while it is built, so it cannot need the step table."""
         self.write_variant(model="410028", test_type="pcba")

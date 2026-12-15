@@ -220,7 +220,7 @@ goto :build_guard_failed
 
 :guard_ft_operator
 if "%FT_TYPE%"=="" (
-    echo ERROR: an operator FT release needs a test_type - PCBA or Functional.
+    echo ERROR: an operator FT release needs a test_type - PCBA, Functional, Final_First or Final_Second.
     goto :build_guard_failed
 )
 if "%FT_MODEL%"=="" (

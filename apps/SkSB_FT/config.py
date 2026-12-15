@@ -28,7 +28,7 @@ DATABASE_DEFAULTS = {
 #
 #   role = operator | engineer   operator: one program, locked to this unit model
 #                               engineer: any program in the package, no database
-#   test_type = PCBA | Functional
+#   test_type = PCBA | Functional | Final_First | Final_Second
 #   model = the item model id (905021), which names the step table
 #   revision = 1, 2, 3 ... per variant, see db/docs/revision_policy.md
 VARIANT_SECTION = 'build'
@@ -63,9 +63,10 @@ DEVICES_FILE_NAME = 'devices.csv'
 DEVICES_SUFFIX = '.devices.csv'
 
 # The kind of run written to ft_result.test_type. The column says what was
-# tested, and the two values the table uses are PCBA (a board) and Functional
-# (a finished unit). [test] test_type names the folder too, in any case.
-TEST_TYPES = ('PCBA', 'Functional')
+# tested: PCBA (a board), Functional (a finished unit), or one of the two final
+# test stages Final_First / Final_Second. [test] test_type names the folder too,
+# in any case.
+TEST_TYPES = ('PCBA', 'Functional', 'Final_First', 'Final_Second')
 
 # Engineer mode: an FT-Eng build runs with no database at all. The operator and the
 # unit are taken on trust and the result goes to result/ instead of ft_result - for
@@ -186,7 +187,8 @@ def load_test_config(model=None, test_type=None):
         raise ValueError("variant.ini [build] model is empty - it names the step table")
     test_type = ((variant['test_type'] if test_type is None else test_type) or '').strip()
     if not test_type:
-        raise ValueError("variant.ini [build] test_type is empty - PCBA or Functional")
+        raise ValueError("variant.ini [build] test_type is empty - "
+                         f"{', '.join(TEST_TYPES)}")
 
     steps_path = _find_program(model, test_type)
     limits_path = _find_limits(steps_path)
