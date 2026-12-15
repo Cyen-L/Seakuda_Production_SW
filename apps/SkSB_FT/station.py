@@ -541,7 +541,7 @@ class Station(QObject):
 
         def work():
             return database.save_run(employee_id, item_id, self.test_type,
-                                     produced_time, passed, details, self.program)
+                                     produced_time, passed, details)
 
         def failed(error):
             self._queue_unwritten_run(error, employee_id, item_id, produced_time, passed,
@@ -614,7 +614,7 @@ class Station(QObject):
         """
         try:
             offline.queue_run(employee_id, item_id, self.test_type, produced_time, passed,
-                              details, revision_ver, self.program)
+                              details, revision_ver)
         except Exception as exc:
             self.run_saved.emit(False, f"{error} - and queueing it locally failed too: {exc}")
             return

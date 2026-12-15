@@ -63,7 +63,7 @@ STEP_LOG_COLUMNS = (
 STEP_LOG_HEADER = [column for _key, column in STEP_LOG_COLUMNS]
 
 RESULT_HEADER = ['employee_id', 'item_id', 'test_type', 'produced_time', 'pass',
-                 'revision_ver', 'program']
+                 'revision_ver']
 DETAIL_HEADER = ['item_id', 'produced_time', 'step', 'tested_at'] + list(database.DETAIL_COLUMNS)
 
 # Kind of failure that a later retry can fix (the link, not the data).
@@ -127,11 +127,10 @@ def _flag(value):
 
 
 def queue_run(employee_id, item_id, test_type, produced_time, passed, details,
-              revision_ver=None, program=None):
+              revision_ver=None):
     """Buffer one finished run. The header goes first, so its steps are never orphaned."""
     _record_run(paths.data_dir(), RESULT_CSV, DETAIL_CSV, {'item_id': str(item_id)},
-                employee_id, test_type, produced_time, passed, details, revision_ver,
-                program)
+                employee_id, test_type, produced_time, passed, details, revision_ver)
 
 
 def local_run(serial, produced_time, details):
@@ -215,12 +214,11 @@ def _file_part(value):
 
 
 def _record_run(folder, result_name, detail_name, key, employee_id, test_type,
-                produced_time, passed, details, revision_ver, program=None):
+                produced_time, passed, details, revision_ver):
     """Write one run into `folder`: the header first, then its steps."""
     key = dict(key, produced_time=_moment(produced_time))
     header = dict(key, employee_id=employee_id or '', test_type=test_type,
-                  revision_ver=revision_ver if revision_ver else '',
-                  program=program or '')
+                  revision_ver=revision_ver if revision_ver else '')
     header['pass'] = bool(passed)          # 'pass' cannot be a keyword argument
     _append(result_name, RESULT_HEADER, header, folder)
     for row in details:
@@ -282,8 +280,8 @@ def _upload(result_row, detail_rows):
             with conn.cursor() as cur:
                 cur.execute(
                     'INSERT INTO ft_result (employee_id, item_id, test_type, produced_time,'
-                    ' pass, revision_ver, program)'
-                    ' VALUES (%s, %s, %s, %s, %s, %s, %s)'
+                    ' pass, revision_ver)'
+                    ' VALUES (%s, %s, %s, %s, %s, %s)'
                     ' ON CONFLICT (item_id, produced_time) DO NOTHING'
                     ' RETURNING id',
                     (result_row.get('employee_id') or None,
@@ -291,8 +289,7 @@ def _upload(result_row, detail_rows):
                      result_row.get('test_type') or None,
                      result_row.get('produced_time'),
                      _flag(result_row.get('pass')),
-                     int(result_row['revision_ver']) if result_row.get('revision_ver') else None,
-                     result_row.get('program') or None))
+                     int(result_row['revision_ver']) if result_row.get('revision_ver') else None))
                 found = cur.fetchone()
                 if found is None:
                     cur.execute('SELECT id FROM ft_result WHERE item_id = %s'

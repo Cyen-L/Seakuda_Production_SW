@@ -156,15 +156,10 @@ def import_runs(csv_root, dry_run=False):
         cur = conn.cursor()
         resolve_items(cur, runs)
 
-        cur.execute("""SELECT column_name FROM information_schema.columns
-                       WHERE table_schema = 'public' AND table_name = 'ft_result'""")
-        has_program = 'program' in {row[0] for row in cur.fetchall()}
-
         inserted = skipped = detail_rows = 0
         by_type = {}
         for run in runs:
-            select_cols = 'id, test_type' + (', program' if has_program else '')
-            cur.execute(f'SELECT {select_cols} FROM ft_result'
+            cur.execute('SELECT id, test_type FROM ft_result'
                         ' WHERE item_id = %s AND produced_time = %s',
                         (run['item_id'], run['produced_time']))
             existing = cur.fetchone()
@@ -185,9 +180,6 @@ def import_runs(csv_root, dry_run=False):
             columns = ['employee_id', 'item_id', 'test_type', 'produced_time', 'pass']
             values = [EMPLOYEE_ID, run['item_id'], run['test_type'],
                       run['produced_time'], run['pass']]
-            if has_program:
-                columns.append('program')
-                values.append(f"{run['test_type'].lower()}-{run['model']}")
             cur.execute(
                 f"INSERT INTO ft_result ({', '.join(columns)})"
                 f" VALUES ({', '.join(['%s'] * len(values))}) RETURNING id",
@@ -224,9 +216,6 @@ def import_runs(csv_root, dry_run=False):
     summary = ', '.join(f'{kind} {count}' for kind, count in sorted(by_type.items()))
     print(f'{action} {inserted} ft_result and {detail_rows} ft_detail rows from '
           f'{csv_root} (skipped {skipped} existing): {summary}')
-    if not has_program:
-        print('note: ft_result.program is absent in this database; rows were written '
-              'without it')
 
 
 if __name__ == '__main__':

@@ -123,26 +123,23 @@ def check_settings_ledger(program, revision_ver):
         conn.close()
 
 
-def save_run(employee_id, item_id, test_type, produced_time, passed, details,
-             program=None):
+def save_run(employee_id, item_id, test_type, produced_time, passed, details):
     """
     Write one run: its ft_result header and every ft_detail step row.
 
-    `program` is the build's identity, 'pcba-905051' - the revision ledger is filed
-    under it, so a result row can name the program that judged it without inferring it
-    from the unit's model. `details` is a list of dicts with the tester's own columns
-    (see DETAIL_COLUMNS). Returns the new ft_result id. One transaction for both
-    inserts, so a result row never appears without its steps.
+    `details` is a list of dicts with the tester's own columns (see DETAIL_COLUMNS).
+    Returns the new ft_result id. One transaction for both inserts, so a result row
+    never appears without its steps.
     """
     conn = get_connection()
     try:
         cur = conn.cursor()
         cur.execute(
             'INSERT INTO ft_result (employee_id, item_id, test_type, produced_time, pass,'
-            ' revision_ver, program) '
-            'VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id',
+            ' revision_ver) '
+            'VALUES (%s, %s, %s, %s, %s, %s) RETURNING id',
             (employee_id, item_id, test_type, produced_time, bool(passed),
-             configured_revision() or None, program or None),
+             configured_revision() or None),
         )
         ft_result_id = cur.fetchone()[0]
 

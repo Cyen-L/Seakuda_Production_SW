@@ -132,7 +132,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                 `test_type` 是 `PCBA`（测零件）或 `Functional`（测成品）。
                 **PCBA = 整站离线**：PCBA 变体会自动关掉数据库 —— 员工/工单不记录、
                 序列号免查库、每块板一份 CSV 落 `data\pcba\`。Functional 才连库，
-                写 `ft_result`（含 `program` 列）+ 每步一行 `ft_detail`，并有离线队列兜底。
+                写 `ft_result` + 每步一行 `ft_detail`，并有离线队列兜底。
                 Run 页三个面板：Connection（程序用到的每个 Device 一行，连上浅绿、没连浅红）、
                 Current Product & Operator Info（员工只列 `ft_access` 且有 active；扫/填序列号
                 回车按 `item.serial` 反查）、进度条 + Test Steps 表（PASS/FAIL/NA 行色）。

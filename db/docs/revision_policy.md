@@ -44,11 +44,14 @@
     station = 'ft-pcba-905051',  ver = 1   Seakuda Functional Test - PCBA - 905051 - Rev1
     station = 'ft-functional-902051', ver = 1   另一个程序，自己的 1
 
-结果行里记的是程序本身（`ft_result.program` = `pcba-905051`），所以连接写成：
+结果表没有程序列，连接时用结果自己的 `test_type` 和被测单位的型号（`item.model_id`）推出代号：
 
-    JOIN revision r ON r.station = 'ft-' || f.program AND r.ver = f.revision_ver
+    JOIN item i ON i.id = f.item_id
+    JOIN revision r ON r.station = 'ft-' || lower(f.test_type) || '-' || i.model_id
+                   AND r.ver = f.revision_ver
 
-`program IS NULL` 的行是 2026-12-09 之前的记录，仍归在旧的单一代号 `'ft'` 下。
+2026-12-09 之前（FT 拆成按程序发号之前）写的行归在旧的单一代号 `'ft'` 下，
+按 `f.produced_on < DATE '2026-12-09'` 区分（`db/sql/preflight_checks.sql` 第 8 条）。
 
 因为结果表里**没有 station 列**，所以 `revision_ver` 与台账连接时必须写明是哪站：
 

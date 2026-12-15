@@ -78,16 +78,20 @@ WHERE left(i.serial, 6) <> i.model_id;
 --    station's config.ini without releasing anything. See db/docs/revision_policy.md.
 --    The ledger is keyed by (station, ver): the station comes from which table the row is
 --    in, and MUST be part of the join - BS rev 7 and HP rev 7 are different releases.
---    FT issues one number per program, so its station is 'ft-<program>' (ft-pcba-905051).
---    A row with a NULL program was written before that split and used the single 'ft'.
+--    FT issues one number per program, so its station is 'ft-<test_type>-<model>'
+--    (ft-pcba-905051). ft_result carries no program column, so the code is derived from
+--    the row's test_type and the unit's model. Rows produced before the split
+--    (2026-12-09) used the single 'ft' and are still checked against it.
 SELECT 'revision_ver is not in the revision ledger' AS problem,
        r.station, r.revision_ver, count(*) AS result_rows
 FROM (
         SELECT 'bs' AS station, revision_ver FROM bs_result
         UNION ALL SELECT 'pc', revision_ver FROM pc_result
         UNION ALL SELECT 'wd', revision_ver FROM wd_result
-        UNION ALL SELECT CASE WHEN f.program IS NULL THEN 'ft'
-                              ELSE 'ft-' || f.program END, f.revision_ver FROM ft_result f
+        UNION ALL SELECT CASE WHEN f.produced_on < DATE '2026-12-09' THEN 'ft'
+                              ELSE 'ft-' || lower(f.test_type) || '-' || i.model_id END,
+                                  f.revision_ver
+                  FROM ft_result f JOIN item i ON i.id = f.item_id
         UNION ALL SELECT 'hp', revision_ver FROM hp_result
      ) r
 WHERE r.revision_ver IS NOT NULL
