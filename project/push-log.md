@@ -5,6 +5,17 @@
 
 ---
 
+## 2026-12-15 09:20 — origin/main `0da2ab6..68636ae`（2 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `32ab5e5` | `SkSB_FT` 的 Test Type 扩为四种：`PCBA`、`Functional`、`Final_First`、`Final_Second`。`config.TEST_TYPES`、报错/文档与 `variants.csv`（新增 905021 的 Final_First / Final_Second 两行 Rev1）同步；`test_step\final\905021` 改名为 `test_step\final_first\905021`；只有 PCBA 仍走整站离线，Final_* 与 Functional 一样连库写 `ft_result`，程序身份 `final_first-<model>` / `final_second-<model>` |
+| `68636ae` | 新增 `db/sql/import_tbi_ft.py`：把 `temp/TBI/<product>/<stage>/<serial>-<time>.csv` 可重复导入 `ft_result` + `ft_detail`（BATTERY→905021、BUB→905051；FUNCTIONAL→Functional、FINAL TEST- 1st→Final_First、FINAL TEST- 2nd→Final_Second），已存在的 `(item_id, produced_time)` 跳过；`db/sql/README.md` 登记用法 |
+
+验证：worktree 与主检出 `unittest discover` 均 243 tests OK，`test_manager.py` / `test_offline.py` 均 `ALL TESTS PASSED`。TBI 29 个 CSV 已用新脚本导入生产库：`ft_result` +29（Final_First 11、Functional 18；905021 24 / 905051 5，全部 PASS），`ft_detail` +1993，`ft_result` 合计 689；重跑 `--dry-run` 显示 skipped 29。生产库 `ft_result` 目前仍无 `program` 列，导入行未写该列。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/variant.ini`（`role = engineer`、`test_type = functional`、`model = 901050` 调试态）、`functional/901050/{test_step,limits}.csv`、`functional/905021/{test_step,limits}.csv`、未跟踪的 `apps/SkSB_FT/result/`、`test_step/final_first/` 与 `'2026-12-10`。
+
 ## 2026-12-10 16:37 — origin/main `1461402..dba7fd9`（1 个提交）
 
 | 提交 | 内容 |
