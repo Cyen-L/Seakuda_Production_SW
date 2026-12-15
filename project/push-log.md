@@ -5,6 +5,18 @@
 
 ---
 
+## 2026-12-15 11:00 — origin/main `af7974c..8eca1db`（3 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `fe5270d` | `SkSB_HP` 的 Serial Number 位数设置移到 `config.ini` 的 `[serial]` 段：`model_prefix_length` / `part_length` / `battery_length` / `product_length`（0 或不写沿用 `shared/serials.py` 的共用默认 6/16/14/20）；`config.py` 新增 `serial_settings()`，`offline_store.serial_rules()` 改为 `serials.line_rules(serial_settings())`，与 BC/BS 的 `from_settings()` 合并机制一致；`config.ini`、`config.ini.example`、`README.txt` 同步，`test_config.py` 补 2 条、`test_offline_store.py` 补 1 条 |
+| `8eca1db` | 修正 `SkSB_HP/config.py` 的 `_read_config()` docstring：序列规则默认值在 `shared/serials.py`，`[serial]` 只做本站固定，不再写旧的数据库 `serial_rule` 表 |
+| `3160e77` | 之前留在本地未推的一个提交：`SkSB_FT` 把操作员 FT 的运行归档到 `result/`，离线结果注明未上传（`offline.py` / `station.py` 及对应测试） |
+
+验证：主检出 HP 四个测试脚本 `test_config.py` / `test_offline_store.py` / `test_hipot.py` / `test_tester.py` 全部 `ALL TESTS PASSED`；`offline_store.OfflineStore({}).serial_rules()` 实读主检出 config 得到 `(6, {'part': 16, 'battery': 14, 'product': 20})`。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_HP/config.ini`（他把 `product_length` 改成 21）、`apps/SkSB_FT/variant.ini`（调试态）、`functional/901050/{test_step,limits}.csv`、`functional/905021/{test_step,limits}.csv`、未跟踪的 `apps/SkSB_FT/result/` 与 `test_step/final_first/`。
+
 ## 2026-12-15 10:21 — origin/main `8207043..29a8b6e`（1 个提交）
 
 | 提交 | 内容 |
