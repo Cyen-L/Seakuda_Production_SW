@@ -200,11 +200,11 @@ def test_a_product_lists_components_then_its_own_tests():
                      WHEN, 'Local'),
                     (8, KIND_PART, '410022', 'PCBA', '4100229999990010',
                      WHEN, 'Local')],
-                ft=[(1, 'Local', WHEN, True)],
+                ft=[(1, 'Local', WHEN, True, 'Functional')],
                 hp=[(2, 'Local', WHEN, False)])
     children = load_children(item_node(1, '905021021112610000101', '905021',
                                        '48V Battery', KIND_PRODUCT, ''), stub)
-    assert types(children) == ['Battery', 'Part', 'FT', 'HP']
+    assert types(children) == ['Battery', 'Part', 'FT - Functional', 'HP']
     assert children[0]['info'] == 'installed 2026-10-07 11:21 by Local'
     assert children[2]['info'] == 'PASS (2026-10-07 11:21 by Local)'
     assert children[3]['info'] == 'FAIL (2026-10-07 11:21 by Local)'
@@ -219,11 +219,25 @@ def test_a_product_inside_another_product_reads_as_a_sub_product():
 
 
 def test_a_part_lists_its_own_ft_runs():
-    stub = Stub(ft=[(5, 'Local', WHEN, True)])
+    stub = Stub(ft=[(5, 'Local', WHEN, True, 'PCBA')])
     children = load_children(item_node(8, '4100289999990010', '410028',
                                        'PCBA (48V Battery)', KIND_PART, ''), stub)
-    assert types(children) == ['FT']
+    assert types(children) == ['FT - PCBA']
     assert children[0]['info'] == 'PASS (2026-10-07 11:21 by Local)'
+
+
+def test_the_ft_row_names_its_test_type():
+    stub = Stub(ft=[(5, 'Local', WHEN, True, 'Functional'),
+                    (6, 'Local', WHEN, True, 'Final_First'),
+                    (7, 'Local', WHEN, False, 'Final_Second'),
+                    (8, 'Local', WHEN, True, None)])
+    children = load_children(item_node(1, '905021031112612000101', '905021',
+                                       '48V Battery', KIND_PRODUCT, ''), stub)
+    assert types(children) == ['FT - Functional', 'FT - Final_First',
+                               'FT - Final_Second', 'FT']
+    # The station stays FT so every row still expands into its steps.
+    assert [child['station'] for child in children] == ['FT'] * 4
+    assert [child['expandable'] for child in children] == [True] * 4
 
 
 def test_a_part_that_has_not_run_ft_holds_nothing():

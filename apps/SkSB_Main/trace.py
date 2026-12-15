@@ -294,11 +294,18 @@ def _product_results(item_id, serial, queries):
 
 def _ft_results(item_id, serial, queries):
     """FT runs on one item, read by item.id: a PCBA part reads its own runs here
-    just as an assembled unit does."""
-    return [result_node('FT', result_id, serial,
-                        _summary([_verdict(passed)], when, who),
-                        expandable=True)
-            for result_id, who, when, passed in queries.fetch_ft_results(item_id)]
+    just as an assembled unit does. The label carries the test_type, so Functional,
+    Final_First and Final_Second runs are told apart; the station stays FT so the
+    node still expands into its step details."""
+    out = []
+    for result_id, who, when, passed, test_type in queries.fetch_ft_results(item_id):
+        node = result_node('FT', result_id, serial,
+                           _summary([_verdict(passed)], when, who),
+                           expandable=True)
+        if test_type:
+            node['type'] = f'FT - {test_type}'
+        out.append(node)
+    return out
 
 
 def _hp_results(serial, queries):

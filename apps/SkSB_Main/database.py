@@ -743,13 +743,14 @@ def fetch_wd_details(wd_result_id):
 
 def fetch_ft_results(item_id):
     """Every FT run on the unit (a unit may be tested more than once):
-    (id, employee name, produced_time, pass). Keyed by item.id: the FT tester's own
-    serial is not always the one the item carries, so only the item row is trusted."""
+    (id, employee name, produced_time, pass, test_type). Keyed by item.id: the FT
+    tester's own serial is not always the one the item carries, so only the item row
+    is trusted."""
     conn = get_connection()
     try:
         cur = conn.cursor()
         cur.execute("""
-            SELECT f.id, e.name, f.produced_time, f.pass
+            SELECT f.id, e.name, f.produced_time, f.pass, f.test_type
             FROM ft_result f
             LEFT JOIN employee e ON e.id = f.employee_id
             WHERE f.item_id = %s
