@@ -5,6 +5,17 @@
 
 ---
 
+## 2026-12-15 15:30 — origin/main `d2094d9..ffb53eb`（2 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `ffb53eb` | `SkSB_BS` 的 Connection 页每秒刷新 Port 下拉框：`ConnectionTab` 新增 `PORT_REFRESH_MS = 1000` 与 `port_refresh_timer`，`showEvent` 启动、`hideEvent` 停止（仅在本页可见时刷新）；`update_ports()` 在下拉展开时跳过、端口列表未变时不重建，重建时保留当前选中或手动输入的端口 |
+| `1002185` | 之前留在本地未推的一个提交：`SkSB_HP` 每次 HiPot 测试通过都额外在本机归档一份结果（`offline_store.py` / `paths.py` / `tab_run.py` / README 及 `test_offline_store.py`） |
+
+验证：BS 的 `ConnectionTab` 用 offscreen Qt 验证（定时器 1000ms、显隐启停、列表变化后更新并保留选中项）通过。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_HP/config.ini`、`apps/SkSB_FT/variant.ini`（调试态）、`functional/901050/{test_step,limits}.csv`、`functional/905021/{test_step,limits}.csv`、未跟踪的 `'2026-12-11'`、`apps/SkSB_FT/result/` 与 `test_step/final_first/`。
+
 ## 2026-12-15 11:00 — origin/main `af7974c..8eca1db`（3 个提交）
 
 | 提交 | 内容 |
