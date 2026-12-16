@@ -241,6 +241,11 @@ class FakePrompter:
         self.last_hint = FakeHint()
         return self.last_hint
 
+    def gif_hint(self, gif_path):
+        self.messages.append(("gif_hint", str(gif_path)))
+        self.last_hint = FakeHint()
+        return self.last_hint
+
     def pause_after_step(self, message):
         self.pause_messages.append(message)
         return self.pauses.pop(0) if self.pauses else "next"
@@ -1170,6 +1175,68 @@ class ButtonCheckTests(unittest.TestCase):
 
         self.assertEqual(run.results[0].result, "FAIL")
         self.assertIn("marker", run.results[0].info)
+
+
+class WaitUpsGifHintTests(unittest.TestCase):
+    """WAIT_UPS can loop a GIF beside its step table while it polls the UPS field."""
+
+    def program(self, command, gif="wait_soc"):
+        steps_path, limits_path = write_program(
+            [f'1,1,UPS,WAIT_UPS,"{command}",SOC:%,,RUN,SOC,0.1,1,Waited,Wait'],
+            limits_rows=["SOC,10,100"])
+        if gif:
+            open(os.path.join(os.path.dirname(steps_path), gif + ".gif"), "wb").close()
+        return steps_path, limits_path
+
+    def run_program(self, steps_path, limits_path, prompter):
+        return run_program_file(
+            steps_path, FakeManager(instruments={"UPS": FakeInstrument()}),
+            limits_path, prompter=prompter)
+
+    def test_the_gif_comes_up_during_the_poll_and_down_when_it_passes(self):
+        steps_path, limits_path = self.program("ups_mb_soc,0,wait_soc")
+        prompter = FakePrompter()
+
+        run = self.run_program(steps_path, limits_path, prompter)
+
+        self.assertEqual(run.results[0].result, "PASS")
+        kind, shown = prompter.messages[0]
+        self.assertEqual(kind, "gif_hint")
+        self.assertTrue(shown.endswith("wait_soc.gif"))
+        self.assertTrue(prompter.last_hint.closed, "the GIF must come down when it ends")
+
+    def test_two_parameters_show_no_gif(self):
+        steps_path, limits_path = self.program("ups_mb_soc,0", gif=None)
+        prompter = FakePrompter()
+
+        run = self.run_program(steps_path, limits_path, prompter)
+
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertEqual(prompter.messages, [])
+
+    def test_a_missing_gif_fails_the_step_before_the_hint_shows(self):
+        steps_path, limits_path = self.program("ups_mb_soc,0,missing", gif=None)
+        prompter = FakePrompter()
+
+        run = self.run_program(steps_path, limits_path, prompter)
+
+        self.assertEqual(run.results[0].result, "FAIL")
+        self.assertIn("image not found", run.results[0].info)
+        self.assertEqual(prompter.messages, [])
+
+    def test_command_parsing(self):
+        runner = TestRunner(device_manager=None, log_fn=lambda *_args: None,
+                            on_step=lambda *_result: None,
+                            on_progress=lambda *_args: None,
+                            on_finished=lambda _run: None)
+        self.assertEqual(runner._parse_wait_ups_command("ups_mb_soc,0"),
+                         ("ups_mb_soc", 0.0, ""))
+        self.assertEqual(runner._parse_wait_ups_command("ups_mb_soc,3,wait_soc"),
+                         ("ups_mb_soc", 3.0, "wait_soc"))
+        with self.assertRaises(Exception):
+            runner._parse_wait_ups_command("ups_mb_soc")
+        with self.assertRaises(Exception):
+            runner._parse_wait_ups_command("ups_mb_soc,0,")
 
 
 class LcdQueryTests(unittest.TestCase):

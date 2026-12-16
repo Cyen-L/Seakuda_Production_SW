@@ -31,6 +31,9 @@ from models import StepResult, TestRun, TestStep
 # Images a VISUAL_CHECK step may name, in the order they are looked for.
 VISUAL_CHECK_SUFFIXES = (".png", ".jpg", ".jpeg", ".bmp")
 
+# The GIF a WAIT_UPS step may loop in a hint while it polls for its field.
+WAIT_UPS_GIF_SUFFIXES = (".gif",)
+
 # A SCRIPTING step runs scripts/<name>.py from beside the executable, so a station
 # can be given a new script by copying the folder - nothing to rebuild.
 SCRIPTS_FOLDER = "scripts"
@@ -105,6 +108,10 @@ class OperatorPrompter:
         """Show a one-line hint; close() on the returned handle takes it down."""
         raise NotImplementedError
 
+    def gif_hint(self, gif_path):
+        """Loop a GIF while the run waits; close() on the handle takes it down."""
+        raise NotImplementedError
+
     def pause_after_step(self, message):
         """'next', 'continue' (this run only) or 'stop'."""
         raise NotImplementedError
@@ -131,6 +138,9 @@ class NoPrompter(OperatorPrompter):
 
     def hint(self, message):
         raise Exception("WAIT_DEVICE needs the Run page to show its hint")
+
+    def gif_hint(self, gif_path):
+        raise Exception("WAIT_UPS needs the Run page to show the GIF")
 
     def pause_after_step(self, message):
         return "next"
@@ -676,15 +686,22 @@ class TestRunner:
 
     def _run_wait_ups_step(self, step, result, limits):
         adapter = self._ups_adapter(step)
-        field_name, timeout_sec = self._parse_wait_command(step.command or "")
+        field_name, timeout_sec, gif_name = self._parse_wait_ups_command(step.command or "")
         if not step.pass_criteria or all(not c.strip() for c in step.pass_criteria):
             raise Exception("WAIT_UPS action requires PassCriteria")
+        gif_path = (self._find_program_image(gif_name, WAIT_UPS_GIF_SUFFIXES)
+                    if gif_name else None)
         self._log(f"[Runner] WAIT_UPS started: step={step.step_number}, field={field_name}, "
-                  f"timeout={timeout_sec}s", "INFO")
-        self._run_wait_loop(
-            result, step,
-            lambda: adapter.read_ups_value(field_name, should_abort=self._should_abort),
-            limits, timeout_sec, "WAIT_UPS")
+                  f"timeout={timeout_sec}s, gif={gif_name or '-'}", "INFO")
+        hint = self._prompter.gif_hint(gif_path) if gif_path is not None else None
+        try:
+            self._run_wait_loop(
+                result, step,
+                lambda: adapter.read_ups_value(field_name, should_abort=self._should_abort),
+                limits, timeout_sec, "WAIT_UPS")
+        finally:
+            if hint is not None:
+                hint.close()
 
     def _ups_adapter(self, step):
         resolved = self.device_manager.resolve_step_device_name(step.device)
@@ -3002,7 +3019,7 @@ class TestRunner:
                             f"'{parts[0]}'")
         return parts[0], parts[1:]
 
-    def _find_program_image(self, image_name):
+    def _find_program_image(self, image_name, suffixes=VISUAL_CHECK_SUFFIXES):
         """A picture that belongs to the program, looked up beside its step table.
 
         A model folder keeps the table and its pictures together, so
@@ -3016,7 +3033,7 @@ class TestRunner:
         folders = self._program_folders()
         names = [image_name]
         if not os.path.splitext(image_name)[1]:
-            names += [image_name + suffix for suffix in VISUAL_CHECK_SUFFIXES]
+            names += [image_name + suffix for suffix in suffixes]
 
         for folder in folders:
             for name in names:
@@ -3068,6 +3085,19 @@ class TestRunner:
             self._abort.set()
 
     # -- wait loop ------------------------------------------------------
+
+    def _parse_wait_ups_command(self, command: str):
+        """Parse WAIT_UPS command syntax: field,timeout_sec[,gif_name]."""
+        parts = [part.strip() for part in (command or "").split(",")]
+        if len(parts) == 2:
+            gif_name = ""
+        elif len(parts) == 3 and parts[2]:
+            gif_name = parts[2]
+        else:
+            raise Exception("Invalid WAIT_UPS command format. Expected "
+                            "'field,timeout_sec[,gif_name]'")
+        field_name, timeout_sec = self._parse_wait_command(",".join(parts[:2]))
+        return field_name, timeout_sec, gif_name
 
     def _parse_wait_command(self, command: str):
         """Parse WAIT command syntax: query_cmd,timeout_sec."""

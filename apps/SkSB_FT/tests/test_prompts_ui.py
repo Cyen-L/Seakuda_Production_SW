@@ -8,6 +8,7 @@ button then does nothing, because the previous run never ended.
 """
 import os
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -18,13 +19,18 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
     from PyQt5.QtCore import QEvent, Qt
-    from PyQt5.QtGui import QKeyEvent
+    from PyQt5.QtGui import QKeyEvent, QMovie
     from PyQt5.QtWidgets import QApplication, QDialog, QPushButton
 
-    from ui.prompts import Prompter, _ButtonCheckDialog
+    from ui.prompts import Prompter, _ButtonCheckDialog, _GifHintDialog
     QT_AVAILABLE = True
 except Exception:                                   # pragma: no cover - no Qt here
     QT_AVAILABLE = False
+
+# The smallest valid GIF: one transparent pixel, no animation of its own.
+ONE_PIXEL_GIF = (b"GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00"
+                 b"!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01"
+                 b"\x00\x00\x02\x02D\x01\x00;")
 
 
 def pump_until(predicate, timeout=5.0):
@@ -106,6 +112,50 @@ class PrompterDialogTests(unittest.TestCase):
         second = self.start_hint()
         second.close()
         self.assertTrue(pump_until(lambda: not self.prompter._busy))
+
+    def test_a_gif_hint_loops_and_only_dismiss_closes_it(self):
+        folder = tempfile.mkdtemp(prefix="sksb_ft_gif_")
+        gif_path = os.path.join(folder, "wait.gif")
+        with open(gif_path, "wb") as handle:
+            handle.write(ONE_PIXEL_GIF)
+
+        dialog = _GifHintDialog(gif_path)
+        dialog.show()
+        self.app.processEvents()
+        self.assertTrue(dialog._movie.isValid(), "the GIF did not open")
+        self.assertEqual(dialog._movie.state(), QMovie.Running)
+        dialog._movie.stop()
+        dialog._movie.finished.emit()
+        self.app.processEvents()
+        self.assertEqual(dialog._movie.state(), QMovie.Running,
+                         "a GIF that ends must start over")
+
+        dialog.close()
+        self.app.processEvents()
+        self.assertTrue(dialog.isVisible(), "close() closed the GIF hint")
+
+        dialog.dismiss()
+        self.app.processEvents()
+        self.assertFalse(dialog.isVisible(), "dismiss() did not close the GIF hint")
+
+    def test_the_prompter_is_idle_again_after_a_gif_hint(self):
+        folder = tempfile.mkdtemp(prefix="sksb_ft_gif_")
+        gif_path = os.path.join(folder, "wait.gif")
+        with open(gif_path, "wb") as handle:
+            handle.write(ONE_PIXEL_GIF)
+        state = {}
+        threading.Thread(
+            target=lambda: state.update(handle=self.prompter.gif_hint(gif_path)),
+            daemon=True).start()
+        self.assertTrue(pump_until(lambda: state.get("handle") is not None),
+                        "the GIF hint never came up")
+        self.assertTrue(pump_until(lambda: bool(self.visible(_GifHintDialog))),
+                        "no GIF dialog on screen")
+
+        state["handle"].close()
+        self.assertTrue(pump_until(lambda: not self.prompter._busy),
+                        "the prompter stayed busy after the GIF hint")
+        self.assertIsNone(self.prompter._dialog)
 
     def test_a_question_still_opens_after_a_hint(self):
         handle = self.start_hint()

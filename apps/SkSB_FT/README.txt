@@ -489,7 +489,8 @@ A UPS does not answer questions: it streams a fixed binary message, 112 bytes pe
 frame. Two actions read one value out of it, and both need Device = UPS:
 
     READ_UPS    <field>                read the field once, judged like QUERY
-    WAIT_UPS    <field>,<timeout_sec>  poll until PassCriteria matches or time is up
+    WAIT_UPS    <field>,<timeout_sec>[,<gif_name>]
+                                       poll until PassCriteria matches or time is up
 
     22,1,UPS,READ_UPS,ups_mb_soc,,,RUN,ups_mb_soc,0.5,1,Pack SOC,Read the pack SOC
     37,1,UPS,WAIT_UPS,ups_state,3,,RUN,"==1.4",0.2,1,Charging,Wait for the charger to settle
@@ -497,6 +498,13 @@ frame. Two actions read one value out of it, and both need Device = UPS:
 READ_UPS aborts as N/A when the run is stopped; WAIT_UPS needs a PassCriteria and
 gives up after the timeout it is given. Neither writes anything to the port - the
 station cuts a frame out of the stream and reads the field out of that frame.
+
+The optional third field names a GIF to loop in a hint while the step polls:
+'WAIT_UPS,"ups_mb_soc,0,plug_in"' shows plug_in.gif until the value matches, the
+timeout runs out or Stop is pressed. The GIF is looked up beside the step table
+like a VISUAL_CHECK picture, with .gif as its extension; a missing file fails the
+step before the hint comes up. The hint is non-modal and cannot be closed by hand:
+the run takes it down when the wait ends.
 
 Field names come in two families. The raw one is what the word holds; the
 engineering one has the unit applied. Either can be named:

@@ -24,7 +24,7 @@ import queue
 import threading
 
 from PyQt5.QtCore import QObject, Qt, QTimer
-from PyQt5.QtGui import QPixmap
+from PyQt5.QtGui import QMovie, QPixmap
 from PyQt5.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QLineEdit,
                              QPushButton, QSizePolicy, QVBoxLayout)
 
@@ -61,13 +61,17 @@ VISUAL_CHECK_PROMPT = "Please check the device."
 # whole instruction, and naming the file would only be noise on the line.
 BUTTON_CHECK_PROMPT = "Please press the button."
 
+# The GIF hint says nothing about the value being polled: the animation is the
+# whole message.
+GIF_HINT_PROMPT = "Please wait."
+
 # The verdict buttons are the only way out of that dialog, so they are larger than
 # the ones on the other questions and share the full width between them.
 _VERDICT_FONT_POINTS = 15
 
 # Requests that are a hint rather than a question: shown, then taken down by the
 # runner. Everything else here waits for the operator to answer.
-HINT_KINDS = ("button_check", "hint")
+HINT_KINDS = ("button_check", "gif_hint", "hint")
 
 
 class HintHandle:
@@ -147,6 +151,13 @@ class Prompter(QObject):
     def hint(self, message):
         """Put a one-line hint up and return its handle; the runner closes it."""
         request = PromptRequest("hint", {"message": message})
+        self._pending.put(request)
+        request.done.wait()
+        return request.answer
+
+    def gif_hint(self, gif_path):
+        """Loop a GIF while the runner polls and return its handle; it closes it."""
+        request = PromptRequest("gif_hint", {"gif_path": gif_path})
         self._pending.put(request)
         request.done.wait()
         return request.answer
@@ -238,6 +249,10 @@ class Prompter(QObject):
 
         if request.kind == "button_check":
             dialog = _ButtonCheckDialog(payload["images"], payload["durations"], parent)
+            return dialog, lambda _code: None
+
+        if request.kind == "gif_hint":
+            dialog = _GifHintDialog(payload["gif_path"], parent)
             return dialog, lambda _code: None
 
         if request.kind == "hint":
@@ -468,6 +483,51 @@ class _MessageHintDialog(_HintDialog):
         super().__init__("Please wait", parent)
         label = self.add_message(message)
         label.setAlignment(Qt.AlignCenter)
+
+
+class _GifHintDialog(_HintDialog):
+    """A looping GIF while a step polls a value - no buttons, no answer."""
+
+    def __init__(self, gif_path, parent=None):
+        super().__init__("Please wait", parent)
+
+        prompt = self.add_message(GIF_HINT_PROMPT)
+        prompt.setAlignment(Qt.AlignCenter)
+
+        self._picture = QLabel()
+        self._picture.setAlignment(Qt.AlignCenter)
+        self._movie = QMovie(str(gif_path))
+        self._looping = False
+        if not self._movie.isValid():
+            self._picture.setText("The picture could not be opened.")
+            self._layout.addWidget(self._picture)
+            return
+
+        # The frame size is only known once the first frame is read; setting a
+        # scaled size before that invalidates the movie.
+        self._movie.jumpToFrame(0)
+        area = QApplication.primaryScreen().availableGeometry()
+        limit = area.size() * IMAGE_SCREEN_SHARE
+        size = self._movie.frameRect().size()
+        if size.isValid():
+            if size.width() > limit.width() or size.height() > limit.height():
+                size = size.scaled(limit, Qt.KeepAspectRatio)
+            self._movie.setScaledSize(size)
+        self._looping = True
+        self._movie.finished.connect(self._restart_movie)
+        self._picture.setMovie(self._movie)
+        self._layout.addWidget(self._picture)
+        self._movie.start()
+
+    def _restart_movie(self):
+        """A GIF with no loop count of its own would end at its last frame."""
+        if self._looping and self._movie.isValid():
+            self._movie.start()
+
+    def _stop_animation(self):
+        self._looping = False
+        if self._movie.isValid():
+            self._movie.stop()
 
 
 class _ButtonCheckDialog(_HintDialog):
