@@ -166,6 +166,33 @@ class RunTabModeTests(unittest.TestCase):
         self.assertEqual(tab.product_id_label.text(), "-")
         self.assertEqual(tab.work_order_label.text(), "-")
 
+    def test_a_finished_run_does_not_reuse_the_previous_units_serial(self):
+        """The next Start runs the serial in the box, not the one the last run used."""
+        station, tab = self.build(offline=True)
+        station.unit_resolved.emit(BOARD, "")
+        tab.on_start()
+        station.run_state_changed.emit(True)
+        station.run_state_changed.emit(False)
+        station.run_finished.emit(SimpleNamespace(metadata={}), "PASS")
+
+        tab.serial_edit.setText("NEXT-UNIT-0001")
+        tab.on_start()
+
+        self.assertEqual(station.runs[-1]['product_serial'], "NEXT-UNIT-0001")
+
+    def test_a_finished_run_clears_the_resolved_unit(self):
+        station, tab = self.build(offline=True)
+        station.unit_resolved.emit(BOARD, "")
+        tab.on_start()
+        station.run_state_changed.emit(True)
+        station.run_state_changed.emit(False)
+        station.run_finished.emit(SimpleNamespace(metadata={}), "PASS")
+
+        tab.on_start()
+
+        self.assertEqual(len(station.runs), 1)
+        self.assertEqual(tab.status_label.text(), "Scan a unit serial to start")
+
     def test_a_finished_run_hands_the_focus_back_to_the_scan_box(self):
         """The next unit is scanned on its own, so a FAIL must not leave focus on Start."""
         station, tab = self.build(offline=True)

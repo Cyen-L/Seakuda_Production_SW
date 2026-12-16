@@ -325,6 +325,12 @@ class RunTab(QWidget):
         self._refresh_fields()
 
     def on_run_finished(self, test_run, status):
+        # The unit was consumed by the run: the next one has to be scanned, not
+        # inherited from the previous run's metadata.
+        self._unit = None
+        self.product_id_label.setText("-")
+        self.work_order_label.setText("-")
+        self.serial_edit.clear()
         self.status_label.setText(f"Run finished: {status}")
         self.timestamp_label.setText(test_run.metadata.get("StartingTimestamp", "-"))
         # The run disabled the scan box, so whatever had the focus kept it; hand it
@@ -358,18 +364,17 @@ class RunTab(QWidget):
         self._begin_lookup(serial, start_after=self.station.start_on_scan)
 
     def on_start(self):
+        # Whatever is in the scan box is the unit the operator means: a serial typed
+        # or scanned but not yet entered wins over one resolved earlier.
+        serial = self.serial_edit.text().strip()
+        if serial:
+            self._begin_lookup(serial, start_after=True)
+            return
         if self._unit is None:
             # A run still has to name a unit, so Start does the one thing that can
-            # move it along: look up what is in the scan box, or send the operator
-            # there. Whatever is typed is resolved first and the run begins as soon
-            # as it does, whether or not [ui] start_on_scan is on - pressing Start is
-            # an order to run, not a request for a lookup.
-            serial = self.serial_edit.text().strip()
-            if not serial:
-                self.serial_edit.setFocus()
-                self.status_label.setText("Scan a unit serial to start")
-                return
-            self._begin_lookup(serial, start_after=True)
+            # move it along: send the operator to the scan box.
+            self.serial_edit.setFocus()
+            self.status_label.setText("Scan a unit serial to start")
             return
         employee_id = self.employee_combo.currentData()
         serial = self._unit['serial'] if self._unit else ""
