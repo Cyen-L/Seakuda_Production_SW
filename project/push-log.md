@@ -5,6 +5,17 @@
 
 ---
 
+## 2026-12-16 11:13 — origin/main `9a91dc3..4e21df5`（2 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `4e21df5` | `SkSB_FT` 修复上一台机器的序列号被下一次运行复用：`ui/run_tab.py` 的 `on_run_finished()` 清空已解析的 `_unit`、Product ID / Work Order 标签与序列号输入框；`on_start()` 优先取输入框里的序列号重新解析，框里有值就不再用之前解析过的 unit。`tests/test_run_tab_offline.py` 补 2 条回归测试 |
+| `65ca8c2` | 之前留在本地未推的提交：新增访问与账号交接附录 |
+
+验证：主检出 `unittest discover` 248 tests OK，`test_manager.py` / `test_offline.py` 均 `ALL TESTS PASSED`。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_HP/config.ini`、`apps/SkSB_FT/variant.ini`（调试态）、`apps/SkSB_FT/variants.csv`、`functional/901050/{test_step,limits}.csv`、`functional/905021/{test_step,limits}.csv`、未跟踪的 `'2026-12-11'`、`apps/SkSB_FT/result/`、`test_step/final_first/` 与 `test_step/final_second/`。
+
 ## 2026-12-15 17:02 — origin/main `d314b52..eeb7820`（3 个提交）
 
 | 提交 | 内容 |
