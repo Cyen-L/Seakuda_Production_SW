@@ -5,6 +5,16 @@
 
 ---
 
+## 2026-12-16 15:39 — origin/main `be80bff..f45ce10`（1 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `f45ce10` | `SkSB_FT` 的 `WAIT_UPS` 支持可选第三段 GIF 名：Command 写成 `field,timeout_sec[,gif_name]`，轮询期间弹出不可手动关闭的非模态 GIF 提示框（`_GifHintDialog` 用 `QMovie` 循环播放、按屏幕 60% 缩放，PASS / 超时 / Stop 时由 runner 收起）；GIF 放在 step 表旁、与 VISUAL_CHECK 同规则查找（只认 `.gif`），缺失则步骤在弹窗前直接 FAIL。改动在 `runner.py`、`ui/prompts.py`、`tests/test_engine.py`、`tests/test_prompts_ui.py`、`README.txt` |
+
+验证：主检出 `apps\SkSB_FT\tests` 下 `env\Scripts\python.exe -m unittest` 254 tests OK。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_HP/config.ini`、`apps/SkSB_FT/variant.ini`（调试态）、`apps/SkSB_FT/variants.csv`、`functional/901050/{test_step,limits}.csv`、`functional/905021/{test_step,limits}.csv`、未跟踪的 `'2026-12-11'`、`apps/SkSB_FT/result/`、`test_step/final_first/`、`test_step/final_second/`、`functional/901050/` 下的 `Unplug - *.png` / `Untitled-1.psd` / `plug_in.anicraft` / `plug_in.gif` / `unplug.gif`。
+
 ## 2026-12-16 11:13 — origin/main `9a91dc3..4e21df5`（2 个提交）
 
 | 提交 | 内容 |
