@@ -1,8 +1,8 @@
 # Seakuda Production Server — System Documentation
 
-**Version:** 1.0
-**Last updated:** 2026-12-15
-**Scope:** Central database server, station data flow, database design, backup/recovery, monitoring, security, system assessment.
+**Version:** 1.1
+**Last updated:** 2026-12-16
+**Scope:** Central database server, station data flow, database design, backup/recovery, monitoring, security, system assessment, access/account handover.
 
 This document describes how the Seakuda production server works and summarizes the current system's strengths and limitations. It consolidates information from `README_ENG.md`, `db/docs/ENGINEER_GUIDE.txt`, `db/docs/ops_setup.md`, `db/docs/production_flow.md`, `db/docs/revision_policy.md`, and `db/sql/schema.sql`.
 
@@ -16,6 +16,7 @@ This document describes how the Seakuda production server works and summarizes t
 6. [Security & Access Control](#6-security--access-control)
 7. [Advantages, Limitations & Roadmap](#7-advantages-limitations--roadmap)
 - [Appendix](#appendix)
+  - [D. Access & Account Handover Package](#d-access--account-handover-package)
 
 ---
 
@@ -523,3 +524,88 @@ chronyc tracking
 - **PITR**: point-in-time recovery, using base backup + WAL archive.
 - **WAL**: PostgreSQL write-ahead log; archived continuously for recovery.
 - **RPO/RTO**: recovery point objective / recovery time objective. These are not formally defined yet. A daily `pg_dump` alone could lose up to 24 hours of data; base backup + WAL archiving with `archive_timeout = 1800s` reduces that window, but backups currently reside on the same server (no offsite/standby), so total-loss scenarios are not covered.
+
+### D. Access & Account Handover Package
+
+This appendix is the access/account handover checklist. **It contains no passwords, keys, or tokens.** Real credentials must be handed over separately through an approved password vault or sealed handover record; this repository is version-controlled and shared.
+
+#### D.1 Handling rules
+
+1. Never commit, chat, or email plaintext credentials. Store them in the company password manager / vault (`[TO FILL: vault name/location]`), with a sealed emergency copy only if company policy requires it.
+2. This document lists only **where** access exists, **which account/role** is used, and **where its credential is stored**.
+3. Treat all credentials that currently appear in tracked `config.ini` files, git history, old GitHub repositories, and `db/docs/PostgreSQL.txt` as **exposed**. Rotate them as part of handover; do not reuse them.
+4. After handover, revoke the outgoing engineer's OS accounts, SSH keys, RDP access, dashboard accounts, switch access, and repository access; rotate every shared credential.
+5. Record the rotation date and vault owner in the handover sign-off.
+
+#### D.2 Access and account inventory (complete all `[TO FILL]` cells during handover)
+
+| Asset / entry point | Address / URL | Account / role | Credential storage (fill in) | Notes |
+|---|---|---|---|---|
+| Production server shell | `192.168.100.2`, TCP 22 (LAN only) | Linux admin user: `[TO FILL]`; sudo enabled | `[vault entry]` | Normally reached by RDP to jumpbox `192.168.100.99`, then SSH to `192.168.100.2`. Verify with `hostnamectl` and `systemctl status postgresql` |
+| PostgreSQL — admin / DDL | `192.168.100.2:5432` | `postgres` | `[vault entry]` | Table owner; migrations, grants, restore; password rotation pending (`README_CN.md` §8) |
+| PostgreSQL — Main / ops | `192.168.100.2:5432` | `seakuda` | `[vault entry]`; currently also in tracked `apps/SkSB_Main/config.ini` | Broad CRUD for generic table editor and ops scripts; rotate |
+| PostgreSQL — station roles | `192.168.100.2:5432` | `seakuda_bs`, `seakuda_pc`, `seakuda_wd`, `seakuda_hp`, `seakuda_bc`, `seakuda_ft` | Each station's `config.ini`; `[vault entry]` | Least privilege per station; confirm each station PC uses its own role |
+| PostgreSQL — external BI | `192.168.100.2:5432` | `seakuda_bi` | `[vault entry / BI colleague]` | External Burn-In software: INSERT only on `bi_result` / `bi_detail` |
+| PostgreSQL — dashboards | `192.168.100.2:5432` | `dash_ro` | `[vault entry]`; jumpbox Grafana/Metabase provisioning files | Read-only + `pg_read_all_stats`; `statement_timeout=30s` |
+| Redis | `127.0.0.1:6379` (server local only) | `[TO FILL]` | `[vault entry]` | Reserved for planned API cache; current stations do not require it |
+| Jumpbox (Windows) RDP | `192.168.100.99` (wired: test LAN; WiFi: office network) | Windows account: `[TO FILL]` | `[vault entry]` | RDP restricted to office subnet; only engineering entry point into the test LAN |
+| Grafana | `http://localhost:3000` on jumpbox; `http://<jumpbox-office-IP>:3000` from office | Grafana admin: `[TO FILL]` | `[vault entry]` | Change initial/default admin password; dashboards under `Production` folder |
+| Metabase | `http://localhost:3001` on jumpbox; `http://<jumpbox-office-IP>:3001` from office | Metabase admin: `[TO FILL]` | `[vault entry]` | Application database is `metabase_app` |
+| Grafana SMTP alerting | SMTP host/from: `[TO FILL]` | `[TO FILL]` | `[vault entry]` | Configure `C:\dashboards\alerting\backup_alerts.yaml` + `grafana.ini [smtp]` |
+| Source repository | monorepo remote `[TO FILL]`; legacy `github.com/Cyen-L/*` | `[TO FILL]` | Credential helper / vault | Handover repo access; note BTS directory source availability (see §7.2) |
+| Core switch (Ruijie `RG-NBS3200-24GT4XS-P-V2`) | `http://192.168.100.251/24` | admin: `[TO FILL]` | `[vault entry]` | ACL `ACL_Produce`; no default gateway on production LAN |
+| Access switches (Ugreen) | `192.168.100.252` / `.253` / `.254` (verify count on site) | admin: `[TO FILL]` | `[vault entry]` | L2 port isolation; verify actual switch-to-IP mapping on site |
+| External Burn-In (BI) software owner | N/A | `[name / company / contact]` | N/A | Owns aging software that writes `bi_result` / `bi_detail` via `seakuda_bi` |
+| Equipment support contacts | N/A | `[AT526B, GPT-9804, MCP2221, PC camera, etc.]` | N/A | Vendor support names/contacts and device serial numbers |
+
+**Station PC inventory** (also see §7.2 "As-built restrictions": repository config is not proof of machine config):
+
+| Station | Hostname / IP | Local admin account | App / version / revision / variant | Devices / ports | Local data & archive path | Notes |
+|---|---|---|---|---|---|---|
+| BS | `192.168.100.101` (from `collect_station_health.sh`; confirm) | `[TO FILL]` | `[TO FILL]` | AT526B + COM/USB details | `[TO FILL]` | Battery sorting |
+| PC | `192.168.100.102` | `[TO FILL]` | `[TO FILL]` | Camera / detection backend | `[TO FILL]` | Polarity check |
+| WD | `192.168.100.103` | `[TO FILL]` | `[TO FILL]` | Welder Excel source path | `[TO FILL]` | Welding |
+| BC | `192.168.100.104` | `[TO FILL]` | `[TO FILL]` | Barcode scanner | `[TO FILL]` | Assembly |
+| FT | `[TO FILL: one or more PCs]` | `[TO FILL]` | `[TO FILL]` | Test instruments / boards | `data\`, `data\pcba\`, `result\` | FT has multiple PCs and variants |
+| HP | `[TO FILL: one or more PCs]` | `[TO FILL]` | `[TO FILL]` | GPT-9804 HiPot tester | local archive path | Two stations in one app (`hipot` / `ground`) |
+| Main / admin PC(s) | `[TO FILL]` | `[TO FILL]` | `[TO FILL]` | N/A | N/A | Uses `seakuda` role |
+| BTS (if deployed) | `[TO FILL]` | `[TO FILL]` | `[TO FILL]` | Test hardware | `[TO FILL]` | Confirm whether currently in production use |
+
+#### D.3 Handover checklist / sign-off
+
+**Before handover**
+
+- [ ] Vault created and shared with incoming engineer; vault name/location recorded: `[TO FILL]`
+- [ ] All access rows in D.2 and station PC inventory completed (including FT/HP multiple PCs)
+- [ ] Contact list completed: system owner, production line/shift owner, network admin, BI colleague, equipment vendors (see D.4)
+- [ ] Outgoing engineer demonstrates: SSH + sudo on server; `psql` as `postgres`, `seakuda`, `dash_ro`; RDP to jumpbox; Grafana/Metabase login; ping/collector view for station PCs; reading `/var/log/pg_backup_health.log`
+
+**During handover**
+
+- [ ] Walk through `README_CN.md`/`README_ENG.md`, `db/docs/ENGINEER_GUIDE.txt`, `db/docs/ops_setup.md`, `db/docs/production_flow.md`, `db/docs/revision_policy.md`, and this document
+- [ ] Review known limitations/security debt (§6.3, §7.2) and go-live TODO (`README_CN.md` §8)
+- [ ] Confirm current deployed build/revision/config on each station PC versus repository state
+- [ ] Confirm which dashboards exist vs pending (Grafana running; Metabase business dashboards pending)
+
+**After handover**
+
+- [ ] Rotate `postgres`, `seakuda`, all `seakuda_<station>`, `seakuda_bi`, and `dash_ro` passwords; update station PC `config.ini`, jumpbox Grafana/Metabase provisioning files, and vault
+- [ ] Rotate Redis credential (if configured) and network switch admin passwords; change any default vendor/device passwords
+- [ ] Revoke outgoing engineer's SSH keys, OS/RDP accounts, dashboard accounts, switch access, and repository access
+- [ ] Re-verify: station apps connect and can perform a test/record; Grafana and Metabase refresh; backup health script runs; archive check returns `failed_count = 0`
+
+#### D.4 Escalation and contacts (complete during handover)
+
+| Role | Name | Primary contact | Backup contact |
+|---|---|---|---|
+| System owner / product owner | `[TO FILL]` | `[TO FILL]` | `[TO FILL]` |
+| Production line / shift supervisor | `[TO FILL]` | `[TO FILL]` | `[TO FILL]` |
+| Network / switch administrator | `[TO FILL]` | `[TO FILL]` | `[TO FILL]` |
+| BI application maintainer | `[TO FILL]` | `[TO FILL]` | `[TO FILL]` |
+| Server / hardware vendor support | `[TO FILL]` | `[TO FILL]` | `[TO FILL]` |
+
+#### D.5 Known credential-handling notes
+
+- `apps/*/config.ini` and historical docs/Git history contain plaintext credentials; treat them as compromised and rotate during handover.
+- `db/docs/PostgreSQL.txt` is a legacy planning document and includes historical default/device credentials; use it only for topology/ACL context, and rotate any device passwords that still match its defaults.
+- Never add new secrets to this document or any other repository file; update the vault instead.
