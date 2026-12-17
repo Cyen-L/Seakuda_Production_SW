@@ -2668,9 +2668,9 @@ class TestRunner:
             if timeout_sec > 0 and time.time() - started >= timeout_sec:
                 fields = ', '.join(self._lcd_fields_seen(received)) or "(none)"
                 raise Exception(
-                    f"{action} timeout after {timeout_sec:g}s: no whole frame "
-                    f"from {LCD_QUERY_FRAME_START} to {LCD_QUERY_FRAME_END} arrived "
-                    f"(received {len(received)} char(s); fields seen: {fields})")
+                    f"{action} timeout after {timeout_sec:g}s: no whole LCD frame "
+                    f"arrived (received {len(received)} char(s); "
+                    f"fields seen: {fields})")
             time.sleep(LCD_QUERY_POLL_INTERVAL_SEC)
 
     @staticmethod
@@ -2681,18 +2681,45 @@ class TestRunner:
 
     @classmethod
     def _last_whole_lcd_frame(cls, text):
-        """The last frame whose opening and closing lines both arrived, or ''."""
-        frames = []
+        """The last whole frame in the stream, or '' when none has closed yet.
+
+        Older panel firmware marks a frame with the VAC_RMS= opening line and the
+        TIME_DISPLAY= closing line. Newer firmware repeats a block of key=value
+        lines with no marker at all, so a field name coming round a second time is
+        what closes the block before it - the first line of the next frame. Both
+        shapes yield complete frames with every field present.
+        """
+        lines = cls._lcd_lines(text)
+
+        marked = []
         current = None
-        for line in cls._lcd_lines(text):
+        for line in lines:
             if line.startswith(LCD_QUERY_FRAME_START):
                 current = [line]
             elif current is not None:
                 current.append(line)
                 if line.startswith(LCD_QUERY_FRAME_END):
-                    frames.append('\n'.join(current))
+                    marked.append('\n'.join(current))
                     current = None
-        return frames[-1] if frames else ''
+        if marked:
+            return marked[-1]
+
+        cycles = []
+        current = []
+        keys = set()
+        for line in lines:
+            key, found, _value = line.partition('=')
+            key = key.strip()
+            if not found or not key:
+                continue
+            if key in keys:
+                cycles.append('\n'.join(current))
+                current = [line]
+                keys = {key}
+            else:
+                current.append(line)
+                keys.add(key)
+        return cycles[-1] if cycles else ''
 
     @classmethod
     def _lcd_fields_seen(cls, text):

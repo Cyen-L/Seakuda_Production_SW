@@ -1269,6 +1269,16 @@ class LcdQueryTests(unittest.TestCase):
         self.assertEqual(lcd.writes, [])
         self.assertEqual(lcd.raw_writes, [], "the frame is only read, never answered")
 
+    def test_a_repeating_key_value_stream_without_markers_is_framed(self):
+        def block(value):
+            return "\r\n".join([
+                "3AC_V=230.0", "MB_VBAT=48.1", f"USB-PD_Pmeas={value}",
+                "USB-PD_Pavail=20.0", "TIME=12", "Ptotal_AC+USB-PD=15.3"])
+        stream = "\r\n".join([block(150), block(151), block(152)])
+        run, _ = self.run_query("USB-PD_Pmeas", [stream])
+
+        self.assertEqual(run.results[0].response, "151")
+
     def test_a_frame_with_lf_line_endings_is_read(self):
         frame = self.frame().replace("\r\n", "\n")
         run, _ = self.run_query("VAC_RMS", [frame])
