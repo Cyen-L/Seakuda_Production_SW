@@ -21,7 +21,7 @@ import dsp_sn  # noqa: E402
 import loader  # noqa: E402
 import paths  # noqa: E402
 from models import Limit, TestRun  # noqa: E402
-from runner import TestRunner, LCD_QUERY_FRAME_LINES  # noqa: E402
+from runner import TestRunner  # noqa: E402
 
 HEADER = ("Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,"
           "OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription\n")
@@ -1243,8 +1243,8 @@ class LcdQueryTests(unittest.TestCase):
     """LCD_QUERY reads one field out of the frame the LCD_DATA board repeats."""
 
     def frame(self, vac="230.5", time_display="12"):
-        """A whole frame: the pattern cuts on its first line and its last one."""
-        fields = [f"FIELD{index}=0" for index in range(1, LCD_QUERY_FRAME_LINES - 1)]
+        """A whole frame: the reader cuts on its first line and its last one."""
+        fields = [f"FIELD{index}=0" for index in range(1, 33)]
         return "\r\n".join([f"VAC_RMS={vac}"] + fields + [f"TIME_DISPLAY={time_display}"])
 
     def run_query(self, command, chunks, criteria="", limits_rows=None,
@@ -1268,6 +1268,24 @@ class LcdQueryTests(unittest.TestCase):
         self.assertEqual(result.result, "N/A", "no PassCriteria still records the value")
         self.assertEqual(lcd.writes, [])
         self.assertEqual(lcd.raw_writes, [], "the frame is only read, never answered")
+
+    def test_a_frame_with_lf_line_endings_is_read(self):
+        frame = self.frame().replace("\r\n", "\n")
+        run, _ = self.run_query("VAC_RMS", [frame])
+
+        self.assertEqual(run.results[0].response, "230.5")
+
+    def test_a_changed_field_count_is_still_a_whole_frame(self):
+        fields = [f"FIELD{index}=0" for index in range(1, 40)]
+        frame = "\r\n".join(["VAC_RMS=230.5"] + fields + ["TIME_DISPLAY=12"])
+        run, _ = self.run_query("VAC_RMS", [frame])
+
+        self.assertEqual(run.results[0].response, "230.5")
+
+    def test_a_non_numeric_time_display_still_closes_the_frame(self):
+        run, _ = self.run_query("VAC_RMS", [self.frame(time_display="--:--")])
+
+        self.assertEqual(run.results[0].response, "230.5")
 
     def test_the_value_is_judged_by_a_named_limit(self):
         passing, _ = self.run_query("VAC_RMS", [self.frame(vac="230.5")],
@@ -1425,7 +1443,7 @@ class LcdQueryCalTests(unittest.TestCase):
     """LCD_QUERY_CAL averages one field over several frames, dropping the tails."""
 
     def frame(self, vac):
-        fields = [f"FIELD{index}=0" for index in range(1, LCD_QUERY_FRAME_LINES - 1)]
+        fields = [f"FIELD{index}=0" for index in range(1, 33)]
         return "\r\n".join([f"VAC_RMS={vac}"] + fields + ["TIME_DISPLAY=12"])
 
     def run_cal(self, command, readings, criteria="", limits_rows=None,
@@ -1449,6 +1467,16 @@ class LcdQueryCalTests(unittest.TestCase):
         self.assertEqual(lcd.writes, [])
         self.assertEqual(lcd.raw_writes, [], "the frames are only read, never answered")
         self.assertEqual(lcd.chunks, [], "every sample comes from its own frame")
+
+    def test_calibration_reads_lf_only_frames(self):
+        frames = [self.frame(value).replace("\r\n", "\n") for value in (230, 231, 232)]
+        lcd = FakeInstrument(chunks=frames)
+        run = run_program(
+            ['1,1,LCD_DATA,LCD_QUERY_CAL,"VAC_RMS,3,0,0",,,STOP,,0,1,Cal,Calibrate'],
+            FakeManager(instruments={"LCD_DATA": lcd},
+                        types={"LCD_DATA": "LCD_DATA"}))
+
+        self.assertEqual(run.results[0].response, "231")
 
     def test_the_tails_are_cut_before_the_mean(self):
         """1 and 100 are the outliers: 0.1 of ten samples is one from each end."""

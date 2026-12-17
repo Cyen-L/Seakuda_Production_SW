@@ -348,10 +348,12 @@ it exactly like a QUERY reading - a named limit from limits.csv, or an expressio
 With no PassCriteria the step is N/A and the value is still recorded.
 
 A frame is cut out of the stream by its own first and last fields
-(`VAC_RMS=...` through `TIME_DISPLAY=<digits>`) and has 34 lines, one `key=value`
-per line. A frame that is still arriving has the right opening and the wrong line
-count, so it is skipped: only the last frame that arrived whole is read, and the
-step never picks up half of one.
+(`VAC_RMS=...` through `TIME_DISPLAY=...`), one `key=value` per line. The two
+markers frame it whatever line ending the panel sends and however many fields the
+firmware prints, so an added field or a non-numeric clock reading does not break
+the read. A frame that is still arriving has no closing `TIME_DISPLAY` line yet
+and is skipped: only the last frame that arrived whole is read, and the step never
+picks up half of one.
 
 By default the step waits up to ten seconds for a whole frame and then fails with
 what it did receive. Give it another limit, or none at all, with a semicolon:

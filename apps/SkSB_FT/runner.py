@@ -62,12 +62,14 @@ BUTTON_CHECK_DURATIONS_SEC = (1.0, 0.5)
 SERIAL_QUERY_TIMEOUT_SEC = 10.0
 
 # LCD_QUERY reads one field out of the frame the LCD_DATA board keeps printing:
-# "VAC_RMS=... , TIME_DISPLAY=..." starts and ends a frame, each field is one
-# key=value line, and a frame has all of its lines. A frame still arriving has the
-# right opening and the wrong length - the line count is what tells them apart, so
-# only the last whole frame is read.
-LCD_QUERY_FRAME_PATTERN = re.compile(r'VAC_RMS=.*?TIME_DISPLAY=\d+', re.DOTALL)
-LCD_QUERY_FRAME_LINES = 34
+# the VAC_RMS=... line opens a frame and the TIME_DISPLAY=... line closes it, each
+# field is one key=value line in between. A frame is read by its two markers rather
+# than by a fixed field count, and line endings are normalised, so a panel whose
+# firmware prints an extra field, a different line ending or a non-numeric clock
+# still frames. A frame still arriving has no closing line yet, so only the last
+# frame with both markers is used.
+LCD_QUERY_FRAME_START = "VAC_RMS="
+LCD_QUERY_FRAME_END = "TIME_DISPLAY="
 LCD_QUERY_POLL_INTERVAL_SEC = 0.2
 # The board repeats its frame about once a second; a step that cannot get one in this
 # long is failed rather than holding the run. "key;0" waits without a limit instead.
@@ -2664,24 +2666,50 @@ class TestRunner:
                     return frame
 
             if timeout_sec > 0 and time.time() - started >= timeout_sec:
+                fields = ', '.join(self._lcd_fields_seen(received)) or "(none)"
                 raise Exception(
-                    f"{action} timeout after {timeout_sec:g}s: no whole "
-                    f"{LCD_QUERY_FRAME_LINES}-line frame arrived "
-                    f"(received {len(received)} char(s))")
+                    f"{action} timeout after {timeout_sec:g}s: no whole frame "
+                    f"from {LCD_QUERY_FRAME_START} to {LCD_QUERY_FRAME_END} arrived "
+                    f"(received {len(received)} char(s); fields seen: {fields})")
             time.sleep(LCD_QUERY_POLL_INTERVAL_SEC)
 
     @staticmethod
-    def _last_whole_lcd_frame(text):
-        """The last frame that arrived complete, or '' - a partial one is skipped."""
-        whole = [segment for segment in LCD_QUERY_FRAME_PATTERN.findall(text)
-                 if len(segment.split('\r\n')) == LCD_QUERY_FRAME_LINES]
-        return whole[-1] if whole else ''
+    def _lcd_lines(text):
+        """The stream as lines, whichever of CRLF, LF or CR the panel prints."""
+        normalized = (text or "").replace('\r\n', '\n').replace('\r', '\n')
+        return normalized.split('\n')
 
-    @staticmethod
-    def _lcd_frame_values(frame):
+    @classmethod
+    def _last_whole_lcd_frame(cls, text):
+        """The last frame whose opening and closing lines both arrived, or ''."""
+        frames = []
+        current = None
+        for line in cls._lcd_lines(text):
+            if line.startswith(LCD_QUERY_FRAME_START):
+                current = [line]
+            elif current is not None:
+                current.append(line)
+                if line.startswith(LCD_QUERY_FRAME_END):
+                    frames.append('\n'.join(current))
+                    current = None
+        return frames[-1] if frames else ''
+
+    @classmethod
+    def _lcd_fields_seen(cls, text):
+        """The field names in what arrived so far, in order and once each."""
+        seen = []
+        for line in cls._lcd_lines(text):
+            name, found, _value = line.partition('=')
+            name = name.strip()
+            if found and name and name not in seen:
+                seen.append(name)
+        return seen
+
+    @classmethod
+    def _lcd_frame_values(cls, frame):
         """One frame as {key: value}; a line that is not key=value is refused."""
         values = {}
-        for line in frame.split('\r\n'):
+        for line in cls._lcd_lines(frame):
             key, found, value = line.partition('=')
             if not found:
                 raise Exception(f"LCD_QUERY: '{line}' is not a key=value line")
