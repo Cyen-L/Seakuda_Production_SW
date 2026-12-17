@@ -5,6 +5,17 @@
 
 ---
 
+## 2026-12-17 21:41 — origin/main `566e925..e835ab3`（2 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `e835ab3` | `SkSB_FT` 的 LCD_DATA 读帧也支持新固件那种没有 `VAC_RMS=` / `TIME_DISPLAY=` 起止标记的流：按重复出现的字段名切帧，旧带标记的帧仍走原路径；超时错误里附 `fields seen` 字段列表 |
+| `d1922de` | LCD_QUERY / LCD_QUERY_CAL 不再要求 `\r\n`、固定 34 行和 `TIME_DISPLAY=<数字>`：按 `VAC_RMS=` 到 `TIME_DISPLAY=` 标记读帧，兼容 CRLF/LF/CR、字段增减与非数字时间显示；同步 README 与测试 |
+
+验证：worktree `unittest discover` 259 tests OK。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/variant.ini`（调试态）、`apps/SkSB_FT/variants.csv`、`apps/SkSB_HP/config.ini`、`functional/901050/{test_step,limits}.csv`、`functional/902051/test_step.csv`（第 12 步改成了 `USB-PD_Pmeas`）、`functional/905021/{test_step,limits}.csv`、未跟踪的 `'2026-12-11'`、`24510`、`apps/SkSB_FT/result/`、`test_step/final_first/`、`test_step/final_second/`、`functional/901050/` 下的 png/psd/anicraft/gif。
+
 ## 2026-12-16 15:39 — origin/main `be80bff..f45ce10`（1 个提交）
 
 | 提交 | 内容 |
