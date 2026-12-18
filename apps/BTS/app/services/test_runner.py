@@ -21,6 +21,7 @@ from app.events import EventBus
 from app.services.device_manager import DeviceManager
 from app.services.history_service import HistoryService
 from app.services import expression_evaluator as expr
+from app.services import dsp_sn
 from domain.test_run import TestRun
 from domain.test_step import TestStep
 from domain.step_result import StepResult
@@ -29,10 +30,15 @@ from domain.limit import Limit
 class TestRunnerService:
     WAIT_POLL_INTERVAL_SEC = 1.0
 
+    # MCP_READ_DSP throws its first reading away and judges the second one, taken
+    # this long after the first: a DSP that has just started answers 0x0000 once.
+    MCP_READ_DSP_SETTLE_SEC = 5.0
+
     # action -> handler method name (each handler takes step, result, limits)
     ACTION_HANDLERS = {
         "SLEEP": "_run_sleep_step",
         "MCP_READ": "_run_mcp_step",
+        "MCP_READ_DSP": "_run_mcp_step",
         "MCP_WRITE": "_run_mcp_step",
         "READ_UPS": "_run_read_ups_step",
         "WAIT_UPS": "_run_wait_ups_step",
@@ -71,6 +77,10 @@ class TestRunnerService:
         "CHECK_CONNECTION": "_run_check_connection_step",
         "SET_GPIO": "_run_set_gpio_step",
         "ACC_MEASURE": "_run_acc_mea_step",
+        # Ported from FT: a captured frame, and the DSP serial number the UPS reads.
+        "HEX2BYTE": "_run_hex_to_byte_step",
+        "DSP_WRITE_SERIAL": "_run_dsp_write_serial_step",
+        "DSP_READ_SERIAL": "_run_dsp_read_serial_step",
     }
 
     _TEMP_SENSORS = {
@@ -433,17 +443,17 @@ class TestRunnerService:
         except ValueError:
             raise Exception(f"Invalid register in MCP command: '{cmd}'")
 
-        if action == "MCP_READ":
+        if action in ("MCP_READ", "MCP_READ_DSP"):
             expected_lengths = (3, 4) if not has_addr_in_command else (4, 5)
             if len(parts) not in expected_lengths:
                 raise Exception(
-                    f"Invalid MCP_READ format: '{cmd}'. "
+                    f"Invalid {action} format: '{cmd}'. "
                     "Expected '<Register Address>,<Length>,<Register Byte Order>' (or legacy format with Device Address)"
                 )
             try:
                 length = int(parts[value_start_idx + 1], 0)
             except ValueError:
-                raise Exception(f"Invalid MCP_READ length in command: '{cmd}'")
+                raise Exception(f"Invalid {action} length in command: '{cmd}'")
 
             reg_bytes = 1
             byte_order_index = value_start_idx + 2
@@ -454,6 +464,13 @@ class TestRunnerService:
                     raise Exception(f"Invalid register bytes in MCP_READ command: '{cmd}'")
                 byte_order_index = value_start_idx + 3
             reg_byte_order = expr.normalize_byte_order(parts[byte_order_index], field_name="Register Byte Order")
+
+            if action == "MCP_READ_DSP":
+                # The first reading is thrown away; only the one taken after the
+                # settle time is judged and reported. A DSP that has just started
+                # answers 0x0000 once.
+                adapter.read_register(addr, reg, length, reg_bytes, reg_byte_order)
+                time.sleep(self.MCP_READ_DSP_SETTLE_SEC)
 
             val = adapter.read_register(addr, reg, length, reg_bytes, reg_byte_order)
             if val is None:
@@ -719,9 +736,15 @@ class TestRunnerService:
         if not adapter:
             raise Exception(f"Device adapter not found for {device_name} (resolved to {resolved_device_name})")
         if action == "WRITE":
-            adapter.write(cmd)
+            payload = self._write_byte_payload(cmd)
+            if payload is None:
+                adapter.write(cmd)
+                result.info = f"Command sent: {cmd}"
+            else:
+                if not adapter.write_bytes(payload):
+                    raise Exception(f"WRITE could not send {len(payload)} byte(s)")
+                result.info = f"Sent {len(payload)} byte(s): {payload.hex().upper()}"
             result.result = "PASS"
-            result.info = f"Command sent: {cmd}"
         elif action == "WAIT":
             query_cmd, timeout_sec = self._parse_wait_command(cmd)
             if not step.pass_criteria or all(not c.strip() for c in step.pass_criteria):
@@ -2690,6 +2713,131 @@ class TestRunnerService:
             return str(step_result.measurement_values[0])
 
         raise Exception(f"Referenced step {step_number} produced no value")
+
+    # -- HEX2BYTE and the DSP serial number -----------------------------
+
+    def _run_hex_to_byte_step(self, step: TestStep, result: StepResult, limits=None):
+        """Turn a hex string into a byte payload that WRITE can send.
+
+        A frame captured from another device is replayed byte for byte this way - the
+        0x00 bytes and the absent terminator are the point. The hex lives in the
+        Command column rather than in WRITE's, because a WRITE command like '12' is a
+        perfectly good hex byte as well as a decimal control value.
+        """
+        command = (step.command or "").strip()
+        if not command:
+            raise Exception("HEX2BYTE requires hex bytes in the Command column")
+
+        normalized = self._normalize_hex(command)
+        try:
+            payload = bytes.fromhex(normalized)
+        except ValueError as exc:
+            raise Exception(f"Invalid HEX2BYTE data: '{command}'. {exc}")
+
+        if not payload:
+            raise Exception("HEX2BYTE produced no bytes")
+
+        byte_values = [int(b) for b in payload]
+        hex_text = payload.hex().upper()
+        result.response = hex_text
+        result.result = "PASS"
+        result.info = f"HEX2BYTE {len(byte_values)} byte(s) -> {hex_text}"
+        result.metadata['byte_payload'] = {'action': 'HEX2BYTE', 'bytes': byte_values,
+                                           'hex': hex_text, 'length': len(byte_values)}
+
+    @staticmethod
+    def _normalize_hex(command: str) -> str:
+        """Hex as people write it down: spaces, commas and 0x prefixes are all fine."""
+        text = re.sub(r'0[xX]', ' ', command)
+        text = re.sub(r'[,;:_|]', ' ', text)
+        text = re.sub(r'\s+', ' ', text).strip()
+
+        if len(text.replace(' ', '')) % 2:
+            raise Exception(f"HEX2BYTE needs an even number of hex digits, got "
+                            f"{len(text.replace(' ', ''))}")
+        return text
+
+    def _write_byte_payload(self, command):
+        """The bytes a WRITE sends when its command is '[n]', or None for text."""
+        text = (command or "").strip()
+        if not re.fullmatch(r'\[\d+\]', text):
+            return None
+        byte_values, _meta = expr.resolve_byte_payload_reference(self.state, text)
+        return bytes(byte_values)
+
+    def _dsp_address(self, step: TestStep, action: str) -> int:
+        addr = expr.parse_mcp_device_address(step.device)
+        if addr is None:
+            raise Exception(f"{action} requires Device='MCP:0x..' to select the DSP")
+        if addr != dsp_sn.DSP_ADDRESS:
+            raise Exception(f"{action} writes the DSP at 0x{dsp_sn.DSP_ADDRESS:02X}, "
+                            f"not 0x{addr:02X}")
+        return addr
+
+    def _run_dsp_write_serial_step(self, step: TestStep, result: StepResult, limits=None):
+        """Write the serial number into the DSP at 0x0B over the 0xB1 frame.
+
+        The DSP replaces a stored number whether the frame asks for it or not, so the
+        step is judged by the read-back and records what it replaced. The 0x1C view
+        is reported but not judged: it lags behind the stored number.
+        """
+        addr = self._dsp_address(step, "DSP_WRITE_SERIAL")
+        adapter = self.device_manager.get_adapter("MCP")
+        if not adapter:
+            raise Exception("MCP adapter not available")
+
+        serial = self._resolve_serial_text(step.command)
+        if not serial:
+            raise Exception("DSP_WRITE_SERIAL requires a non-empty serial value")
+
+        try:
+            serial, replaced, ups = dsp_sn.write_serial(adapter, serial, addr)
+        except dsp_sn.SerialNumberError as exc:
+            raise Exception(f"DSP_WRITE_SERIAL: {exc}")
+
+        notes = []
+        if replaced and replaced != serial:
+            notes.append(f"replaced '{replaced}'")
+        if ups is None:
+            notes.append("0x1C unreadable")
+        elif ups != serial[:dsp_sn.UPS_SN_LEN]:
+            notes.append(f"0x1C shows '{ups}'")
+
+        result.response = serial
+        result.result = "PASS"
+        result.info = (f"DSP_WRITE_SERIAL wrote '{serial}' ({len(serial)} characters"
+                       f"{'; ' + ', '.join(notes) if notes else ', 0x1C matches'})")
+
+    def _run_dsp_read_serial_step(self, step: TestStep, result: StepResult, limits=None):
+        """Read the serial number the DSP holds (0xB2 length + 0xC0.. characters)."""
+        addr = self._dsp_address(step, "DSP_READ_SERIAL")
+        adapter = self.device_manager.get_adapter("MCP")
+        if not adapter:
+            raise Exception("MCP adapter not available")
+
+        try:
+            serial = dsp_sn.read_serial(adapter, addr)
+        except dsp_sn.SerialNumberError as exc:
+            raise Exception(f"DSP_READ_SERIAL: {exc}")
+        if serial is None:
+            raise Exception("DSP_READ_SERIAL: no serial number is stored in the DSP")
+
+        result.response = serial
+        result.measurement_items = ["Serial"]
+        result.measurement_values = [serial]
+        result.measurement_units = [""]
+        result.lower_limits = [None]
+        result.upper_limits = [None]
+        result.metadata["all_measurements"] = [
+            {"item": "Serial", "unit": "", "value": serial,
+             "lower_limit": None, "higher_limit": None}
+        ]
+        result.result = "PASS"
+        result.info = f"DSP_READ_SERIAL read '{serial}'"
+        if step.pass_criteria and any(c.strip() for c in step.pass_criteria):
+            eval_data = step.evaluate(serial, limits)
+            self._apply_evaluation(result, eval_data)
+            result.info = f"DSP_READ_SERIAL read '{serial}'; {result.info}" if result.info else f"DSP_READ_SERIAL read '{serial}'"
 
     def _get_bps_adapter(self, device_name):
         resolved = self.device_manager.resolve_step_device_name(device_name)

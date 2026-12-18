@@ -110,6 +110,14 @@ class SerialBackend:
     def write(self, data: str):
         self._conn.write((data + '\n').encode(self.encoding, errors='replace'))
 
+    def write_raw(self, data: bytes):
+        """Write the bytes as they are: no newline, no encoding.
+
+        HEX2BYTE exists because a captured frame has to go out byte for byte, and the
+        text path would append a terminator the frame does not have.
+        """
+        self._conn.write(bytes(data))
+
     def read(self, n=256) -> str:
         return self._conn.readline(n).decode(self.encoding, errors='replace').strip()
 

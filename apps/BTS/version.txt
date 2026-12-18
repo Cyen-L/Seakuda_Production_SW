@@ -3,7 +3,7 @@ VERSION = 1.1.0
 
 Changelog（新的在上）
 --------------------
-1.1.0  2026-12-10
+1.1.0  2026-12-18
   - 本应用就是工程师包：build.bat eng 打出 "Seakuda BTS - Eng"（exe 仍叫
     Battery Testing Software.exe），保留 Manual / Configuration / Debug Mode，
     完全不连库。

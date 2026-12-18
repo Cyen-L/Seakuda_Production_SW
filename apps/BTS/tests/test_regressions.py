@@ -7,7 +7,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from app.application import Application
 from app.events import EventBus
@@ -1791,6 +1791,116 @@ class TestRunRegressionTests(unittest.TestCase):
 
         self.assertNotEqual(first, second)
         self.assertEqual("Test-20260728-100000-000001", first)
+
+
+class FakeDSPAdapter:
+    """The DSP's register file: 0xB2/0xC0.. for the serial, 0xB3 for the status.
+
+    read_bytes/write_bytes are the raw-transaction pair the DSP protocol needs; the
+    fake stores whatever the 0xB1 frame carries, so a write is readable back.
+    """
+
+    def __init__(self, serial=None):
+        self.serial = serial
+        self.status = (0x02, 0x00)
+        self.frames = []
+
+    def read_bytes(self, unit, register, length, reg_bytes=1):
+        if register == 0xB2:
+            return bytes([len(self.serial or ""), 0])
+        if register == 0xB3:
+            return bytes(self.status)
+        if register >= 0xC0:
+            index = (register - 0xC0) * 2
+            text = self.serial or ""
+            first = text[index:index + 1] or "\x00"
+            second = text[index + 1:index + 2] or "\x00"
+            return bytes([ord(first), ord(second)])
+        return None
+
+    def write_bytes(self, unit, register, data):
+        payload = bytes(data)
+        self.frames.append((register, payload))
+        self.serial = payload[2:-1].decode("ascii")
+        self.status = (0x02, 0x00)
+        return True
+
+
+class _TwoReadAdapter:
+    """Answers 0 on the first MCP read and 0x1234 on the second."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def read_register(self, unit, register, length, reg_bytes=None, byte_order="little"):
+        value = 0 if self.calls == 0 else 0x1234
+        self.calls += 1
+        return value
+
+
+class FtActionPortTests(unittest.TestCase):
+    """The Actions ported from FT: HEX2BYTE and the DSP serial number."""
+
+    def make_runner(self, adapter):
+        state = AppState()
+        runner = TestRunnerService(state, EventBus(),
+                                   FakeMCPDeviceManager(adapter), RecordingHistory())
+        state.start_run(TestRun("ft-actions", {}, datetime.now(), []))
+        return runner
+
+    def test_hex2byte_keeps_the_zero_bytes_and_the_length(self):
+        step = make_step(1, device="LCD", action="HEX2BYTE", command="FC 08 00 A0")
+        result = self.make_runner(FakeMCPRegisters())._execute_step(step, {})
+
+        self.assertEqual("PASS", result.result)
+        self.assertEqual("FC0800A0", result.response)
+        self.assertEqual([252, 8, 0, 160], result.metadata["byte_payload"]["bytes"])
+
+    def test_hex2byte_refuses_an_odd_number_of_digits(self):
+        step = make_step(1, device="LCD", action="HEX2BYTE", command="FC 8")
+        result = self.make_runner(FakeMCPRegisters())._execute_step(step, {})
+
+        self.assertEqual("FAIL", result.result)
+        self.assertIn("even number of hex digits", result.info)
+
+    def test_mcp_read_dsp_throws_the_first_reading_away(self):
+        adapter = _TwoReadAdapter()
+        step = make_step(1, device="MCP:0x08", action="MCP_READ_DSP", command="0x2F,2,little")
+
+        with patch("app.services.test_runner.time.sleep") as sleep:
+            result = self.make_runner(adapter)._execute_step(step, {})
+
+        self.assertEqual(2, adapter.calls)
+        self.assertEqual("4660", result.response)
+        self.assertIn(call(TestRunnerService.MCP_READ_DSP_SETTLE_SEC), sleep.call_args_list)
+
+    def test_dsp_read_serial_reads_the_length_and_characters(self):
+        step = make_step(1, device="MCP:0x0B", action="DSP_READ_SERIAL", command="")
+
+        with patch("app.services.dsp_sn.time.sleep"):
+            result = self.make_runner(FakeDSPAdapter("ABC123"))._execute_step(step, {})
+
+        self.assertEqual("PASS", result.result)
+        self.assertEqual("ABC123", result.response)
+
+    def test_dsp_write_serial_sends_the_frame_and_reads_it_back(self):
+        adapter = FakeDSPAdapter("OLD")
+        step = make_step(1, device="MCP:0x0B", action="DSP_WRITE_SERIAL", command="NEW1")
+
+        with patch("app.services.dsp_sn.time.sleep"):
+            result = self.make_runner(adapter)._execute_step(step, {})
+
+        self.assertEqual("PASS", result.result)
+        self.assertEqual("NEW1", adapter.serial)
+        self.assertEqual(0xB1, adapter.frames[0][0])
+        self.assertIn("replaced 'OLD'", result.info)
+
+    def test_dsp_write_serial_refuses_another_address(self):
+        step = make_step(1, device="MCP:0x08", action="DSP_WRITE_SERIAL", command="NEW1")
+        result = self.make_runner(FakeDSPAdapter("OLD"))._execute_step(step, {})
+
+        self.assertEqual("FAIL", result.result)
+        self.assertIn("writes the DSP at 0x0B", result.info)
 
 
 if __name__ == "__main__":

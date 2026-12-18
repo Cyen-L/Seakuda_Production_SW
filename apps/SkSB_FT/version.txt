@@ -3,7 +3,7 @@ VERSION = 1.2.0
 
 Changelog（新的在上）
 --------------------
-1.2.0  2026-12-10
+1.2.0  2026-12-18
   - 工程师包换回 BTS 的 GUI：build.bat eng 打出 "Seakuda BTS - Eng"（BTS 自带
     Manual / Configuration / Debug Mode，完全不连库）。FT 不再有 engineer 模式，
     Program / Manual 两页与 role 字段一并删除；variants.csv 只剩 Operator 行。
@@ -11,8 +11,8 @@ Changelog（新的在上）
     （不拦设备、操作员记 BENCH、序列号免验、结果落 result\，完全不连库）；
     出产线前必须改回 true。
   - BTS 构建时把 FT 树里它能跑的程序同步成 profile（db/ops/sync_ft_programs.py），
-    台架与产线用同一张表；读不懂的 Action 跳过并在构建日志点名。目前同步 5 个，
-    final-905021 / functional-901155 / 902051 / 905021 待 BTS 补齐对应 Action。
+    台架与产线用同一张表；读不懂的 Action 跳过并在构建日志点名。目前同步 10 个，
+    functional-901155 / 902051 待 BTS 补齐对应 Action。
 1.1.0  2026-12-09
   - 发布包按程序拆开：一个 Operator 包只带一个型号的一个 test_type，文件夹名是
     "Seakuda Functional Test - <TestType> - <Model> - Rev<N>"（例：

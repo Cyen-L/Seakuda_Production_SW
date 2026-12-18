@@ -450,6 +450,50 @@ class MCPService:
             self._reset_connection()
             return False
 
+    def read_bytes(self, unit, register, length, reg_bytes=1):
+        """Read raw bytes; None when the chip does not acknowledge.
+
+        A chip that is writing its flash NACKs its own registers for a while, so a
+        refused read is reported to the caller (which polls) instead of tearing the
+        MCP2221 handle down and reconnecting.
+        """
+        if not self._ensure_connected():
+            return None
+        try:
+            with self._connect_lock:
+                if not self._enabled or self.mcp is None:
+                    return None
+                slave = self._get_or_create_slave(unit, reg_bytes)
+                return bytes(slave.read_register(register, length))
+        except Exception as e:
+            if 'not ack' in str(e).lower() or 'nack' in type(e).__name__.lower():
+                return None
+            self.event_bus.emit(EventBus.LOG_MESSAGE, f"[MCPService] Read failed: unit={unit}, register={register}, length={length}, error={e}", "ERROR")
+            self._reset_connection()
+            return None
+
+    def write_bytes(self, unit, register, data) -> bool:
+        """Write register + data in one transaction; False when the chip refuses it."""
+        if not self._ensure_connected():
+            self.event_bus.emit(EventBus.LOG_MESSAGE, "[MCPService] Write rejected: reason=not_connected", "ERROR")
+            return False
+        payload = bytes(data)
+        if not payload:
+            raise ValueError("MCP write needs at least one data byte")
+        try:
+            with self._connect_lock:
+                if not self._enabled or self.mcp is None:
+                    return False
+                slave = self._get_or_create_slave(unit)
+                slave.write_register(register, payload)
+            return True
+        except Exception as e:
+            if 'not ack' in str(e).lower() or 'nack' in type(e).__name__.lower():
+                return False
+            self.event_bus.emit(EventBus.LOG_MESSAGE, f"[MCPService] Write failed: unit={unit}, register={register}, error={e}", "ERROR")
+            self._reset_connection()
+            return False
+
     def write_register_with_fallback(self, unit, register, data, fallback_unit=0x0B) -> bool:
         """Write a byte, retrying once at fallback_unit on NotAckError (BQ34110 ROM)."""
         if not self._ensure_connected():

@@ -6,7 +6,7 @@ For day-to-day production usage, see the operator guide: [README-OPERATOR.md](RE
 
 ## This build is the engineer package
 
-Since 2026-12-10 the engineer package on the bench IS this application, released as
+Since 2026-12-18 the engineer package on the bench IS this application, released as
 `Seakuda BTS - Eng` (`build.bat eng`). It keeps the Manual and Configuration pages
 and Debug Mode, runs with no database at all, and is the only place a rig is brought
 up by hand. Seakuda Functional Test is the operator station and carries no engineer

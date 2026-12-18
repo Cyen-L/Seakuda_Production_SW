@@ -66,7 +66,7 @@ def programs(ft_root):
 
 def actions_used(step_table):
     used = set()
-    with open(step_table, encoding='utf-8-sig', newline='') as handle:
+    with open(step_table, encoding='utf-8-sig', errors='replace', newline='') as handle:
         for row in csv.DictReader(handle):
             action = (row.get('Action') or '').strip().upper()
             if action:
@@ -79,7 +79,7 @@ def read_limits(path):
     values = {}
     if not os.path.isfile(path):
         return values
-    with open(path, encoding='utf-8-sig', newline='') as handle:
+    with open(path, encoding='utf-8-sig', errors='replace', newline='') as handle:
         for row in csv.DictReader(handle):
             name = (row.get('LimitName') or '').strip()
             if name and name not in values:

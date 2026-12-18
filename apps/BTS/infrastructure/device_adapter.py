@@ -75,6 +75,23 @@ class DeviceAdapter:
             if self._backend:
                 self._backend.write(data)
 
+    def write_bytes(self, data: bytes) -> bool:
+        """Write a raw byte payload, with nothing added to it.
+
+        A WRITE step whose Command is '[n]' sends the bytes a HEX2BYTE/TO_BYTE/
+        PACK_FLOAT step produced. The text path appends a terminator, which would
+        corrupt a captured frame, so it is bypassed here.
+        """
+        with self.lock:
+            if not self._backend:
+                return False
+            write_raw = getattr(self._backend, "write_raw", None)
+            if callable(write_raw):
+                write_raw(bytes(data))
+            else:
+                self._backend.write(bytes(data).decode("latin-1"))
+            return True
+
     def read(self, n=256) -> str:
         '''Read data from the device, ensuring thread safety with a lock, and return the read data as a string'''
 

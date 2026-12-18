@@ -19,5 +19,9 @@ class VisaBackend:
     def write(self, data: str):
         self._conn.write(data)
 
+    def write_raw(self, data: bytes):
+        """Write the bytes as they are; see SerialBackend.write_raw."""
+        self._conn.write_raw(bytes(data))
+
     def read(self, _=None) -> str:
         return self._conn.read().strip()
