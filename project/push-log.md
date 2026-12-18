@@ -5,6 +5,19 @@
 
 ---
 
+## 2026-12-18 16:38 — origin/main `1bb800b..2cfa796`（2 个提交）
+
+把 12/10 留在本地 `ft-eng-bts` 分支上没合并的「工程师包换回 BTS」搬上当前 main，补了 main 之后新增的 Final_First / Final_Second 与 result 归档的冲突：
+
+| 提交 | 内容 |
+|---|---|
+| `52ea4fe` | FT 去掉 engineer 模式：删除 `role` 字段、Program / Manual 两页，`variants.csv` 去掉 role 列（保留全部 Operator 行含 Final_First / Final_Second）；`config.ini [eng]` 改为 `[bench]`，仅保留 `connection_check`（false = 台架调试：不拦设备、操作员记 BENCH、序列号免验、整站不连库、结果落 `result\`）；build.bat 的 `eng`（兼容 `ft-eng`）构建 `Seakuda BTS - Eng` 并在构建时调用 `db/ops/sync_ft_programs.py` 同步 FT 程序为 BTS profile；`shared/release.py` 指纹去掉 role；同步 README_CN / README_ENG / production_flow / revision_policy |
+| `2cfa796` | BTS 增加 FT 已有的动作：`MCP_READ_DSP`、`HEX2BYTE`、`DSP_WRITE_SERIAL`、`DSP_READ_SERIAL` 与 WRITE 原始字节路径，新增 `app/services/dsp_sn.py`；`sync_ft_programs.py` 读非 UTF-8 的旧表时使用 `errors='replace'` |
+
+验证：worktree 与主检出 `SkSB_FT\tests` 下 `python -m unittest` 均 261 tests OK，`test_offline.py` / `test_manager.py` 均 `ALL TESTS PASSED`；BTS 回归 109 tests OK；worktree 临时移除 pause 试构建 `build.bat ft Functional 905021` 与 `build.bat eng` 均成功，`eng` 同步 10 个程序、跳过 `functional-901155`（缺 SERIAL_QUERY / VISUAL_CHECK）与 `functional-902051`（缺 BUTTON_CHECK / LCD_QUERY_CAL / VISUAL_CHECK / WAIT_DEVICE）。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/test_step/functional/902051/limits.csv`。本地分支 `ft-eng-bts` 仍保留（其两个原提交已整合进上面的提交）。
+
 ## 2026-12-17 21:41 — origin/main `566e925..e835ab3`（2 个提交）
 
 | 提交 | 内容 |
