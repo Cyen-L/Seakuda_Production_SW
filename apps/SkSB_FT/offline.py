@@ -21,10 +21,10 @@ the serial and the run's timestamp. When the database refuses a run, one line is
 appended to result/not_uploaded.txt as well - an append-only record that survives
 the later upload from the queue.
 
-Debug mode writes elsewhere. A run that is not going to the database - an FT-Eng
-build, or a station with the connection check off - gets a file of its own in
-result/, named by the serial and the run's timestamp, and flush() never reads that
-folder: such a run must be unable to reach ft_result even by accident.
+A station with the connection check off is being debugged on the bench: its runs
+are not recorded and get a file of its own in result/, named by the serial and the
+run's timestamp, and flush() never reads that folder: such a run must be unable to
+reach ft_result even by accident.
 """
 import csv
 import os
@@ -146,12 +146,12 @@ def local_run(serial, produced_time, details):
     Write one run as a file of its own in result/.
 
     An operator run keeps one of these as its archive copy whether or not the
-    database takes it; an engineer build and a station with the connection check
-    off (debugged on the bench) have nothing else. One CSV per run, named by the
-    scanned serial and the run's own timestamp - <serial>-<yyMMddHHmmss>.csv - in
-    the tester's step-log columns: every run can be opened on its own instead of
-    having to be read out of a file every run on the rig was appended to. Nothing
-    is queued, so flush() never sees these files. Returns the path written.
+    database takes it; a station with the connection check off (debugged on the
+    bench) has nothing else. One CSV per run, named by the scanned serial and the
+    run's own timestamp - <serial>-<yyMMddHHmmss>.csv - in the tester's step-log
+    columns: every run can be opened on its own instead of having to be read out of
+    a file every run on the rig was appended to. Nothing is queued, so flush() never
+    sees these files. Returns the path written.
     """
     folder = paths.result_dir()
     stem = f"{_file_part(serial)}-{_name_stamp(produced_time)}"

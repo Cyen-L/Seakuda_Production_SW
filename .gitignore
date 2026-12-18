@@ -17,6 +17,8 @@ repomix-output.xml
 
 # Runtime data & logs (not source)
 apps/*/data/
+# A bench run (connection check off) is written here, not to ft_result
+apps/SkSB_FT/result/
 app.log
 activity_log.csv
 run_log.csv

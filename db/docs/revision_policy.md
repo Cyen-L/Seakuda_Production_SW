@@ -213,7 +213,7 @@
   - **不存 settings_text**（2026-10-20 决定，原来是有的）。台账只留版本号、时间、
     `git_ref`、`changes` 和 `settings_sha256`。代价要说清楚：**config.ini 不在 git
     里**（它被 gitignore，里面有数据库口令），所以 HP 的 `[hipot]` / `[ground]`
-    程序、FT 的 `[eng]` 这些**只存在于配置里的参数，事后无法从台账读回来**。
+    程序、FT 的 `[bench]` 这些**只存在于配置里的参数，事后无法从台账读回来**。
     想找回旧参数，只有两个去处：那台工站 PC 上的旧 release 文件夹，或者
     交付记录里留的配置副本。**建议发布时把 config.ini 复制一份进交付记录**。
     FT 的程序与 revision 不在此列：它们在 `variant.ini` 里，随发布包走、也被指纹覆盖。

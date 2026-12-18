@@ -2,7 +2,7 @@
 
 Two files, because two different people edit them. config.ini names the database
 and how this PC's instruments are wired - what a rig is set up with on the bench.
-variant.ini names the role, the test program and the revision - what this release
+variant.ini names the test program and the revision - what this release
 *is*. It is written by build.bat, not edited in the field, so a station cannot be
 pointed at another model by retyping a line.
 """
@@ -22,23 +22,16 @@ DATABASE_DEFAULTS = {
     'password': '',
 }
 
-# What a release is: the role it serves, the test program it carries and the
-# revision its results are stamped with. build.bat writes variant.ini into every
-# release folder; a source checkout carries one too, standing in for the release.
+# What a release is: the test program it carries and the revision its results are
+# stamped with. build.bat writes variant.ini into every release folder; a source
+# checkout carries one too, standing in for the release.
 #
-#   role = operator | engineer   operator: one program, locked to this unit model
-#                               engineer: any program in the package, no database
 #   test_type = PCBA | Functional | Final_First | Final_Second
 #   model = the item model id (905021), which names the step table
 #   revision = 1, 2, 3 ... per variant, see db/docs/revision_policy.md
 VARIANT_SECTION = 'build'
 
-ROLE_OPERATOR = 'operator'
-ROLE_ENGINEER = 'engineer'
-ROLES = (ROLE_OPERATOR, ROLE_ENGINEER)
-
 VARIANT_DEFAULTS = {
-    'role': ROLE_OPERATOR,
     'test_type': '',
     'model': '',
     'revision': '',
@@ -67,18 +60,6 @@ DEVICES_SUFFIX = '.devices.csv'
 # test stages Final_First / Final_Second. [test] test_type names the folder too,
 # in any case.
 TEST_TYPES = ('PCBA', 'Functional', 'Final_First', 'Final_Second')
-
-# Engineer mode: an FT-Eng build runs with no database at all. The operator and the
-# unit are taken on trust and the result goes to result/ instead of ft_result - for
-# bringing a rig up and for testing the test flow where the station network is not
-# reachable. The result goes to that folder whenever the connection check is off too,
-# on any build: a rig debugged with the check switched off never writes ft_result.
-# The two switches below are only read on that side.
-ENG_DEFAULTS = {
-    'connection_check': 'true',
-    'pause_each_step': 'false',
-}
-
 
 # How the Run page is worked. `start_on_scan` starts the run the moment a scanned
 # serial resolves, so the operator only scans; false puts the confirmation back in
@@ -121,33 +102,19 @@ def load_config():
 
 def load_variant():
     """
-    The build this copy is: role, test program and revision, from variant.ini.
+    The build this copy is: test program and revision, from variant.ini.
 
     A missing or unreadable variant.ini is an error, never a default: a station that
     invented its own program would stamp results with a revision nobody released.
     """
     if not Path(VARIANT_FILE).is_file():
         raise ValueError(
-            "variant.ini is missing - a release carries one naming its role, test "
-            "program and revision (build.bat writes it; see `build.bat ft`)")
+            "variant.ini is missing - a release carries one naming its test program "
+            "and revision (build.bat writes it; see `build.bat ft`)")
     parser = configparser.ConfigParser()
     parser.read(str(VARIANT_FILE), encoding='utf-8')
-    section = {key: (parser.get(VARIANT_SECTION, key, fallback='') or '').strip()
-               for key in VARIANT_DEFAULTS}
-    role = (section['role'] or ROLE_OPERATOR).lower()
-    if role not in ROLES:
-        raise ValueError(f"variant.ini role must be one of {', '.join(ROLES)}, "
-                         f"got '{role}'")
-    section['role'] = role
-    return section
-
-
-def is_engineer():
-    """True on an FT-Eng build. A station with no readable variant.ini is not."""
-    try:
-        return load_variant()['role'] == ROLE_ENGINEER
-    except Exception:
-        return False
+    return {key: (parser.get(VARIANT_SECTION, key, fallback='') or '').strip()
+            for key in VARIANT_DEFAULTS}
 
 
 def revision():
@@ -166,14 +133,13 @@ def revision():
     return int(text) if text.isdigit() else None
 
 
-def load_test_config(model=None, test_type=None):
+def load_test_config():
     """
     The test program this build carries, resolved to the files it is kept in.
 
     The model id (which names the step table) and the kind of test (which names its
-    folder) come from variant.ini. `model` / `test_type` override them, which is how
-    an FT-Eng build switches program from the screen. Everything else is looked up,
-    so a station cannot run one model's program against another model's unit.
+    folder) come from variant.ini. Everything else is looked up, so a station cannot
+    run one model's program against another model's unit.
     """
     config = _read_config()
     if 'test' in config:
@@ -182,10 +148,10 @@ def load_test_config(model=None, test_type=None):
             "build, in variant.ini (build.bat ft)")
 
     variant = load_variant()
-    model = ((variant['model'] if model is None else model) or '').strip()
+    model = (variant['model'] or '').strip()
     if not model:
         raise ValueError("variant.ini [build] model is empty - it names the step table")
-    test_type = ((variant['test_type'] if test_type is None else test_type) or '').strip()
+    test_type = (variant['test_type'] or '').strip()
     if not test_type:
         raise ValueError("variant.ini [build] test_type is empty - "
                          f"{', '.join(TEST_TYPES)}")
@@ -333,25 +299,15 @@ def health_check_seconds():
 
 def connection_check():
     """
-    Whether a run waits for every device to be green: `[eng] connection_check`.
+    Whether a run waits for every device to be green: `[bench] connection_check`.
 
-    Absent means yes, which is what a released station does. With it off the run does
-    not wait for the devices and its result is kept in result/ instead of ft_result -
-    the switch says "this rig is being debugged on the bench". The health check itself
-    always runs either way; this only decides whether Start is held back by its answer.
+    Absent means yes, which is what a station in production does. With it off the run
+    does not wait for the devices and its result is kept in result/ instead of
+    ft_result - the switch says "this rig is being debugged on the bench". The health
+    check itself always runs either way; this only decides whether Start is held back
+    by its answer and where the result goes.
     """
-    return _flag('eng', 'connection_check', default=True)
-
-
-def pause_each_step():
-    """
-    Whether an engineer run stops after every step: `[eng] pause_each_step`.
-
-    Off unless asked for: an engineer build is also how a rig proves that a program
-    runs from end to end, and a run that waits after every step cannot do that on its
-    own. Only read on an FT-Eng build - an operator station never pauses.
-    """
-    return _flag('eng', 'pause_each_step')
+    return _flag('bench', 'connection_check', default=True)
 
 
 def _flag(section, key, default=False):

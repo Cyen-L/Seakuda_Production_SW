@@ -49,10 +49,10 @@ if QT_AVAILABLE:
         start_refused = pyqtSignal(str)
         wait_message = pyqtSignal(str)
 
-        def __init__(self, offline, engineer=False):
+        def __init__(self, offline, bench=False):
             super().__init__()
             self.offline = offline
-            self.engineer = engineer
+            self.bench = bench
             self.check_connections = False      # the devices do not hold Start back
             self.start_on_scan = True
             self.health_check_seconds = 5.0
@@ -118,6 +118,16 @@ class RunTabModeTests(unittest.TestCase):
         labels = [widget.text() for widget in tab.findChildren(QLabel)]
 
         self.assertTrue(any("PCBA MODE" in text for text in labels))
+
+    def test_a_bench_station_needs_no_operator_and_says_so(self):
+        station = StubStation(offline=False, bench=True)
+        tab = RunTab(station)
+        station.program_ready.emit(PROGRAM)
+        labels = [widget.text() for widget in tab.findChildren(QLabel)]
+
+        self.assertTrue(any("CONNECTION CHECK OFF" in text for text in labels))
+        self.assertTrue(tab.start_button.isEnabled())
+        self.assertEqual(tab._blocking_reason(), "")
 
     def test_the_idle_hint_uses_the_configured_interval(self):
         station = StubStation(offline=True)

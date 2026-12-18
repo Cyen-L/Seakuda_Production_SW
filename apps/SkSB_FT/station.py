@@ -28,9 +28,9 @@ from ui.prompts import Prompter
 # How often a run left on disk by the offline queue is offered to the database again.
 FLUSH_INTERVAL_SEC = 60
 
-# Who an engineer run is recorded as: there is no employee table to pick from, and the
+# Who a bench run is recorded as: there is no employee table to pick from, and the
 # value has to be recognisable in the CSV as "not a real operator".
-ENGINEER_OPERATOR = "ENGINE"
+BENCH_OPERATOR = "BENCH"
 
 
 class ConnectionMonitor(QThread):
@@ -98,33 +98,29 @@ class Station(QObject):
         # Read once, before anything else can: with the database switched off the whole
         # station behaves differently, and the pages ask as they are built.
         try:
-            variant = config.load_variant()
-            # The role is part of the build: an FT-Eng package never writes a result,
-            # and an operator package has no switch that turns it into one.
-            self.engineer = variant['role'] == config.ROLE_ENGINEER
+            config.load_variant()
             # PCBA boards are tested at the supplier's site, where the station network is
             # not reachable: the variant's test_type alone turns the database off, so a
             # copy cannot be handed out that uploads half a batch (see offline.py).
-            self.offline = (not self.engineer) and config.test_type() == 'PCBA'
-            # The connection check is a station switch, not an engineer-only one: with
-            # it off the run does not wait for the devices and its result is kept in
-            # result/ instead of ft_result. A released station leaves it on - the
-            # devices are the test, and a run against a missing instrument is worthless.
+            self.offline = config.test_type() == 'PCBA'
+            # The connection check is the station switch: with it off the run does not
+            # wait for the devices and its result is kept in result/ instead of
+            # ft_result. A station in production leaves it on - the devices are the
+            # test, and a run against a missing instrument is worthless.
             self.check_connections = (True if self.offline
                                       else config.connection_check())
+            # Bench debugging: the check is off, so nothing is verified against the
+            # instruments. The bench has no station network either, so the whole
+            # database side is skipped - operator, serial and result all stay local.
+            self.bench = not self.offline and not self.check_connections
             self.start_on_scan = config.start_on_scan()
-            # Step-through is an engineer tool too: it is what makes a run stop so the
-            # sequence can be watched, and an operator station must never hold.
-            self.pause_each_step = (self.engineer and config.pause_each_step()
-                                    and not self.offline)
         except Exception:
             # A broken variant.ini is reported by load_program, where the operator can
             # see it; until then, behave like a released station.
-            self.engineer = False
             self.offline = False
+            self.bench = False
             self.check_connections = True
             self.start_on_scan = True
-            self.pause_each_step = False
 
         # Read on its own: a typo in the interval must not switch the flags above
         # back to their released defaults with it.
@@ -143,9 +139,6 @@ class Station(QObject):
         self._monitor = None
         self._shutdown_done = False
         self._last_flush_error = None
-        # An FT-Eng build switches program from the screen; an operator build keeps
-        # whatever its variant.ini names.
-        self._program_override = {}
 
         # A run that cannot reach the database waits on disk; this timer keeps offering
         # it until it gets through (see offline.py).
@@ -162,7 +155,6 @@ class Station(QObject):
             on_finished=self._on_finished,
             on_wait=self.wait_message.emit,
             prompter=self.prompter,
-            pause_each_step=self.pause_each_step,
         )
         # The runner reports from its own thread; saving the result is a database
         # call, so it is handed to the GUI thread through this queued connection.
@@ -177,10 +169,7 @@ class Station(QObject):
                 "Config", "health_check_seconds ignored",
                 f"{self.health_check_error} - using {self.health_check_seconds:g} s")
         loaded = self.load_program()
-        # An engineer build starts with no program (variant.ini names none); the Program
-        # page loads one, and the panel has to be running by then. An operator release
-        # without a readable program has nothing to do, so it stays on the message.
-        if not loaded and not self.engineer:
+        if not loaded:
             return
         self._monitor = ConnectionMonitor(
             self.manager,
@@ -193,28 +182,21 @@ class Station(QObject):
         self._monitor.failed.connect(
             lambda error: self.log_entry.emit("Devices Error", error, ""))
         self._monitor.start()
-        if self.engineer or not self.check_connections:
-            # Either way the station has no business writing to ft_result: the build has
-            # no database, or the rig is being debugged with the check switched off.
-            self.log_entry.emit("Engineer" if self.engineer else "Run",
-                                "Results stay on this PC",
-                                "written to result/ and never uploaded"
-                                + ("" if self.engineer else
-                                   " - the connection check is off"))
-        if self.engineer:
-            if not self.check_connections:
-                self.log_entry.emit("Engineer", "Connection check off",
-                                    "Start does not wait for the devices; the panel still "
-                                    "shows what is really connected")
-            self.employees_ready.emit([(ENGINEER_OPERATOR, ENGINEER_OPERATOR)])
         if self.offline:
             self.log_entry.emit("PCBA", "PCBA mode - no database",
                                 f"each board's result is written to data/{offline.PCBA_DIR} "
                                 "as one CSV and is never uploaded")
-        if self.engineer or self.offline:
             # No database to ask and nothing to upload to: the flush timer stays off, so
             # a run cannot be offered for upload behind the operator's back. Any queue
             # left by an earlier session waits for a station that has a database again.
+            return
+        if self.bench:
+            # The rig is being debugged on the bench: no database at all, so the
+            # operator is fixed and the serial is taken on trust. Runs stay in result/.
+            self.log_entry.emit("Bench", "Results stay on this PC",
+                                "written to result/ and never uploaded - the connection "
+                                "check is off")
+            self.employees_ready.emit([(BENCH_OPERATOR, BENCH_OPERATOR)])
             return
         self.refresh_employees()
         self.check_settings_ledger()
@@ -241,34 +223,6 @@ class Station(QObject):
             message = f"the revision ledger could not be checked: {exc}"
         if message:
             self.log_entry.emit("Revision", "Settings do not match the ledger", message)
-
-    def available_programs(self):
-        """[(test_type folder, model)] for every program this package carries."""
-        root = paths.app_dir() / config.TEST_STEPS_FOLDER
-        found = []
-        try:
-            type_dirs = sorted(path for path in root.iterdir() if path.is_dir())
-        except OSError:
-            return found
-        for type_dir in type_dirs:
-            try:
-                entries = sorted(type_dir.iterdir())
-            except OSError:
-                continue
-            for entry in entries:
-                if entry.is_dir():
-                    if (entry / config.PROGRAM_FILE_NAME).is_file() or any(entry.glob('*.csv')):
-                        found.append((type_dir.name, entry.name))
-                elif entry.suffix.lower() == '.csv' and entry.name != config.LIMITS_FILE_NAME:
-                    found.append((type_dir.name, entry.stem))
-        return found
-
-    def select_program(self, test_type, model):
-        """Engineer build: switch the program the station runs."""
-        if not self.engineer:
-            return False
-        self._program_override = {'test_type': test_type, 'model': model}
-        return self.load_program(reload=True)
 
     def _flushed(self, outcome):
         uploaded, error = outcome
@@ -300,7 +254,7 @@ class Station(QObject):
         previous_bindings = list(self.manager.bindings)
 
         try:
-            test_config = config.load_test_config(**self._program_override)
+            test_config = config.load_test_config()
             bindings = config.load_device_bindings()
         except Exception as exc:
             # The message names the file it came from (variant.ini / config.ini).
@@ -527,10 +481,9 @@ class Station(QObject):
             self._save_pcba_run(serial, produced_time, details, revision_ver)
             return
 
-        if self.engineer or not self.check_connections:
-            # No database involved: an engineer build has none, and a station with the
-            # connection check off is being debugged on the bench. Its runs are kept in
-            # result/, one file per run, so a run can be read on its own.
+        if not self.check_connections:
+            # The rig is being debugged on the bench: its runs are kept in result/, one
+            # file per run, so a run can be read on its own instead of in ft_result.
             self._save_local_run(serial, produced_time, details)
             return
 
@@ -584,8 +537,7 @@ class Station(QObject):
         except Exception as exc:
             self.run_saved.emit(False, f"the result could not be written: {exc}")
             return
-        self.log_entry.emit("Engineer" if self.engineer else "Run", "Result written",
-                            path)
+        self.log_entry.emit("Bench" if self.bench else "Run", "Result written", path)
         self.run_saved.emit(True, f"result written to {Path(path).name}")
 
     @staticmethod
@@ -669,7 +621,7 @@ class Station(QObject):
 
     def resolve_unit(self, serial):
         """Look the scanned serial up and report the unit, or why it cannot run."""
-        if self.engineer or self.offline:
+        if self.offline or self.bench:
             self._unit_from_serial(serial)
             return
 
@@ -682,13 +634,12 @@ class Station(QObject):
     def _unit_from_serial(self, serial):
         """There is no item table to look the serial up in: the scanned serial is the unit.
 
-        Debug has no database at all; a PCBA run happens at the supplier's site, where
-        the same is true. The program's model is carried in as the unit's, and nothing
-        is compared: a mismatch test against a unit that was never looked up would only
-        be theatre.
+        A PCBA run happens at the supplier's site, and a bench run has no database at
+        all. The program's model is carried in as the unit's, and nothing is compared:
+        a mismatch test against a unit that was never looked up would only be theatre.
         """
         model = self.expected_model
-        self.log_entry.emit("PCBA" if self.offline else "Engineer", "Unit taken on trust",
+        self.log_entry.emit("PCBA" if self.offline else "Bench", "Unit taken on trust",
                             f"{serial} - not looked up" +
                             (f" (program expects {model})" if model else ""))
         self.unit_resolved.emit(

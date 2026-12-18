@@ -1,7 +1,14 @@
 BTS - Battery Testing Software
-VERSION = 1.0.0
+VERSION = 1.1.0
 
 Changelog（新的在上）
 --------------------
+1.1.0  2026-12-10
+  - 本应用就是工程师包：build.bat eng 打出 "Seakuda BTS - Eng"（exe 仍叫
+    Battery Testing Software.exe），保留 Manual / Configuration / Debug Mode，
+    完全不连库。
+  - 构建时把 FT 树里能跑的程序同步成 profile（config/test_steps/<Type>-<Model>.csv
+    + config/limits/<Type>-<Model>.csv，由 db/ops/sync_ft_programs.py 生成），
+    台架与产线用同一张表；读不懂的 Action 跳过并在构建日志点名。
 1.0.0  2026-11-06
   - 开始记录版本；此前的改动见 git log -- apps/BTS。

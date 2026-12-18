@@ -1,13 +1,12 @@
-release,role,test_type,model,revision
-Seakuda Functional Test - Functional - 901050 - Rev1,operator,Functional,901050,1
-Seakuda Functional Test - Functional - 902051 - Rev1,operator,Functional,902051,1
-Seakuda Functional Test - Functional - 905021 - Rev1,operator,Functional,905021,1
-Seakuda Functional Test - Functional - 905051 - Rev1,operator,Functional,905051,1
-Seakuda Functional Test - PCBA - 902051 - Rev1,operator,PCBA,902051,1
-Seakuda Functional Test - PCBA - 905021 - Rev1,operator,PCBA,905021,1
-Seakuda Functional Test - PCBA - 905051 - Rev1,operator,PCBA,905051,1
-Seakuda Functional Test - Final_First - 901050 - Rev1,operator,Final_First,901050,1
-Seakuda Functional Test - Final_First - 905021 - Rev1,operator,Final_First,905021,1
-Seakuda Functional Test - Final_Second - 905021 - Rev1,operator,Final_Second,905021,1
-Seakuda Functional Test - Final_Second - 901050 - Rev1,operator,Final_Second,901050,1
-Seakuda Functional Test - Eng,engineer,,,
+release,test_type,model,revision
+Seakuda Functional Test - Functional - 901050 - Rev1,Functional,901050,1
+Seakuda Functional Test - Functional - 902051 - Rev1,Functional,902051,1
+Seakuda Functional Test - Functional - 905021 - Rev1,Functional,905021,1
+Seakuda Functional Test - Functional - 905051 - Rev1,Functional,905051,1
+Seakuda Functional Test - PCBA - 902051 - Rev1,PCBA,902051,1
+Seakuda Functional Test - PCBA - 905021 - Rev1,PCBA,905021,1
+Seakuda Functional Test - PCBA - 905051 - Rev1,PCBA,905051,1
+Seakuda Functional Test - Final_First - 901050 - Rev1,Final_First,901050,1
+Seakuda Functional Test - Final_First - 905021 - Rev1,Final_First,905021,1
+Seakuda Functional Test - Final_Second - 905021 - Rev1,Final_Second,905021,1
+Seakuda Functional Test - Final_Second - 901050 - Rev1,Final_Second,901050,1

@@ -155,11 +155,11 @@ Seakuda_Production_SW/            (monorepo; the root directory is the git repos
                 test_type, and the **folder** is named
                 `Seakuda Functional Test - <TestType> - <Model> - Rev<N>`
                 (e.g. `Seakuda Functional Test - PCBA - 905051 - Rev1`); the exe inside is still
-                called `Seakuda Functional Test.exe`; there is also an engineer package with all
-                programs and no database access, `Seakuda Functional Test - Eng`.
-                The package's `variant.ini` states role / test_type / model / revision, generated
+                called `Seakuda Functional Test.exe`. The engineer package is Seakuda BTS - Eng
+                (`build.bat eng`), which runs the same step tables without a database at all.
+                The package's `variant.ini` states test_type / model / revision, generated
                 from `apps/SkSB_FT/variants.csv` + `build.bat ft`; `config.ini` now only contains
-                database, devices and [ui]/[eng].
+                database, devices and [ui]/[bench].
                 The revision is part of the folder name, so old packages are never overwritten
                 (kept per version under `release\`).
                 The program path is derived from the variant's test_type + model:
@@ -168,7 +168,8 @@ Seakuda_Production_SW/            (monorepo; the root directory is the git repos
                         limits.csv      limits referenced by name from PassCriteria (**now complete**)
                         devices.csv     optional: device declarations for this program
                         *.png / *.bmp   images to show for steps such as VISUAL_CHECK
-                `test_type` is `PCBA` (testing parts) or `Functional` (testing finished products).
+                `test_type` is `PCBA` (testing parts), `Functional` (testing finished products)
+                or one of the two final test stages `Final_First` / `Final_Second`.
                 **PCBA = fully offline station**: PCBA variants automatically disable the database —
                 employees/work orders are not recorded, serial numbers are not checked against the
                 database, and each board produces a CSV under `data\pcba\`. Only Functional connects
@@ -179,8 +180,11 @@ Seakuda_Production_SW/            (monorepo; the root directory is the git repos
                 (employees listed only if they have ft_access and are active; scan/enter a serial
                 and press Enter to look up by `item.serial`), and a progress bar + Test Steps table
                 (PASS/FAIL/NA row colors).
-                With `[eng] connection_check = false` (engineer package only), Start is allowed even
-                if not all rows are green (the panel still shows real status).
+                With `[bench] connection_check = false` this rig is being debugged on the bench:
+                Start is allowed even if not all rows are green (the panel still shows real
+                status), the operator is recorded as BENCH, the serial is taken on trust, the
+                station has no database at all and results go to `result\`; set it back to true
+                before the station goes into production.
                 **Every 5 seconds** it reconnects missing devices and "tests connection" on each one
                 (instruments must still answer `*IDN?`; MCP2221 must actually return a byte for
                 0x08/0x55), **paused while a test is running** so it does not fight steps for the
@@ -214,11 +218,12 @@ Seakuda_Production_SW/            (monorepo; the root directory is the git repos
                 read-back — this DSP occasionally returns `0x0000`/`0xFFFF` on a single read, so both
                 read-back and reads are retried automatically; the 22 characters at `0x1C` (the copy
                 UPS sees) are logged only, not judged.
-                **Seakuda Functional Test - Eng** is the only package without a database: operator
-                recorded as ENGINE, serial numbers unchecked, results under `data\eng\`, plus two
-                extra pages, Program (switch programs) and Manual (operate instruments manually:
-                SCPI / relays / MCP registers / BPS); the Operator package does not even contain
-                this code — it is not hidden by a switch.
+                **The engineer package is Seakuda BTS - Eng** (`build.bat eng`): BTS's own GUI,
+                with its Manual and Configuration pages and Debug Mode, and no database at all.
+                At build time the FT programs BTS can run are synced into its profile
+                (`db/ops/sync_ft_programs.py`; a program using an Action BTS does not implement is
+                skipped and named in the build log), so the bench runs the same table as the line.
+                FT itself carries no engineer mode.
                 Revisions are numbered per program (ledger station = `ft-pcba-905051`);
                 register with `db/ops/register_revision.py <program code> --release release\<package name>`.
 

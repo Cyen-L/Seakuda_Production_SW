@@ -27,8 +27,7 @@ import offline  # noqa: E402
 import station as station_module  # noqa: E402
 from station import Station  # noqa: E402
 
-VARIANT = {'role': 'operator', 'test_type': 'functional', 'model': '905021',
-           'revision': '1'}
+VARIANT = {'test_type': 'functional', 'model': '905021', 'revision': '1'}
 
 
 def _step_result():
@@ -78,7 +77,6 @@ class StationSaveTests(unittest.TestCase):
             mock.patch.object(config, 'connection_check', return_value=True),
             mock.patch.object(config, 'start_on_scan', return_value=True),
             mock.patch.object(config, 'health_check_seconds', return_value=5.0),
-            mock.patch.object(config, 'pause_each_step', return_value=False),
             mock.patch.object(config, 'revision', return_value=1),
             mock.patch.object(station_module.tasks, 'run_in_background', side_effect=_run_now),
         ]
@@ -141,6 +139,39 @@ class StationSaveTests(unittest.TestCase):
         cells = lines[1].split('\t')
         assert cells[1] == 'SN-1' and cells[4] == '' and 'no unit resolved' in cells[7]
         assert self.saved[-1] == (False, 'no unit resolved - the run was not saved')
+
+    def _bench_station(self):
+        with mock.patch.object(config, 'connection_check', return_value=False):
+            station = Station()
+        station.test_type = 'Functional'
+        return station
+
+    def test_bench_mode_keeps_runs_in_result_without_queueing(self):
+        station = self._bench_station()
+        saved = []
+        station.run_saved.connect(lambda ok, msg: saved.append((ok, msg)))
+
+        with mock.patch.object(database, 'save_run') as save:
+            station._save_run(_run(), 'PASS')
+
+        save.assert_not_called()
+        assert (self.root / 'result' / 'SN-1-261020093000.csv').exists()
+        assert not (self.root / 'data' / offline.RESULT_CSV).exists()
+        assert not (self.root / 'result' / offline.UNUPLOADED_NOTE).exists()
+        assert saved[-1][0] is True and 'result written to' in saved[-1][1]
+
+    def test_bench_mode_trusts_the_scanned_serial(self):
+        station = self._bench_station()
+        self.assertTrue(station.bench)
+        self.assertFalse(station.offline)
+
+        events = []
+        station.unit_resolved.connect(lambda unit, err: events.append((unit, err)))
+        station.resolve_unit('SN-1')
+
+        self.assertEqual(events[-1][1], '')
+        self.assertEqual(events[-1][0]['serial'], 'SN-1')
+        self.assertIsNone(events[-1][0]['id'])
 
 
 if __name__ == '__main__':

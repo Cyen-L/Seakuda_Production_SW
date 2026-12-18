@@ -194,7 +194,7 @@ def test_two_runs_queue_and_upload_in_order():
 
 
 def test_a_local_run_is_one_file_named_by_serial_and_time():
-    """An FT-Eng build - or any rig with the connection check off - keeps its runs."""
+    """Any rig with the connection check off (bench debugging) keeps its runs."""
     with _TempData() as tmp:
         path = Path(offline.local_run('SN-1', datetime(2026, 10, 20, 9, 30, 0),
                                       _pcba_details()))

@@ -12,12 +12,7 @@ scanned unit is known, so a run cannot begin against a half-connected rig. Once
 those are in place the scan is the order to start: type or scan the serial, press
 Enter, and the run begins as soon as the unit resolves.
 
-On an FT-Eng build (variant.ini role = engineer) there is no database: the operator
-is always ENGINE, the scanned serial is taken on trust, and the banner above the two
-panels says the results stay on this PC. That build also stops waiting for the green
-devices, so the button is never dead there.
-
-PCBA mode (variant.ini test_type = PCBA) is off-site too: the boards are tested at the
+PCBA mode (variant.ini test_type = PCBA) is off-site: the boards are tested at the
 supplier's site, so the operator, product id and work order are not recorded and the
 page shows them disabled. The scanned serial is taken on trust and each run is
 written to data\\pcba as one CSV per board (see offline.py).
@@ -96,10 +91,6 @@ class RunTab(QWidget):
             text = ("PCBA MODE - no database. Each board's result is written to "
                     "data\\pcba as one CSV and is never uploaded.")
             style = "background-color: #ffe9b3; color: #6b4b00;"
-        elif self.station.engineer:
-            text = ("ENGINEER BUILD - no database. Each run is written to result on this "
-                    "PC as one CSV named by serial and time, and is never uploaded.")
-            style = "background-color: #f8d2d2; color: #8a1f1f;"
         elif not self.station.check_connections:
             text = ("CONNECTION CHECK OFF - each run is written to result on this PC "
                     "and is never uploaded.")
@@ -248,11 +239,7 @@ class RunTab(QWidget):
         self._program_loaded = False
         self.status_label.setText(f"Program error: {message}")
         self._refresh_fields()
-        # An engineer build starts with no program by design - the Program page is where
-        # one is picked - so that is a state, not a fault. An operator release has one
-        # program and must say loudly that it cannot be read.
-        if not self.station.engineer:
-            QMessageBox.critical(self, "Test program", message)
+        QMessageBox.critical(self, "Test program", message)
 
     def on_employees_ready(self, employees):
         self.employee_combo.blockSignals(True)
@@ -260,10 +247,6 @@ class RunTab(QWidget):
         self.employee_combo.addItem("", None)
         for employee_id, name in employees:
             self.employee_combo.addItem(name or employee_id, employee_id)
-        # An engineer build invents exactly one operator, so choosing it is a click for
-        # nothing. A released station still opens with nobody picked.
-        if self.station.engineer and self.employee_combo.count() == 2:
-            self.employee_combo.setCurrentIndex(1)
         self.employee_combo.blockSignals(False)
         self._refresh_fields()
 
@@ -466,11 +449,10 @@ class RunTab(QWidget):
         # and a station that cannot be started until a scan has resolved leaves the
         # operator clicking a dead button.
         ready = (self._program_loaded and connections_ok and not self._run_active
-                 and (self.station.engineer or bool(configured_revision())))
-        if not (self.station.engineer or self.station.offline):
-            # Engineer and PCBA have no operator to pick - an engineer build fixes it at
-            # ENGINE, and a PCBA run does not record one - so only a released station is
-            # held back.
+                 and bool(configured_revision()))
+        if not (self.station.offline or self.station.bench):
+            # A PCBA run records no operator, and a bench run has no employee table to
+            # pick from, so only a station with a database is held back.
             ready = ready and employee_id is not None
         self.start_button.setEnabled(ready)
         self.stop_button.setEnabled(self._run_active)
@@ -481,11 +463,11 @@ class RunTab(QWidget):
             return "No test program loaded"
         if self._run_active:
             return "A test is already running"
-        if not (self.station.engineer or self.station.offline) \
+        if not (self.station.offline or self.station.bench) \
                 and self.employee_combo.currentData() is None:
             return "Select the operator"
         if not self._connections_ok and self.station.check_connections:
             return "Not every device is connected"
-        if not self.station.engineer and not configured_revision():
+        if not configured_revision():
             return "variant.ini revision is not a number - see db/docs/revision_policy.md"
         return ""

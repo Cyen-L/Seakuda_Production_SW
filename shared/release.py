@@ -10,7 +10,7 @@ Only settings that are the same on every machine running the same release:
 
   bs   nothing in config.ini - the limits and cell counts are battery_spec.json
   pc   [detection] hold_seconds and weight, plus battery_spec.json
-  ft   variant.ini (role/test_type/model/revision) plus the program it names:
+  ft   variant.ini (test_type/model/revision) plus the program it names:
        the model folder, its limits and test_step/limits.csv, pinned by sha256
   hp   [test], [hipot] and [ground] in full
   wd   the product layout files, products/*.json
@@ -234,7 +234,7 @@ def _ft_block(root):
     if values is None:
         return ['# [build] variant.ini not present']
     lines = ['# [build] variant.ini']
-    for key in ('role', 'test_type', 'model', 'revision'):
+    for key in ('test_type', 'model', 'revision'):
         lines.append(f'{key} = {values.get(key, "")}')
     return lines
 

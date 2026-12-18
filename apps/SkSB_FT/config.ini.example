@@ -1,7 +1,7 @@
 # config.ini.example - copy to config.ini and edit for the station.
 #
 # config.ini describes the RIG: the database and how this PC's instruments are wired.
-# What the release IS - role, test program, revision - lives in variant.ini beside it,
+# What the release IS - test program and revision - lives in variant.ini beside it,
 # written by build.bat. A station edits config.ini only.
 
 [database]
@@ -14,8 +14,6 @@ password =
 # The test program is NOT here. It is part of the build, in variant.ini:
 #
 #   [build]
-#   role = operator          operator: one program, results in the database
-#                            engineer: any program in the package, no database
 #   test_type = Functional   PCBA | Functional | Final_First | Final_Second
 #   model = 905021           the item model id, not the name
 #   revision = 1             1, 2, 3 ... counted per variant
@@ -70,15 +68,15 @@ start_on_scan = true
 # pass interviews the instruments, so a very short interval keeps the station busy.
 health_check_seconds = 5
 
-[eng]
-# Read only on an Seakuda Functional Test - Eng build (variant.ini role = engineer). An operator station
-# ignores the whole section.
+[bench]
+# Debugging this rig on the bench. true is what a station in production runs with.
 #
-# false means a run does not wait for every device to be green - the Connection panel
-# is checked and painted exactly as usual, Start just does not act on it.
+# false means: Start does not wait for every device to be green (the Connection panel
+# is checked and painted exactly as usual, Start just does not act on it), the
+# operator is recorded as BENCH, the scanned serial is taken on trust, and results go
+# to result\ instead of ft_result. The station network is not used at all.
+#
+# Put it back to true before the station goes into production: a station whose runs
+# are not recorded is not testing anything. There is no per-step pause here - that is
+# the engineer tool (Seakuda BTS - Eng), which has its own Debug Mode.
 connection_check = true
-
-# true holds the run after every step and asks the engineer: Next step / Continue to
-# end / Stop run. Leave it false unless you are watching a sequence go by: a run that
-# holds after every step cannot prove the program itself runs from end to end.
-pause_each_step = false

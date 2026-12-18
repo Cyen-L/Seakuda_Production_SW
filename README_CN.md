@@ -117,14 +117,13 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                 **离线优先**：缓存 + 上传队列，断网照跑并入库
 
   SkSB_FT/      FT 功能测试：跑一份测试程序表。**发布包按程序拆开**（2026-12-09 起）：
-                一个 Operator 包只带一个型号的一个 test_type，**文件夹**名是
+                一个包只带一个型号的一个 test_type，**文件夹**名是
                 `Seakuda Functional Test - <TestType> - <Model> - Rev<N>`
                 （例：`Seakuda Functional Test - PCBA - 905051 - Rev1`），里面的 exe
-                仍叫 `Seakuda Functional Test.exe`；另有带全部程序、不连库的
-                `Seakuda Functional Test - Eng` 工程师包。
-                包里的 `variant.ini` 写明 role / test_type / model / revision，由
+                仍叫 `Seakuda Functional Test.exe`。
+                包里的 `variant.ini` 写明 test_type / model / revision，由
                 `apps/SkSB_FT/variants.csv` + `build.bat ft` 生成；`config.ini` 只剩
-                数据库、设备和 [ui]/[eng]。
+                数据库、设备、[ui] 与 [bench]。
                 revision 进了文件夹名，所以旧版本的包不会被覆盖（`release\` 里按版本留存）。
                 程序路径由 variant 的 test_type + model 推导：
                     apps/SkSB_FT/test_step/<test_type>/<model>/
@@ -132,14 +131,16 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                         limits.csv      PassCriteria 按名字引用的限值（**已补齐**）
                         devices.csv     可选：这个程序自己的设备声明
                         *.png / *.bmp   VISUAL_CHECK 之类步骤要显示的图片
-                `test_type` 是 `PCBA`（测零件）或 `Functional`（测成品）。
+                `test_type` 是 `PCBA`（测零件）、`Functional`（测成品）或两道终检工序
+                `Final_First` / `Final_Second`。
                 **PCBA = 整站离线**：PCBA 变体会自动关掉数据库 —— 员工/工单不记录、
                 序列号免查库、每块板一份 CSV 落 `data\pcba\`。Functional 才连库，
                 写 `ft_result` + 每步一行 `ft_detail`，并有离线队列兜底。
                 Run 页三个面板：Connection（程序用到的每个 Device 一行，连上浅绿、没连浅红）、
                 Current Product & Operator Info（员工只列 `ft_access` 且有 active；扫/填序列号
                 回车按 `item.serial` 反查）、进度条 + Test Steps 表（PASS/FAIL/NA 行色）。
-                `[eng] connection_check = false`（仅工程师包）时未全绿也能 Start（面板仍显示真实状态）。
+                `[bench] connection_check = false` 表示这台在台架上调试（未全绿也能 Start、
+                操作员记 BENCH、序列号免验、结果落 `result\`），出产线前必须改回 true。
                 **每 5 秒**自动补连缺失设备并逐个"测试连接"（仪器要继续答 `*IDN?`、
                 MCP2221 要 0x08/0x55 真的回一个字节），**测试进行中暂停**免得和步骤抢串口。
                 设备类型分四路：SCPI 仪器（VISA/串口，答 `*IDN?`）、LCD 与 GSC（命令驱动的板子，
@@ -164,9 +165,10 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                 所以旧号不同时带 `0x01` 并在结果里注明 `replaced '旧号'`。成败以
                 `0xB2`/`0xC0..` 回读为准——这颗 DSP 单次读偶发 `0x0000`/`0xFFFF`，
                 回读与读取都会自动重试；`0x1C` 那 22 字符（UPS 看到的那份）只记录不判定。
-                **Seakuda Functional Test - Eng** 是唯一不连库的包：操作员记 ENGINE、序列号免验、结果落 `data\eng\`，
-                并多出 Program（切程序）与 Manual（手动点仪器：SCPI / 继电器 / MCP 寄存器 / BPS）
-                两页；Operator 包里根本没有这段代码，不是靠开关隐藏。
+                **工程师包就是 BTS**：`build.bat eng` 打出 `Seakuda BTS - Eng`（BTS 的 GUI，
+                自带 Manual / Configuration / Debug Mode，完全不连库）。构建时把 FT 树里
+                BTS 能跑的程序同步成它的 profile（`db/ops/sync_ft_programs.py`，读到不认识的
+                Action 就跳过并在构建日志里点名），所以台架跑的就是产线那张表。
                 revision 按程序各自发号（台账 station = `ft-pcba-905051`），
                 `db/ops/register_revision.py <程序码> --release release\<包名>` 登记。
 

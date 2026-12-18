@@ -18,35 +18,35 @@ From the repository root:
 A source checkout carries its own variant.ini, standing in for a release.
 
 
-Releases - one package per program, plus the engineer package
-------------------------------------------------------------
+Releases - one package per program
+----------------------------------
 apps\SkSB_FT\variants.csv is the list of what gets released:
 
-    release,role,test_type,model,revision
-    Seakuda Functional Test - Functional - 901050 - Rev1,operator,Functional,901050,1
-    Seakuda Functional Test - PCBA - 905051 - Rev1,operator,PCBA,905051,1
-    Seakuda Functional Test - Final_First - 905021 - Rev1,operator,Final_First,905021,1
-    Seakuda Functional Test - Final_Second - 905021 - Rev1,operator,Final_Second,905021,1
-    Seakuda Functional Test - Eng,engineer,,,
+    release,test_type,model,revision
+    Seakuda Functional Test - Functional - 901050 - Rev1,Functional,901050,1
+    Seakuda Functional Test - PCBA - 905051 - Rev1,PCBA,905051,1
+    Seakuda Functional Test - Final_First - 905021 - Rev1,Final_First,905021,1
+    Seakuda Functional Test - Final_Second - 905021 - Rev1,Final_Second,905021,1
 
-    build.bat ft                     every operator row
-    build.bat ft pcba 905051         one operator variant
-    build.bat ft-eng                 the engineer package
-    build.bat                        (no argument) builds the engineer package only
+    build.bat ft                     every row
+    build.bat ft pcba 905051         one variant
+    build.bat                        (no argument) also builds the engineer package
 
-An operator package carries exactly one program - its model folder, the limits
-above it and the pictures - and writes results to ft_result. The engineer package
-carries every program, adds the Program and Manual pages, and never writes a
-result: its runs go to result\, one CSV per run, and are never uploaded. A station
-of any build with `[eng] connection_check = false` keeps its runs there too - no
-ft_result row is written while that switch is off.
+A package carries exactly one program - its model folder, the limits above it and
+the pictures - and writes results to ft_result. The bench has its own tool: the
+engineer package is Seakuda BTS - Eng (build.bat eng), which runs the same step
+tables without a database at all. FT carries no engineer mode.
+
+A station with `[bench] connection_check = false` is being debugged on the bench:
+it takes the operator and the serial on trust and keeps its runs in result\
+instead of ft_result. Set it back to true before the station goes into production.
 
 The release folder is the name the station PC shows; the exe inside keeps the
 application's own name:
 
     Seakuda Functional Test - PCBA - 905051 - Rev1\
     ├─ Seakuda Functional Test.exe
-    ├─ variant.ini        role / test_type / model / revision
+    ├─ variant.ini        test_type / model / revision
     ├─ config.ini         this rig's database and devices
     └─ test_step\PCBA\905051\     only this program
 
@@ -64,8 +64,6 @@ variant.ini is what the release IS. build.bat writes it; a station does not edit
 it, and the ledger compares it with what was registered:
 
     [build]
-    role        operator - one program, results in the database
-                engineer - any program in the package, no database (result\)
     test_type   PCBA, Functional, Final_First or Final_Second - the folder
                 under test_step\ (in lower case: pcba, functional,
                 final_first, final_second) and what ft_result.test_type records
@@ -80,7 +78,7 @@ every setting.
 
   [database]  host / port / dbname / user / password
   [ui]        start_on_scan, health_check_seconds
-  [eng]       connection_check, pause_each_step - Seakuda Functional Test - Eng only
+  [bench]     connection_check - off means this rig is being debugged on the bench
 
 The step table and the limits are not named in either file; they are found from
 the variant's test_type and model:
@@ -161,9 +159,9 @@ start gate stays red:
   [ui]
       start_on_scan  true (default) starts the run from the scan; false waits for
                   Start so the unit can be looked at first
-  [eng]           connection_check / pause_each_step - see "Engineer build" below.
-                  pause_each_step is the Eng package's; connection_check is read by
-                  every build (off means "bench rig": no gate, no ft_result row).
+  [bench]         connection_check = false means the rig is being debugged on the
+                  bench: no device gate, operator BENCH, serial on trust, results in
+                  result\ instead of ft_result - see "Bench debugging" below.
 
 
 The Run page
@@ -672,38 +670,28 @@ A unit may be tested again after repair, so nothing refuses a second run; the
 key on ft_result is (item_id, produced_time).
 
 
-Engineer build - running with no database
+Bench debugging - running with no database
 ------------------------------------------
-Seakuda Functional Test - Eng (variant.ini role = engineer) is the bench package: it carries every
-program and switches the database off completely.
+A rig being brought up needs a run that is not a production record. Two ways:
 
-  * no employee list, no unit lookup, no upload queue and no flush timer - the
-    station never opens a connection, so it starts in seconds instead of timing
-    out, and the Log page is not filled with "Database Error" every minute,
-  * the operator is always ENGINE and the scanned serial is taken on trust; the
-    loaded program's model is recorded as the unit's model,
-  * every run is a CSV of its own in result\, named <serial>-<yyMMddHHmmss>.csv
-    (261210153025 is 2026-12-10 15:30:25) in the tester's step-log columns - a
-    folder offline.flush() never reads, so such a run cannot reach ft_result even
-    by accident. The serial and the run's time are in the name, so the file holds
-    only the run's steps; a second run in the same second keeps both files ("_2"),
-  * two extra pages: Program switches between the programs the package carries,
-    and Manual moves one instrument by hand (SCPI write/query/read, relay
-    channels, MCP registers, a raw BPS command).
+  * `[bench] connection_check = false` in config.ini - the station itself stays in
+    charge of the GUI, but Start is not held back by the devices, the operator is
+    recorded as BENCH, the scanned serial is taken on trust and the run is written
+    to result\ instead of ft_result. The Run page says so in a red banner, and the
+    health check still paints the real device state. Set it back to true for
+    production: a station whose runs are not recorded is not testing anything.
+    With the switch off the station also has no database at all: no employee list,
+    no unit lookup, no upload queue and no flush timer.
+  * the engineer package, Seakuda BTS - Eng (build.bat eng) - BTS's own GUI, with
+    the Manual and Configuration pages, its Debug Mode, and no database at all. It
+    ships a profile for every FT program BTS can run, generated from this tree at
+    build time, so the bench runs the same step table the station will run. A
+    program that uses an Action BTS does not implement is skipped and named at
+    build time.
 
-Everything else is unchanged: the same steps run and the same limits decide
-PASS/FAIL. The title bar reads "[ENGINEER]" and the Run page carries a red banner,
-so an engineer build cannot be mistaken for a released one. Anything left in the
-offline queue by an earlier session stays there until a station with a database
-runs again.
-
-`[eng] connection_check = false` is the bench-rig switch, and it is read by every
-build, not just the Eng package: Start is not held back by the devices, and the run
-is written to result\ instead of ft_result - the Run page says so in a red banner.
-The health check itself still runs and the Connection panel still paints what is
-really there. A released station leaves it out (or true), which is what keeps it
-waiting for every device and writing every result. `[eng] pause_each_step = true`
-is the Eng package's own: it holds after every step.
+`[bench]` is read by every build. It has nothing to do with the ledger's revision:
+a bench run is still stamped with the revision it was made under, it just is not
+uploaded.
 
 
 PCBA mode - testing boards at the supplier's site
@@ -729,8 +717,8 @@ and a copy handed to the supplier cannot upload anything:
 Everything else is unchanged: the same devices must be green, the same steps run,
 and the same limits decide PASS/FAIL. The title bar reads "[PCBA - OFFLINE]" and the
 Run page carries a banner, so a station that never uploads cannot be mistaken for
-one that does. A package is one role or the other: PCBA is an operator variant and
-Seakuda Functional Test - Eng is the engineer one, so the two can no longer be combined by editing a file.
+one that does. PCBA is a variant of this application, not a mode a station can be
+switched into by editing a file.
 
 
 Logs
@@ -743,10 +731,10 @@ Building
 --------
 From the repository root:
 
-    build.bat ft                 every operator variant in apps\SkSB_FT\variants.csv
-    build.bat ft pcba 905051     one operator variant
-    build.bat ft-eng             the engineer package
-    build.bat                    every app (FT as Seakuda Functional Test - Eng)
+    build.bat ft                 every variant in apps\SkSB_FT\variants.csv
+    build.bat ft pcba 905051     one variant
+    build.bat eng                the engineer package (Seakuda BTS - Eng)
+    build.bat                    every app (engineer package included)
 
 Each release lands in release\<release name>\ (e.g.
 release\Seakuda Functional Test - PCBA - 905051 - Rev1\), with config.ini, variant.ini

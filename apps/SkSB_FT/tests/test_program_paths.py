@@ -42,8 +42,8 @@ class _TempApp(unittest.TestCase):
         config.VARIANT_FILE = self._variant_file
         self._temp.cleanup()
 
-    def write_variant(self, role="operator", **build_section):
-        lines = ["[build]", f"role = {role}"]
+    def write_variant(self, **build_section):
+        lines = ["[build]"]
         lines += [f"{key} = {value}" for key, value in build_section.items()]
         config.VARIANT_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -192,14 +192,6 @@ class ProgramPathTests(_TempApp):
         with self.assertRaises(ValueError) as caught:
             config.load_test_config()
         self.assertIn("variant.ini is missing", str(caught.exception))
-
-    def test_an_unknown_role_is_refused(self):
-        self.write_step_table("test_step/functional/905021.csv")
-        self.write_variant(role="supervisor", model="905021", test_type="functional")
-
-        with self.assertRaises(ValueError) as caught:
-            config.load_variant()
-        self.assertIn("role", str(caught.exception))
 
     def test_the_revision_comes_from_the_variant(self):
         self.write_variant(model="905021", test_type="functional", revision="7")
