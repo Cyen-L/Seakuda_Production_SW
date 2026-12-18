@@ -3,14 +3,14 @@ Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,Pass
 2,1,PSU1,WRITE,VOLT 48,,,RUN,,0.1,1,Set PSU Voltage,Configures the PSU output voltage to 48 Volts.
 3,1,PSU1,WRITE,OUTPut ON,,,STOP,,10,1,PSU Output ON,Enables the power supply output
 4,1,LCD_DATA,WAIT_DEVICE,Powering up - waiting for the panel|0483:5740;30,,,STOP,,0.1,1,LCD: Power up the data channel,Waits for the panel to appear after the PSU output is switched on
-5,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,LCD_5V,0.1,1,Measure voltage,Measures the DC voltage on the load after enabling the PSU output.
+5,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,RUN,LCD_5V,0.1,1,Measure voltage,Measures the DC voltage on the load after enabling the PSU output.
 6,1,ELD1,QUERY,:MEASure:CURRent:DC?,Current:A,,STOP,LCD_No_Load_Current,0.1,1,Measure current,Measures the DC current on the load after enabling the PSU output.
 7,1,ELD1,WRITE,CURR 3,,,STOP,,0.1,1,ELD: Set Current to 1,Set the Current of ELD to 1 Amps
 8,1,ELD1,WRITE,INPut ON,,,STOP,,0.1,1,Enable ELD Load,Enables the electronic load input to begin drawing current.
 9,1,GSC,WRITE,5,,,STOP,,10,1,Set voltage to 5,"Sends control value ""5"" to the decoy module."
-10,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,LCD_5V,0.1,1,Measure voltage,Measures the DC voltage at the load input for control level 5.
+10,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,RUN,LCD_5V,0.1,1,Measure voltage,Measures the DC voltage at the load input for control level 5.
 11,1,ELD1,QUERY,:MEASure:CURRent:DC?,Current:A,,STOP,LCD_Load_Current,0.1,1,Measure current,Measures the DC current at the load input for control level 5.
-12,1,LCD_DATA,LCD_QUERY_CAL,"POWER_USB,10,0.1,0.05",,,STOP,,0.1,1,LCD: Measure Power,Measure the Power from LCD
+12,1,LCD_DATA,LCD_QUERY_CAL,"USB-PD_Pmeas,10,0.1,0.05",,,STOP,,0.1,1,LCD: Measure Power,Measure the Power from LCD
 13,1,,CALCULATE,=0.1*[12]/[10],Current:A,,STOP,LCD_Load_Current,0.1,1,Convert to Current,Convert the Power from LCD to Current
 14,1,,CALCULATE,=([13]-[11])/[13],,,STOP,LCD_Curr_Diff,0.1,1,Calculate the differences,Calculate the current differences between ELD and LCD
 15,1,GSC,WRITE,9,,,STOP,,3,1,Set voltage to 9,"Sends control value ""9"" to the decoy module."

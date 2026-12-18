@@ -1,0 +1,72 @@
+Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription
+1,1,,GET_INFO,ProductSerial,,,STOP,,0,1,Product Serial,Take the product serial number from the run page.
+999,1,,INPUT,Scan the RFID,,,STOP,*={ProductSerial},1,1,RFID - Product Serial,Confirms the product serial number
+2,1,PSU1,WRITE,OUTPut OFF,,,STOP,,0,1,PSU1: Output OFF,Turn the PSU output off before the run starts.
+3,1,ELD1,WRITE,INP OFF,,,STOP,,0.5,1,ELD1: Input OFF,Turn the electronic load input off before the run starts.
+4,1,PSU1,WRITE,*RST,,,STOP,,0,1,PSU1: Reset,Reset the PSU to its power-on state.
+5,1,ELD1,WRITE,*RST,,,STOP,,0,1,ELD1: Reset,Reset the electronic load to its power-on state.
+6,1,MCP:0xb,MCP_READ_DSP,"0x60,2,little",FW Ver:,,STOP,,0.1,1,DSP: Firmware Version,Read the firmware version of the swappable battery.
+10,1,MCP:0xb,DSP_READ_SERIAL,,,,STOP,=={ProductSerial},0.1,1,DSP: Verify Serial Number,Read the serial number back and compare it with the product serial.
+11,1,MCP:0xb,MCP_READ_DSP,"0x64,2,little",Full charge capacity:mAh,,STOP,,0.1,1,DSP: Full Charge Capacity,Read the full charge capacity the pack reports.
+12,1,MCP:0xb,MCP_READ_DSP,"0x0C,2,little",Cycle Count:,,STOP,,0.1,1,DSP: Cycle Count,Read the total cycle count the pack reports.
+13,1,MCP:0xb,MCP_READ_DSP,"0x00,2,little",Percent:%,,STOP,MB_SOC,0.1,1,DSP: SOC,Read the pack state of charge and judge it against the limit.
+14,1,MCP:0xb,MCP_READ_DSP,"0x0D,2,little",Percent:%,,STOP,,0.1,1,DSP: SOH,Read the pack state of health.
+15,1,MCP:0xb,MCP_READ_DSP,"0x32,2,little",TS1 Temp:dK,,STOP,MB_Temperature,0.1,1,DSP: TS1 Temperature,Read the TS1 thermistor inside the pack.
+16,1,MCP:0xb,MCP_READ_DSP,"0x33,2,little",TS3 Temp:dK,,STOP,MB_Temperature,0.1,1,DSP: TS3 Temperature,Read the TS3 thermistor inside the pack.
+17,1,MCP:0xb,MCP_READ_DSP,"0x34,2,little",HDQ Temp:dK,,STOP,,0.1,1,DSP: HDQ Temperature,Read the HDQ thermistor inside the pack.
+18,1,MCP:0xb,MCP_READ_DSP,"0x35,2,little",DCHG Temp:dK,,STOP,,0.1,1,DSP: DCHG Temperature,Read the DCHG thermistor inside the pack.
+19,1,,CALCULATE,"=MAX([15],[16],[17],[18])-MIN([15],[16],[17],[18])",Temp Diff:dK,,RUN,MB_Temp_Diff,0,1,Temperature Spread,Difference between the hottest and the coldest pack thermistor.
+20,1,MCP:0xb,MCP_READ_DSP,"0x20,2,little",Voltage:mV,,STOP,MB_Cell_Voltage,0.1,1,DSP: Cell 1 Voltage,Read cell 1 voltage from the DSP.
+21,1,MCP:0xb,MCP_READ_DSP,"0x21,2,little",Voltage:mV,,STOP,MB_Cell_Voltage,0.1,1,DSP: Cell 2 Voltage,Read cell 2 voltage from the DSP.
+22,1,MCP:0xb,MCP_READ_DSP,"0x22,2,little",Voltage:mV,,STOP,MB_Cell_Voltage,0.1,1,DSP: Cell 3 Voltage,Read cell 3 voltage from the DSP.
+23,1,MCP:0xb,MCP_READ_DSP,"0x23,2,little",Voltage:mV,,STOP,MB_Cell_Voltage,0.1,1,DSP: Cell 4 Voltage,Read cell 4 voltage from the DSP.
+24,1,MCP:0xb,MCP_READ_DSP,"0x24,2,little",Voltage:mV,,STOP,MB_Cell_Voltage,0.1,1,DSP: Cell 5 Voltage,Read cell 5 voltage from the DSP.
+25,1,MCP:0xb,MCP_READ_DSP,"0x25,2,little",Voltage:mV,,STOP,MB_Cell_Voltage,0.1,1,DSP: Cell 6 Voltage,Read cell 6 voltage from the DSP.
+26,1,MCP:0xb,MCP_READ_DSP,"0x26,2,little",Voltage:mV,,STOP,MB_Cell_Voltage,0.1,1,DSP: Cell 7 Voltage,Read cell 7 voltage from the DSP.
+27,1,MCP:0xb,MCP_READ_DSP,"0x27,2,little",Voltage:mV,,STOP,MB_Cell_Voltage,0.1,1,DSP: Cell 8 Voltage,Read cell 8 voltage from the DSP.
+28,1,MCP:0xb,MCP_READ_DSP,"0x28,2,little",Voltage:mV,,STOP,MB_Cell_Voltage,0.1,1,DSP: Cell 9 Voltage,Read cell 9 voltage from the DSP.
+29,1,MCP:0xb,MCP_READ_DSP,"0x29,2,little",Voltage:mV,,STOP,MB_Cell_Voltage,0.1,1,DSP: Cell 10 Voltage,Read cell 10 voltage from the DSP.
+30,1,MCP:0xb,MCP_READ_DSP,"0x2A,2,little",Voltage:mV,,STOP,MB_Cell_Voltage,0.1,1,DSP: Cell 11 Voltage,Read cell 11 voltage from the DSP.
+31,1,MCP:0xb,MCP_READ_DSP,"0x2B,2,little",Voltage:mV,,STOP,MB_Cell_Voltage,0.1,1,DSP: Cell 12 Voltage,Read cell 12 voltage from the DSP.
+32,1,MCP:0xb,MCP_READ_DSP,"0x2C,2,little",Voltage:mV,,STOP,MB_Cell_Voltage,0.1,1,DSP: Cell 13 Voltage,Read cell 13 voltage from the DSP.
+33,1,MCP:0xb,MCP_READ_DSP,"0x2D,2,little",Voltage:mV,,STOP,MB_Cell_Voltage,0.1,1,DSP: Cell 14 Voltage,Read cell 14 voltage from the DSP.
+34,1,PSU1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,MB_Pack_Voltage,0.1,1,PSU1: Pack Voltage,Read the pack voltage on the PSU as the reference for the DSP reading.
+35,1,MCP:0xb,MCP_READ_DSP,"0x30,2,little",Voltage:cV,,STOP,MB_Pack_Voltage_I2C,0.1,1,DSP: Pack Voltage,Read the pack voltage from the DSP.
+36,1,PSU1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,MB_Pack_Voltage,0.1,1,PSU1: No-Load Voltage,Read the pack voltage on the PSU with no load.
+37,1,PSU1,QUERY,:MEASure:CURRent:DC?,Current:A,,STOP,MB_Current_0A,0.1,1,PSU1: No-Load Current,Read the current the pack draws with no load.
+38,1,,CALCULATE,=[36]*[37],Power:W,,STOP,MB_Power_0W,0,1,No-Load Power (PSU1),Multiply the PSU1 no-load voltage by the PSU1 current.
+39,1,MCP:0xb,MCP_READ_DSP,"0x30,2,little",Voltage:cV,,STOP,MB_Pack_Voltage_I2C,0.1,1,DSP: No-Load Voltage,Read the pack voltage from the DSP with no load.
+40,1,,CALCULATE,=[39]/100,Pack Voltage: V,,STOP,MB_Pack_Voltage,0,1,No-Load Voltage (V),Convert the DSP no-load voltage from cV to V.
+41,1,MCP:0xb,MCP_READ_DSP,"0x03,2,little",Current:cA,,STOP,,0.1,1,DSP: No-Load Current,Read the pack current from the DSP with no load.
+42,1,,CALCULATE,"=IF([41]>=32768,([41]-65536)*0.01,[41]*0.01)",Current:A,,STOP,MB_Current_0A,0,1,No-Load Current (A),"Convert the raw current count to amperes, keeping the 16-bit sign."
+43,1,,CALCULATE,=[40]*[42],Power:W,,STOP,MB_Power_0W,0,1,No-Load Power (DSP),Multiply the DSP no-load voltage by the DSP current.
+44,1,,CALCULATE,=[40]-[36],Diff V:V,,STOP,MB_V_Diff,0,1,Voltage Difference,Compare the PSU1 pack voltage with the DSP pack voltage.
+45,1,PSU1,WRITE,CURR 2,,,STOP,,0.1,1,PSU1: Current Limit 2 A,Set the PSU current limit to 2 A for the charge test.
+46,1,PSU1,WRITE,VOLT 49.6,,,STOP,,0.1,1,PSU1: Voltage 49.6 V,Set the PSU output voltage to 49.6 V for the charge test.
+47,1,PSU1,WRITE,OUTPut ON,,,STOP,,5,1,PSU1: Output ON,Turn the PSU output on to charge the pack.
+48,1,PSU1,QUERY,:MEASure:VOLTage:DC?,Voltage: V,,STOP,MB_Pack_Voltage,0.1,1,PSU1: Charge Voltage,Read the charge voltage on the PSU.
+49,1,PSU1,QUERY,:MEASure:CURRent:DC?,Current:A,,STOP,MB_Current_2A,0.1,1,PSU1: Charge Current,Read the charge current the pack draws from the PSU.
+50,1,,CALCULATE,=[48]*[49],Power:W,,STOP,MB_Power_100W,0,1,Charge Power (PSU1),Multiply the PSU1 charge voltage by the PSU1 current.
+51,1,MCP:0xb,MCP_READ_DSP,"0x30,2,little",Voltage:cV,,STOP,MB_Pack_Voltage_I2C,0.1,1,DSP: Charge Voltage,Read the charge voltage from the DSP.
+52,1,,CALCULATE,=[51]/100,Pack Voltage: V,,STOP,MB_Pack_Voltage,0,1,Charge Voltage (V),Convert the DSP charge voltage from cV to V.
+53,1,MCP:0xb,MCP_READ_DSP,"0x03,2,little",Current:cA,,STOP,MB_Current_2A_I2C,0.1,1,DSP: Charge Current,Read the charge current from the DSP in 0.01 A steps.
+54,1,,CALCULATE,"=IF([53]>=32768,([53]-65536)*0.01,[53]*0.01)",Current:A,,STOP,MB_Current_2A,0,1,Charge Current (A),"Convert the raw current count to amperes, keeping the 16-bit sign."
+55,1,,CALCULATE,=[52]*[54],Power:W,,STOP,MB_Power_100W,0,1,Charge Power (DSP),Multiply the DSP charge voltage by the DSP current.
+56,1,,CALCULATE,=[49]-[54],Current:A,,STOP,MB_A_Diff,0,1,Charge Current Difference,Compare the PSU1 charge current with the DSP charge current.
+57,1,PSU1,WRITE,OUTPut OFF,,,STOP,,5,1,PSU1: Output OFF,Turn the PSU output off before the discharge test.
+58,1,ELD1,WRITE,FUNC CURR,,,STOP,,0.1,1,ELD1: CC Mode,Select constant-current mode on the electronic load.
+59,1,ELD1,WRITE,CURR 6,,,STOP,,0.1,1,ELD1: Current 6 A,Set the electronic load to draw 6 A.
+60,1,ELD1,WRITE,INP ON,,,STOP,,5,1,ELD1: Input ON,Turn the electronic load input on to discharge the pack.
+61,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,MB_Pack_Voltage,0.1,1,ELD1: Discharge Voltage,Read the discharge voltage on the electronic load.
+62,1,ELD1,QUERY,:MEASure:CURRent:DC?,Current:A,,STOP,MB_Current_Discharge_250W_ELD,0.1,1,ELD1: Discharge Current,Read the discharge current the electronic load draws.
+63,1,,CALCULATE,=[61]*[62],Power:W,,STOP,MB_Power_250W,0,1,Discharge Power (ELD1),Multiply the ELD1 voltage by the ELD1 current.
+64,1,MCP:0xb,MCP_READ_DSP,"0x30,2,little",Voltage:cV,,STOP,MB_Pack_Voltage_I2C,0.1,1,DSP: Discharge Voltage,Read the discharge voltage from the DSP.
+65,1,,CALCULATE,=[64]/100,Pack Voltage: V,,STOP,MB_Pack_Voltage,0,1,Discharge Voltage (V),Convert the DSP discharge voltage from cV to V.
+66,1,MCP:0xb,MCP_READ_DSP,"0x03,2,little",Current:cA,,STOP,,0.1,1,DSP: Discharge Current,Read the discharge current from the DSP in 0.01 A steps.
+67,1,,CALCULATE,"=IF([66]>=32768,([66]-65536)*0.01,[66]*0.01)",Current:A,,STOP,MB_Current_Discharge_250W_I2C,0,1,Discharge Current (A),"Convert the raw current count to amperes, keeping the 16-bit sign."
+68,1,,CALCULATE,=[65]*-[67],Power:W,,STOP,MB_Power_250W,0,1,Discharge Power (DSP),Multiply the DSP discharge voltage by the discharge current.
+69,1,,CALCULATE,=[62]+[67],Current:A,,STOP,MB_A_Diff,0,1,Discharge Current Difference,Compare the ELD1 discharge current with the DSP discharge current.
+70,1,MCP:0xb,MCP_WRITE,"0x1D,0x55,little",,,STOP,,5,1,DSP: Enter Deep Sleep,Put the DSP into deep sleep for shipping.
+71,1,ELD1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,MB_Deepsleep_V,0.1,1,ELD1: Deep Sleep Voltage,Read the pack voltage with the DSP asleep; the output must be cut.
+74,1,ELD1,WRITE,INP OFF,,,FINAL,,0.1,1,ELD1: Input OFF,Turn the electronic load input off at the end of the run.
+75,1,PSU1,WRITE,OUTPut OFF,,,FINAL,,0.1,1,PSU1: Output OFF,Turn the PSU output off at the end of the run.

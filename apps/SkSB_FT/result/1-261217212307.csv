@@ -1,0 +1,14 @@
+Step,Timestamp,Device,Action,Command,Result,MeasurementItems,MeasurementValues,MeasurementUnits,LowerLimits,UpperLimits,Response,Info,TestItem,TestDescription
+1,2026-12-17 21:23:07,PSU1,WRITE,CURR 3,PASS,,,,,,,Command sent: CURR 3,Set PSU Current,Configures the PSU output current limit to 3 Amperes.
+2,2026-12-17 21:23:07,PSU1,WRITE,VOLT 48,PASS,,,,,,,Command sent: VOLT 48,Set PSU Voltage,Configures the PSU output voltage to 48 Volts.
+3,2026-12-17 21:23:07,PSU1,WRITE,OUTPut ON,PASS,,,,,,,Command sent: OUTPut ON,PSU Output ON,Enables the power supply output
+4,2026-12-17 21:23:17,LCD_DATA,WAIT_DEVICE,Powering up - waiting for the panel|0483:5740;30,PASS,,,,,,COM26,"WAIT_DEVICE 1155:22336 found on COM26, connected as LCD_DATA",LCD: Power up the data channel,Waits for the panel to appear after the PSU output is switched on
+5,2026-12-17 21:23:17,ELD1,QUERY,:MEASure:VOLTage:DC?,PASS,Voltage,4.98816,V,4.5,5.5,4.98816,Voltage=4.98816 (limit 4.5-5.5) OK,Measure voltage,Measures the DC voltage on the load after enabling the PSU output.
+6,2026-12-17 21:23:17,ELD1,QUERY,:MEASure:CURRent:DC?,PASS,Current,0.000198364,A,-0.1,0.1,0.000198364,Current=0.000198364 (limit -0.1-0.1) OK,Measure current,Measures the DC current on the load after enabling the PSU output.
+7,2026-12-17 21:23:18,ELD1,WRITE,CURR 3,PASS,,,,,,,Command sent: CURR 3,ELD: Set Current to 1,Set the Current of ELD to 1 Amps
+8,2026-12-17 21:23:18,ELD1,WRITE,INPut ON,PASS,,,,,,,Command sent: INPut ON,Enable ELD Load,Enables the electronic load input to begin drawing current.
+9,2026-12-17 21:23:18,GSC,WRITE,5,PASS,,,,,,,Command sent: 5,Set voltage to 5,"Sends control value ""5"" to the decoy module."
+10,2026-12-17 21:23:28,ELD1,QUERY,:MEASure:VOLTage:DC?,FAIL,Voltage,4.15265,V,4.5,5.5,4.15265,Voltage=4.15265 (limit 4.5-5.5) FAIL,Measure voltage,Measures the DC voltage at the load input for control level 5.
+69,2026-12-17 21:23:29,PSU1,WRITE,OUTPut OFF,PASS,,,,,,,Command sent: OUTPut OFF,PSU Output OFF,Disables the power supply output to provide power to the circuit.
+70,2026-12-17 21:23:29,ELD1,WRITE,INPut OFF,PASS,,,,,,,Command sent: INPut OFF,Disable ELD Load,Disables the electronic load input to begin drawing current.
+71,2026-12-17 21:23:29,GSC,WRITE,5,PASS,,,,,,,Command sent: 5,Set voltage to 5,"Sends control value ""5"" to the decoy module."

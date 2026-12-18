@@ -1,120 +1,245 @@
-Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription,
-1,1,PWA1,WRITE,*RST,,,RUN,,0.1,1,PWA1 - Reset device,Reset the device to prevent intervention from previous configuration,
-2,1,PWA2,WRITE,*RST,,,RUN,,0.1,1,PWA2 - Reset device,Reset the device to prevent intervention from previous configuration,
-3,1,DMM1,WRITE,*RST,,,RUN,,0.1,1,DMM1 - Reset device,Reset the device to prevent intervention from previous configuration,
-4,1,DMM2,WRITE,*RST,,,RUN,,0.1,1,DMM2 - Reset device,Reset the device to prevent intervention from previous configuration,
-5,1,PSU,WRITE,*RST,,,RUN,,0.1,1,PSU - Reset device,Reset the device to prevent intervention from previous configuration,
-6,1,ELD1,WRITE,*RST,,,RUN,,0.1,1,ELD1 - Reset device,Reset the device to prevent intervention from previous configuration,
-7,1,ELD2,WRITE,*RST,,,RUN,,5,1,ELD2 - Reset device,Reset the device to prevent intervention from previous configuration,
-8,1,DMM1,WRITE,:FUNCtion:VOLTage:DC,,,RUN,,0.1,1,DMM1 - DC Current,Set the DMM1 to Direct Current Mode,
-9,1,DMM2,WRITE,:FUNCtion:VOLTage:DC,,,RUN,,0.1,1,DMM2 - DC Current,Set the DMM2 to Direct Current Mode,
-10,1,PWA1,WRITE,:NUMeric:NORMal:NUMBer 3,,,RUN,,0.1,1,PWA1 - Set measurement number,Set number of measurement output from PWA1 reading to 3,
-11,1,PWA1,WRITE,:NUMeric:NORMal:ITEM1 U,,,RUN,,0.1,1,PWA1 - Set voltage output,Include voltage into measurement from PWA1 reading,
-12,1,PWA1,WRITE,:NUMeric:NORMal:ITEM2 P,,,RUN,,0.1,1,PWA1 - Set power output,Include power into measurement from PWA1 reading,
-13,1,PWA1,WRITE,:NUMeric:NORMal:ITEM3 FU,,,RUN,,0.1,1,PWA1 - Set frequency output,Include frequency into measurement from PWA1 reading,
-14,1,PWA2,WRITE,:NUMeric:NORMal:NUMBer 3,,,RUN,,0.1,1,PWA2 - Set measurement number,Set number of measurement output from PWA2 reading to 3,
-15,1,PWA2,WRITE,:NUMeric:NORMal:ITEM1 U,,,RUN,,0.1,1,PWA2 - Set voltage output,Include voltage into measurement from PWA2 reading,
-16,1,PWA2,WRITE,:NUMeric:NORMal:ITEM2 P,,,RUN,,0.1,1,PWA2 - Set power output,Include power into measurement from PWA2 reading,
-17,1,PWA2,WRITE,:NUMeric:NORMal:ITEM3 FU,,,RUN,,0.1,1,PWA2 - Set frequency output,Include frequency into measurement from PWA2 reading,
-18,1,PSU,WRITE,VOLT 120,,,RUN,,0.1,1,PSU - Voltage 120V,Set the voltage ouput of PSU to 120V,
-19,1,PSU,WRITE,:SOURce:CURRent:LIMit:RMS 4.0,,,RUN,,0.1,1,PSU - Current 4A,Set the current ouput of PSU to 4A,
-20,1,PSU,WRITE,FREQ 60,,,RUN,,0.1,1,PSU - Frequency 60 Hz,Set the frequency ouput of PSU to 60Hz,
-21,1,PSU,WRITE,OUTP ON,,,RUN,,5,1,PSU - Output on,Turn on output of PSU,
-22,1,UPS,READ_UPS,ups_state,State,,RUN,Standby_State,0.1,1,UPS - Check state,Verify if the UPS status is in Idle: Standby with AC Charging,
-23,0,MCP:0x08,MCP_READ,"0x3E,1,little",,,RUN,,0.1,1,BMS - Check serial number,Verify if the serial number is in correct format,To ask MG where to obtain Serial Number
-24,1,UPS,WAIT_UPS,"ups_mb_soc,0",SOC:%,,RUN,Battery_SOC,0.1,1,UPS - Connect swappable battery,Wait for the swappable battery connected and SOC identified,
-25,1,PSU,WRITE,OUTP OFF,,,RUN,,0.1,1,PSU - Output off,Turn off output of PSU,
-26,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,RUN,DC_Voltage,0.1,1,DMM1 - Check voltage,Read the voltage measurement from DMM1 reading,
-27,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:U,Frequency: Hz",,RUN,"AC_120V_Voltage, No_Load_Power, AC_Frequency",0.1,1,PWA2 - Get Measurement,Retrieve the measurement from PWA2 reading,
-28,1,ELD1,WRITE,FUNC POW,,,RUN,,0.1,1,ELD - Constant Power,Set the mode of ELD to be constant power mode,
-29,1,ELD1,WRITE,POW 250,,,RUN,,0.1,1,ELD - Power 250W,Set the ouput of ELD to 250W,
-30,1,ELD1,WRITE,INP ON,,,RUN,,2,1,ELD - Input on,Turn on input of ELD,
-31,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:U,Frequency: Hz",,RUN,"AC_120V_Voltage, 250W_Load_Power, AC_Frequency",0.1,1,PWA2 - Get Measurement,Retrieve the measurement from PWA2 reading,
-32,1,ELD1,WRITE,INP OFF,,,RUN,,0.1,1,ELD - Input off,Turn off intput of ELD,
-33,1,ELD2,WRITE,POW 60,,,RUN,,0.1,1,ELD - Power 60W,Set the current ouput of ELD to 60W,
-34,1,ELD2,WRITE,INP ON,,,RUN,,0.1,1,ELD - Input on,Turn on intput of ELD,
-35,1,ELD2,QUERY,MEASure:POWer?,Power:A,,RUN,DC_60W_Load,0.1,1,ELD - Check power,Read the power measurement from ELD reading,
-36,1,ELD2,WRITE,INP OFF,,,RUN,,0.1,1,ELD - Input off,Turn off intput of ELD,
-37,1,UPS,WAIT_UPS,"ups_mb_soc,0",SOC:%,,RUN,Battery_Disconnected,0.1,1,UPS - Disconnect swappable battery,Wait for the swappable battery to be disconnected (SOC equals to 0),
-38,1,UPS,READ_UPS,ups_state,State,,RUN,Standby_State,0.1,1,UPS - Check state,Verify if the UPS status is in Idle: Standby with AC Charging,
-39,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,RUN,DC_Voltage,0.1,1,DMM1 - Check voltage,Read the voltage measurement from DMM1 reading,
-40,1,PSU,WRITE,OUTP OFF,,,RUN,,0.1,1,PSU - Output off,Turn off output of PSU,
-41,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:U,Frequency: Hz",,RUN,"AC_120V_Voltage, No_Load_Power, AC_Frequency",0.1,1,PWA2 - Get Measurement,Retrieve the measurement from PWA2 reading,
-42,1,PSU,WRITE,OUTP OFF,,,RUN,,0.1,1,PSU - Output off,Turn off output of PSU,
-43,1,ELD1,WRITE,FUNC POW,,,RUN,,0.1,1,ELD - Constant Power,Set the mode of ELD to be constant power mode,
-44,1,ELD1,WRITE,POW 180,,,RUN,,2,1,ELD - Power 190W,Set the ouput of ELD to 190W,
-45,1,ELD1,WRITE,INP ON,,,RUN,,2,1,ELD - Input on,Turn on input of ELD,
-46,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:U,Frequency: Hz",,RUN,"AC_120V_Voltage, BUB_190W_Load, AC_Frequency",0.1,1,PWA2 - Get Measurement,Retrieve the measurement from PWA2 reading,
-47,1,ELD1,WRITE,INP OFF,,,RUN,,1,1,ELD - Input off,Turn off intput of ELD,
-48,1,ELD2,WRITE,POW 60,,,RUN,,0.1,1,ELD - Power 60W,Set the current ouput of ELD to 60W,
-49,1,ELD2,WRITE,INP ON,,,RUN,,0.1,1,ELD - Input on,Turn on input of ELD channel 1,
-50,1,ELD2,QUERY,MEASure:POWer?,Power:A,,RUN,DC_60W_Load,0.1,1,ELD - Check power,Read the power measurement from ELD reading,
-51,1,ELD2,WRITE,INP OFF,,,RUN,,0.1,1,ELD - Input off,Turn off input of ELD channel 1,
-52,1,PSU,WRITE,VOLT 100,,,RUN,,0.1,1,PSU - Voltage 120V,Set the voltage ouput of PSU to 120V,
-53,1,PSU,WRITE,OUTP ON,,,RUN,,0.1,1,PSU - Output on,Turn on output of PSU,
-54,1,UPS,READ_UPS,ups_state,State,,RUN,Standby_State,0.1,1,UPS - Check state,Verify if the UPS status is in Idle: Standby with AC Charging,
-55,1,ELD2,WRITE,POW 60,,,RUN,,0.1,1,ELD - Power 60W,Set the current ouput of ELD to 60W,
-56,1,ELD2,WRITE,INP ON,,,RUN,,0.1,1,ELD - Input on,Turn on input of ELD channel 1,
-57,1,ELD2,QUERY,MEASure:POWer?,Power:A,,RUN,DC_60W_Load,0.1,1,ELD - Check power,Read the power measurement from ELD reading,
-58,1,ELD2,WRITE,INP OFF,,,RUN,,0.1,1,ELD - Input off,Turn off input of ELD channel 1,
-59,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,RUN,DC_Voltage,0.1,1,DMM1 - Check voltage,Read the voltage measurement from DMM1 reading,
-60,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:U,Frequency: Hz",,RUN,"AC_120V_Voltage, No_Load_Power, AC_Frequency",0.1,1,PWA2 - Get Measurement,Retrieve the measurement from PWA2 reading,
-61,1,ELD1,WRITE,FUNC POW,,,RUN,,0.1,1,ELD - Constant Power,Set the mode of ELD to be constant power mode,
-62,1,ELD1,WRITE,POW 250,,,RUN,,0.1,1,ELD - Power 250W,Set the current ouput of ELD to 250W,
-63,1,ELD1,WRITE,INP ON,,,RUN,,2,1,ELD - Input on,Turn on input of ELD,
-64,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:U,Frequency: Hz",,RUN,"AC_120V_Voltage, No_Load_Power, AC_Frequency",0.1,1,PWA2 - Get Measurement,Retrieve the measurement from PWA2 reading,
-65,1,ELD1,WRITE,INP OFF,,,RUN,,0.1,1,ELD - Input off,Turn off intput of ELD,
-66,1,ELD1,WRITE,POW 125,,,RUN,,0.1,1,ELD - Power 125W,Set the output of ELD to 125W,
-67,1,ELD1,WRITE,INP ON,,,RUN,,2,1,ELD - Input on,Turn on intput of ELD,
-68,1,PWA1,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:U,Frequency: Hz",,RUN,"AC_120V_Voltage, No_Load_Power, AC_Frequency",0.1,1,PWA1 - Get Measurement,Retrieve the measurement from PWA1 reading,
-69,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:U,Frequency: Hz",,RUN,"AC_120V_Voltage, No_Load_Power, AC_Frequency",0.1,1,PWA2 - Get Measurement,Retrieve the measurement from PWA2 reading,
-70,1,ELD1,WRITE,INP OFF,,,RUN,,0.1,1,ELD - Input off,Turn off intput of ELD,
-71,1,N/A,CALCULATE,=[69:2]/[68:2],,,RUN,,0.1,1,Calculate Efficiency,(PWA2 Power) / (PWA1 Power),
-72,1,ELD1,WRITE,POW 250,,,RUN,,0.1,1,ELD - Power 250W,Set the output of ELD to 250W,
-73,1,ELD1,WRITE,INP ON,,,RUN,,2,1,ELD - Input off,Turn off intput of ELD,
-74,1,PWA1,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:U,Frequency: Hz",,RUN,"AC_120V_Voltage, No_Load_Power, AC_Frequency",0.1,1,PWA1 - Get Measurement,Retrieve the measurement from PWA1 reading,
-75,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:U,Frequency: Hz",,RUN,"AC_120V_Voltage, No_Load_Power, AC_Frequency",0.1,1,PWA2 - Get Measurement,Retrieve the measurement from PWA2 reading,
-76,1,ELD1,WRITE,INP OFF,,,RUN,,0.1,1,ELD - Input off,Turn off intput of ELD,
-77,1,N/A,CALCULATE,=[75:2]/[74:2],,,RUN,,0.1,1,Calculate Efficiency,(PWA2 Power) / (PWA1 Power),
-78,1,UPS,WAIT_UPS,"ups_mb_soc,0",SOC:%,,RUN,Battery_SOC,0.1,1,UPS - Connect swappable battery,Wait for the swappable battery connected and SOC identified,
-79,1,ELD1,WRITE,POW 250,,,RUN,,0.1,1,ELD - Power 125W,Set the output of ELD to 125W,
-80,1,ELD1,WRITE,INP ON,,,RUN,,2,1,ELD - Input off,Turn off intput of ELD,
-81,1,DMM2,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,RUN,,0.1,1,DMM2 - Check voltage,Read the voltage measurement from DMM1 reading,
-82,0,N/A,CALCULATE,,,,RUN,,0.1,1,DMM2 - Check voltage,Read the voltage measurement from DMM1 reading,
-83,1,ELD1,WRITE,INP OFF,,,RUN,,0.1,1,ELD - Input off,Turn off intput of ELD,
-84,1,PSU,WRITE,VOLT 264,,,RUN,,0.1,1,PSU - Voltage 264V,Set the voltage ouput of PSU to 264V,
-85,1,PSU,WRITE,OUTP ON,,,RUN,,0.1,1,,,
-86,1,UPS,READ_UPS,ups_state,State,,RUN,Standby_State,0.1,1,UPS - Check state,Verify if the UPS status is in Idle: Standby with AC Charging,
-87,1,ELD2,WRITE,POW 60,,,RUN,,0.1,1,ELD - Power 60W,Set the current ouput of ELD to 60W,
-88,1,ELD2,WRITE,INP ON,,,RUN,,0.1,1,ELD - Input on,Turn on input of ELD channel 1,
-89,1,ELD2,QUERY,MEASure:POWer?,Power:A,,RUN,DC_60W_Load,0.1,1,ELD - Check power,Read the power measurement from ELD reading,
-90,1,ELD2,WRITE,INP OFF,,,RUN,,0.1,1,ELD - Input off,Turn off input of ELD channel 1,
-91,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,RUN,,0.1,1,DMM1 - Check voltage,Read the voltage measurement from DMM1 reading,
-92,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:U,Frequency: Hz",,RUN,"AC_120V_Voltage, No_Load_Power, AC_Frequency",0.1,1,PWA2 - Get Measurement,Retrieve the measurement from PWA2 reading,
-93,1,ELD1,WRITE,FUNC POW,,,RUN,,0.1,1,ELD - Constant Power,Set the mode of ELD to be constant power mode,
-94,1,ELD1,WRITE,POW 250,,,RUN,,0.1,1,ELD - Power 250W,Set the current ouput of ELD to 250W,
-95,1,ELD1,WRITE,INP ON,,,RUN,,2,1,ELD - Input on,Turn on input of ELD,
-96,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:U,Frequency: Hz",,RUN,"AC_120V_Voltage, No_Load_Power, AC_Frequency",0.1,1,PWA2 - Get Measurement,Retrieve the measurement from PWA2 reading,
-97,1,ELD1,WRITE,INP OFF,,,RUN,,0.1,1,ELD - Input off,Turn off intput of ELD,
-98,1,ELD1,WRITE,POW 125,,,RUN,,0.1,1,ELD - Power 125W,Set the output of ELD to 125W,
-99,1,ELD1,WRITE,INP ON,,,RUN,,2,1,ELD - Input off,Turn off intput of ELD,
-100,1,PWA1,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:U,Frequency: Hz",,RUN,"AC_120V_Voltage, No_Load_Power, AC_Frequency",0.1,1,PWA1 - Get Measurement,Retrieve the measurement from PWA1 reading,
-101,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:U,Frequency: Hz",,RUN,"AC_120V_Voltage, No_Load_Power, AC_Frequency",0.1,1,PWA2 - Get Measurement,Retrieve the measurement from PWA2 reading,
-102,1,ELD1,WRITE,INP OFF,,,RUN,,0.1,1,ELD - Input off,Turn off intput of ELD,
-103,1,N/A,CALCULATE,=[101:2]/[100:2],,,RUN,,0.1,1,Calculate Efficiency,(PWA2 Power) / (PWA1 Power),
-104,1,ELD1,WRITE,POW 250,,,RUN,,0.1,1,ELD - Power 250W,Set the output of ELD to 250W,
-105,1,ELD1,WRITE,INP ON,,,RUN,,2,1,ELD - Input off,Turn off intput of ELD,
-106,1,PWA1,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:U,Frequency: Hz",,RUN,"AC_120V_Voltage, No_Load_Power, AC_Frequency",0.1,1,PWA1 - Get Measurement,Retrieve the measurement from PWA1 reading,
-107,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:U,Frequency: Hz",,RUN,"AC_120V_Voltage, No_Load_Power, AC_Frequency",0.1,1,PWA2 - Get Measurement,Retrieve the measurement from PWA2 reading,
-108,1,ELD1,WRITE,INP OFF,,,RUN,,0.1,1,ELD - Input off,Turn off intput of ELD,
-109,1,N/A,CALCULATE,=[107:2]/[106:2],,,RUN,,0.1,1,Calculate Efficiency,(PWA2 Power) / (PWA1 Power),
-110,1,UPS,WAIT_UPS,"ups_mb_soc,0",SOC:%,,RUN,Battery_SOC,0.1,1,UPS - Connect swappable battery,Wait for the swappable battery connected and SOC identified,
-111,1,ELD1,WRITE,POW 250,,,RUN,,0.1,1,ELD - Power 125W,Set the output of ELD to 125W,
-112,1,ELD1,WRITE,INP ON,,,RUN,,2,1,ELD - Input off,Turn off intput of ELD,
-113,1,DMM2,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,RUN,,0.1,1,DMM2 - Check voltage,Read the voltage measurement from DMM1 reading,
-114,0,N/A,CALCULATE,,,,RUN,,0.1,1,DMM2 - Check voltage,Read the voltage measurement from DMM1 reading,
-115,1,ELD1,WRITE,INP OFF,,,RUN,,0.1,1,ELD - Input off,Turn off intput of ELD,
-116,1,UPS,WAIT_UPS,"ups_mb_soc,0",SOC:%,,RUN,Battery_Disconnected,0.1,1,UPS - Disconnect swappable battery,Wait for the swappable battery disconnected and SOC  unidentified,
-117,1,PSU,WRITE,OUTPut OFF,,,RUN,,0.1,1,,,
-118,1,ELD1,WRITE,INPut OFF,,,RUN,,0.1,1,,,
-119,1,ELD2,WRITE,INPut OFF,,,RUN,,0.1,1,,,
+Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription
+1,1,,GET_INFO,ProductSerial,Product Serial,,STOP,,0.1,1,Serial Number,Check that the product serial number matches the SN format.
+999,1,,INPUT,Scan the RFID,,,STOP,*={ProductSerial},0.1,1,RFID - Product Serial,Confirms the product serial number
+2,1,UPS,READ_UPS,ups_sw_version,FW Ver,,STOP,FW_Version,0.1,1,UPS - Firmware version,Check the UPS firmware against the released version.
+3,1,UPS,READ_UPS,ups_mb_sn,,,RUN,,0.1,1,UPS - Serial number,Check that the UPS reports the scanned serial number.
+4,1,UPS,READ_UPS,UPS_TEMP_BAT,BAT Temp:C,,STOP,Ambient_Temp,0.1,1,UPS - TEMP_BAT temperature,Read the TEMP_BAT temperature from the UPS.
+5,1,UPS,READ_UPS,UPS_TEMP_CN,CN Temp:C,,STOP,Ambient_Temp,0.1,1,UPS - TEMP_CN temperature,Read the TEMP_CN temperature from the UPS.
+6,1,UPS,READ_UPS,UPS_TEMP_TF,TF Temp:C,,STOP,Ambient_Temp,0.1,1,UPS - TEMP_TF temperature,Read the TEMP_TF temperature from the UPS.
+7,1,PWA1,WRITE,*RST,,,STOP,,0.1,1,PWA1 - Reset,Reset PWA1 so an earlier configuration cannot affect this run.
+8,1,PWA2,WRITE,*RST,,,STOP,,0.1,1,PWA2 - Reset,Reset PWA2 so an earlier configuration cannot affect this run.
+9,1,DMM1,WRITE,*RST,,,STOP,,0.1,1,DMM1 - Reset,Reset DMM1 so an earlier configuration cannot affect this run.
+10,1,DMM2,WRITE,*RST,,,STOP,,0.1,1,DMM2 - Reset,Reset DMM2 so an earlier configuration cannot affect this run.
+11,1,PSU,WRITE,*RST,,,STOP,,0.1,1,PSU - Reset,Reset the PSU so an earlier configuration cannot affect this run.
+12,1,ELD1,WRITE,*RST,,,STOP,,0.1,1,ELD1 - Reset,Reset ELD1 so an earlier configuration cannot affect this run.
+13,1,ELD2,WRITE,*RST,,,STOP,,10,1,ELD2 - Reset,Reset ELD2 so an earlier configuration cannot affect this run.
+14,1,DMM1,WRITE,:FUNCtion:VOLTage:DC,,,STOP,,0.1,1,DMM1 - DC voltage mode,Set DMM1 to DC voltage measurement.
+15,1,DMM2,WRITE,:FUNCtion:VOLTage:DC,,,STOP,,0.1,1,DMM2 - DC voltage mode,Set DMM2 to DC voltage measurement.
+16,1,PWA1,WRITE,:NUMeric:NORMal:NUMBer 3,,,STOP,,0.1,1,PWA1 - Measurement count 3,Report three values in each PWA1 reading.
+17,1,PWA1,WRITE,:NUMeric:NORMal:ITEM1 U,,,STOP,,0.1,1,PWA1 - Include voltage,Add voltage to the PWA1 measurement list.
+18,1,PWA1,WRITE,:NUMeric:NORMal:ITEM2 P,,,STOP,,0.1,1,PWA1 - Include power,Add power to the PWA1 measurement list.
+19,1,PWA1,WRITE,:NUMeric:NORMal:ITEM3 FU,,,STOP,,0.1,1,PWA1 - Include frequency,Add frequency to the PWA1 measurement list.
+20,1,PWA2,WRITE,:NUMeric:NORMal:NUMBer 3,,,STOP,,0.1,1,PWA2 - Measurement count 3,Report three values in each PWA2 reading.
+21,1,PWA2,WRITE,:NUMeric:NORMal:ITEM1 U,,,STOP,,0.1,1,PWA2 - Include voltage,Add voltage to the PWA2 measurement list.
+22,1,PWA2,WRITE,:NUMeric:NORMal:ITEM2 P,,,STOP,,0.1,1,PWA2 - Include power,Add power to the PWA2 measurement list.
+23,1,PWA2,WRITE,:NUMeric:NORMal:ITEM3 FU,,,STOP,,0.1,1,PWA2 - Include frequency,Add frequency to the PWA2 measurement list.
+24,1,PSU,WRITE,VOLT:RANGE R310,,,STOP,,0.1,1,PSU - 310V range,Select the 310 V range; the next step sets 120 V.
+25,1,PSU,WRITE,VOLT 120,,,STOP,,0.1,1,PSU - Voltage 120V,Set the PSU output voltage to 120 V.
+26,1,PSU,WRITE,:SOURce:CURRent:LIMit:RMS 4.0,,,STOP,,0.1,1,PSU - Current limit 4A,Set the PSU current limit to 4 A.
+27,1,PSU,WRITE,FREQ 60,,,STOP,,0.1,1,PSU - Frequency 60Hz,Set the PSU output frequency to 60 Hz.
+28,1,PSU,WRITE,OUTP ON,,,STOP,,5,1,PSU - Output on,Turn the PSU output on.
+29,1,UPS,READ_UPS,ups_state,State,,STOP,State_AC_Charging,0.1,1,UPS - AC charging state,Check that the UPS is in standby with AC charging.
+30,1,UPS,WAIT_UPS,"ups_mb_soc,0£¬plug_in",SOC:%,,STOP,Battery_SOC,0.1,1,UPS - Battery connected,Wait until the swappable battery connects and reports a SOC.
+31,1,PSU,WRITE,OUTP OFF,,,STOP,,5,1,PSU - Output off,Turn the PSU output off.
+32,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,DC_Voltage,0.1,1,DMM1 - Battery 1 voltage (no load),Read the battery 1 DC voltage with no load.
+33,1,DMM2,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,DC_Voltage_Shunt,0.1,1,DMM2 - Battery 1 voltage (no load),Read the battery 1 DC voltage with no load.
+34,1,UPS,READ_UPS,ups_mb_i,Current:A,,RUN,UPS_MB_Current_No_Load,0.1,1,UPS - Battery 1 current (no load),Read the battery 1 DC current with no load.
+35,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:W,Frequency:Hz",,STOP,"AC_120V_Voltage, No_Load_Power, AC_Frequency",0.1,1,PWA2 - AC output (no load),"Read the AC output voltage, power and frequency with no load."
+36,1,ELD1,WRITE,FUNC POW,,,STOP,,0.1,1,ELD1 - Constant power mode,Set ELD1 to constant-power mode.
+37,1,ELD1,WRITE,POW 250,,,STOP,,0.1,1,ELD1 - Power 250W,Set the ELD1 constant-power load to 250 W.
+38,1,ELD1,WRITE,INP ON,,,STOP,,5,1,ELD1 - Input on,Turn the ELD1 input on.
+39,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:W,Frequency:Hz",,STOP,"AC_120V_Voltage, 250W_Load_Power, AC_Frequency",0.1,1,PWA2 - AC output (250W load),"Read the AC output voltage, power and frequency at 250 W."
+40,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,DC_Voltage,0.1,1,DMM1 - Battery 1 voltage (250W),Read the battery 1 DC voltage with the AC load on.
+41,1,UPS,READ_UPS,ups_mb_i,Current:A,,STOP,UPS_MB_Current_Discharge,0.1,1,UPS - Battery 1 current (250W),Read the battery 1 DC current with the AC load on.
+42,1,ELD1,WRITE,INP OFF,,,STOP,,5,1,ELD1 - Input off,Turn the ELD1 input off.
+43,1,ELD2,WRITE,CHAN 1,,,STOP,,0.1,1,ELD2 - Switch to channel 1,Select channel 1 on ELD2.
+44,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_1_Current_No_Load,0.1,1,ELD2 - Port 1 current (no load),Read the port 1 current with no load.
+45,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_1_Voltage,0.1,1,ELD2 - Port 1 voltage (no load),Read the port 1 voltage with no load.
+46,1,ELD2,WRITE,FUNC POW,,,STOP,,0.1,1,ELD2 - Constant power mode,Set CHAN 1 to constant-power mode.
+47,1,ELD2,WRITE,POW 60,,,STOP,,0.1,1,ELD2 - Power 60W,Set the ELD2 constant-power load to 60 W.
+48,1,ELD2,WRITE,INP ON,,,STOP,,5,1,ELD2 - Input on,Turn the ELD2 input on.
+49,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_1_Current_60W,0.1,1,ELD2 - Port 1 current (60W),Read the port 1 current at 60 W.
+50,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_1_Voltage,0.1,1,ELD2 - Port 1 voltage (60W),Read the port 1 voltage at 60 W.
+51,1,ELD2,QUERY,MEASure:POWer?,Power:W,,RUN,DC_Port_1_Power_60W_Load,0.1,1,ELD2 - Port 1 power (60W),Read the power ELD2 reports at 60 W.
+52,1,ELD2,WRITE,INP OFF,,,STOP,,5,1,ELD2 - Input off,Turn the ELD2 input off.
+53,1,ELD2,WRITE,CHAN 3,,,STOP,,0.1,1,ELD2 - Switch to channel 3,Select channel 3 on ELD2.
+54,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_2_Current_No_Load,0.1,1,ELD2 - Port 2 current (no load),Read the port 2 current with no load.
+55,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_2_Voltage,0.1,1,ELD2 - Port 2 voltage (no load),Read the port 2 voltage with no load.
+56,1,ELD2,WRITE,FUNC POW,,,STOP,,0.1,1,ELD1 - Constant power mode,Set CHAN 3 to constant-power mode.
+57,1,ELD2,WRITE,POW 100,,,STOP,,0.1,1,ELD2 - Power 100W,Set the ELD2 constant-power load to 100 W.
+58,1,ELD2,WRITE,INP ON,,,STOP,,5,1,ELD2 - Input on,Turn the ELD2 input on.
+59,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_2_Current_100W,0.1,1,ELD2 - Port 2 current (100W),Read the port 2 current at 100 W.
+60,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_2_Voltage,0.1,1,ELD2 - Port 2 voltage (100W),Read the port 2 voltage at 100 W.
+61,1,ELD2,QUERY,MEASure:POWer?,Power:W,,RUN,DC_Port_2_Power_100W_Load,0.1,1,ELD2 - Port 2 power (100W),Read the power ELD2 reports at 100 W.
+62,1,ELD2,WRITE,INP OFF,,,STOP,,5,1,ELD2 - Input off,Turn the ELD2 input off.
+63,1,ELD2,WRITE,CHAN 4,,,STOP,,0.1,1,ELD2 - Switch to channel 4,Select channel 4 on ELD2.
+64,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_4_Current_No_Load,0.1,1,ELD2 - Port 4 current (no load),Read the port 4 current with no load.
+65,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_4_Voltage,0.1,1,ELD2 - Port 4 voltage (no load),Read the port 4 voltage with no load.
+66,1,ELD2,WRITE,FUNC POW,,,STOP,,0.1,1,ELD1 - Constant power mode,Set CHAN 4 to constant-power mode.
+67,1,ELD2,WRITE,POW 180,,,STOP,,0.1,1,ELD2 - Power 180W,Set the ELD2 constant-power load to 180 W.
+68,1,ELD2,WRITE,INP ON,,,STOP,,5,1,ELD2 - Input on,Turn the ELD2 input on.
+69,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_4_Current_180W,0.1,1,ELD2 - Port 4 current (180W),Read the port 4 current at 180 W.
+70,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_4_Voltage,0.1,1,ELD2 - Port 4 voltage (180W),Read the port 4 voltage at 180 W.
+71,1,ELD2,QUERY,MEASure:POWer?,Power:W,,RUN,DC_Port_4_Power_180W_Load,0.1,1,ELD2 - Port 4 power (180W),Read the power ELD2 reports at 180 W.
+72,1,ELD2,WRITE,INP OFF,,,STOP,,5,1,ELD2 - Input off,Turn the ELD2 input off.
+73,1,UPS,WAIT_UPS,"ups_mb_soc,0,unplug",SOC:%,,STOP,Battery_Disconnected,0.1,1,UPS - Battery disconnected,Wait until the swappable battery disconnects and the SOC reads 0.
+74,1,UPS,READ_UPS,ups_state,State,,STOP,State_AC_BUB,0.1,1,UPS - Battery backup state,Check that the UPS runs from the BUB.
+75,1,UPS,READ_UPS,ups_bb_vcellmax,Voltage:V,,STOP,BUB_Voltage_Cell,0.1,1,UPS - BUB max cell voltage,Read the BUB maximum cell voltage.
+76,1,UPS,READ_UPS,ups_bb_vcellmin,Voltage:V,,STOP,BUB_Voltage_Cell,0.1,1,UPS - BUB min cell voltage,Read the BUB minimum cell voltage.
+77,1,UPS,READ_UPS,ups_bb_tcell,Temperature:C,,STOP,Ambient_Temp,0.1,1,UPS - BUB temperature,Read the BUB temperature.
+78,1,UPS,READ_UPS,ups_bb_v,Voltage:V,,STOP,BUB_Voltage_Stack,0.1,1,UPS - BUB voltage (no load),Read the BUB stack voltage with no load.
+79,1,UPS,READ_UPS,ups_bb_i,Current:A,,STOP,BUB_Current_Charge,0.1,1,UPS - BUB current (no load),Read the BUB current with no load.
+80,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,DC_Voltage,0.1,1,DMM1 - Battery 1 voltage (no load),Read the battery 1 DC voltage with no load.
+81,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:W,Frequency:Hz",,STOP,"AC_120V_Voltage, No_Load_Power, AC_Frequency",0.1,1,PWA2 - AC output (no load),"Read the AC output voltage, power and frequency with no load."
+82,1,PSU,WRITE,OUTP OFF,,,STOP,,5,1,PSU - Output off,Turn the PSU output off.
+83,1,ELD1,WRITE,FUNC POW,,,STOP,,0.1,1,ELD1 - Constant power mode,Set ELD1 to constant-power mode.
+84,1,ELD1,WRITE,POW 180,,,STOP,,0.1,1,ELD1 - Power 180W,Set the ELD1 constant-power load to 180 W.
+85,1,ELD1,WRITE,INP ON,,,STOP,,5,1,ELD1 - Input on,Turn the ELD1 input on.
+86,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:W,Frequency:Hz",,STOP,"AC_120V_Voltage, BUB_190W_Load, AC_Frequency",0.1,1,PWA2 - AC output (190W load),"Read the AC output voltage, power and frequency at 190 W."
+87,1,UPS,READ_UPS,ups_bb_v,Voltage:V,,STOP,BUB_Voltage_Stack,0.1,1,UPS - BUB voltage (190W),Read the BUB stack voltage at the 190 W load.
+88,1,UPS,READ_UPS,ups_bb_i,Current:A,,STOP,BUB_Current_Discharge,0.1,1,UPS - BUB current (190W),Read the BUB current at the 190 W load.
+89,1,ELD1,WRITE,INP OFF,,,STOP,,5,1,ELD1 - Input off,Turn the ELD1 input off.
+90,1,ELD2,WRITE,CHAN 1,,,STOP,,0.1,1,ELD2 - Switch to channel 1,Select channel 1 on ELD2.
+91,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_1_Current_No_Load,0.1,1,ELD2 - Port 1 current (no load),Read the port 1 current with no load.
+92,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_1_Voltage,0.1,1,ELD2 - Port 1 voltage (no load),Read the port 1 voltage with no load.
+93,1,ELD2,WRITE,POW 60,,,STOP,,0.1,1,ELD2 - Power 60W,Set the ELD2 constant-power load to 60 W.
+94,1,ELD2,WRITE,INP ON,,,STOP,,5,1,ELD2 - Input on,Turn the ELD2 input on.
+95,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_1_Current_60W,0.1,1,ELD2 - Port 1 current (60W),Read the port 1 current at 60 W.
+96,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_1_Voltage,0.1,1,ELD2 - Port 1 voltage (60W),Read the port 1 voltage at 60 W.
+97,1,ELD2,QUERY,MEASure:POWer?,Power:W,,RUN,DC_Port_1_Power_60W_Load,0.1,1,ELD2 - Port 1 power (60W),Read the power ELD2 reports at 60 W.
+98,1,ELD2,WRITE,INP OFF,,,STOP,,5,1,ELD2 - Input off,Turn the ELD2 input off.
+99,1,ELD2,WRITE,CHAN 3,,,STOP,,0.1,1,ELD2 - Switch to channel 3,Select channel 3 on ELD2.
+100,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_2_Current_No_Load,0.1,1,ELD2 - Port 2 current (no load),Read the port 2 current with no load.
+101,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_2_Voltage,0.1,1,ELD2 - Port 2 voltage (no load),Read the port 2 voltage with no load.
+102,1,ELD2,WRITE,POW 100,,,STOP,,0.1,1,ELD2 - Power 100W,Set the ELD2 constant-power load to 100 W.
+103,1,ELD2,WRITE,INP ON,,,STOP,,5,1,ELD2 - Input on,Turn the ELD2 input on.
+104,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_2_Current_100W,0.1,1,ELD2 - Port 2 current (100W),Read the port 2 current at 100 W.
+105,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_2_Voltage,0.1,1,ELD2 - Port 2 voltage (100W),Read the port 2 voltage at 100 W.
+106,1,ELD2,QUERY,MEASure:POWer?,Power:W,,RUN,DC_Port_2_Power_100W_Load,0.1,1,ELD2 - Port 2 power (100W),Read the power ELD2 reports at 100 W.
+107,1,ELD2,WRITE,INP OFF,,,STOP,,5,1,ELD2 - Input off,Turn the ELD2 input off.
+108,1,ELD2,WRITE,CHAN 4,,,STOP,,0.1,1,ELD2 - Switch to channel 4,Select channel 4 on ELD2.
+109,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_4_Current_No_Load,0.1,1,ELD2 - Port 4 current (no load),Read the port 4 current with no load.
+110,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_4_Voltage,0.1,1,ELD2 - Port 4 voltage (no load),Read the port 4 voltage with no load.
+111,1,ELD2,WRITE,POW 180,,,STOP,,0.1,1,ELD2 - Power 180W,Set the ELD2 constant-power load to 180 W.
+112,1,ELD2,WRITE,INP ON,,,STOP,,5,1,ELD2 - Input on,Turn the ELD2 input on.
+113,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_4_Current_180W,0.1,1,ELD2 - Port 4 current (180W),Read the port 4 current at 180 W.
+114,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_4_Voltage,0.1,1,ELD2 - Port 4 voltage (180W),Read the port 4 voltage at 180 W.
+115,1,ELD2,QUERY,MEASure:POWer?,Power:W,,RUN,DC_Port_4_Power_180W_Load,0.1,1,ELD2 - Port 4 power (180W),Read the power ELD2 reports at 180 W.
+116,1,ELD2,WRITE,INP OFF,,,STOP,,5,1,ELD2 - Input off,Turn the ELD2 input off.
+117,1,PSU,WRITE,VOLT 100,,,STOP,,0.1,1,PSU - Voltage 100V,Set the PSU output voltage to 100 V.
+118,1,PSU,WRITE,OUTP ON,,,STOP,,10,1,PSU - Output on,Turn the PSU output on at 100 V.
+119,1,UPS,READ_UPS,ups_state,State,,STOP,State_AC_Charging,0.1,1,UPS - AC charging state,Check that the UPS is back to standby with AC charging.
+120,1,ELD2,WRITE,CHAN 1,,,STOP,,0.1,1,ELD2 - Switch to channel 1,Select channel 1 on ELD2.
+121,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_1_Current_No_Load,0.1,1,ELD2 - Port 1 current (no load),Read the port 1 current with no load.
+122,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_1_Voltage,0.1,1,ELD2 - Port 1 voltage (no load),Read the port 1 voltage with no load.
+123,1,ELD2,WRITE,POW 60,,,STOP,,0.1,1,ELD2 - Power 60W,Set the ELD2 constant-power load to 60 W.
+124,1,ELD2,WRITE,INP ON,,,STOP,,5,1,ELD2 - Input on,Turn the ELD2 input on.
+125,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_1_Current_60W,0.1,1,ELD2 - Port 1 current (60W),Read the port 1 current at 60 W.
+126,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_1_Voltage,0.1,1,ELD2 - Port 1 voltage (60W),Read the port 1 voltage at 60 W.
+127,1,ELD2,QUERY,MEASure:POWer?,Power:W,,RUN,DC_Port_1_Power_60W_Load,0.1,1,ELD2 - Port 1 power (60W),Read the power ELD2 reports at 60 W.
+128,1,ELD2,WRITE,INP OFF,,,STOP,,5,1,ELD2 - Input off,Turn the ELD2 input off.
+129,1,ELD2,WRITE,CHAN 3,,,STOP,,0.1,1,ELD2 - Switch to channel 3,Select channel 3 on ELD2.
+130,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_2_Current_No_Load,0.1,1,ELD2 - Port 2 current (no load),Read the port 2 current with no load.
+131,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_2_Voltage,0.1,1,ELD2 - Port 2 voltage (no load),Read the port 2 voltage with no load.
+132,1,ELD2,WRITE,POW 100,,,STOP,,0.1,1,ELD2 - Power 100W,Set the ELD2 constant-power load to 100 W.
+133,1,ELD2,WRITE,INP ON,,,STOP,,5,1,ELD2 - Input on,Turn the ELD2 input on.
+134,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_2_Current_100W,0.1,1,ELD2 - Port 2 current (100W),Read the port 2 current at 100 W.
+135,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_2_Voltage,0.1,1,ELD2 - Port 2 voltage (100W),Read the port 2 voltage at 100 W.
+136,1,ELD2,QUERY,MEASure:POWer?,Power:W,,RUN,DC_Port_2_Power_100W_Load,0.1,1,ELD2 - Port 2 power (100W),Read the power ELD2 reports at 100 W.
+137,1,ELD2,WRITE,INP OFF,,,STOP,,5,1,ELD2 - Input off,Turn the ELD2 input off.
+138,1,ELD2,WRITE,CHAN 4,,,STOP,,0.1,1,ELD2 - Switch to channel 4,Select channel 4 on ELD2.
+139,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_4_Current_No_Load,0.1,1,ELD2 - Port 4 current (no load),Read the port 4 current with no load.
+140,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_4_Voltage,0.1,1,ELD2 - Port 4 voltage (no load),Read the port 4 voltage with no load.
+141,1,ELD2,WRITE,POW 180,,,STOP,,0.1,1,ELD2 - Power 180W,Set the ELD2 constant-power load to 180 W.
+142,1,ELD2,WRITE,INP ON,,,STOP,,5,1,ELD2 - Input on,Turn the ELD2 input on.
+143,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_4_Current_180W,0.1,1,ELD2 - Port 4 current (180W),Read the port 4 current at 180 W.
+144,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_4_Voltage,0.1,1,ELD2 - Port 4 voltage (180W),Read the port 4 voltage at 180 W.
+145,1,ELD2,QUERY,MEASure:POWer?,Power:W,,RUN,DC_Port_4_Power_180W_Load,0.1,1,ELD2 - Port 4 power (180W),Read the power ELD2 reports at 180 W.
+146,1,ELD2,WRITE,INP OFF,,,STOP,,5,1,ELD2 - Input off,Turn the ELD2 input off.
+147,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,DC_Voltage,0.1,1,DMM1 - Battery 1 voltage (no load),Read the battery 1 DC voltage with no load.
+148,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:W,Frequency:Hz",,STOP,"AC_120V_Voltage, No_Load_Power, AC_Frequency",0.1,1,PWA2 - AC output (no load),"Read the AC output voltage, power and frequency with no load."
+149,1,ELD1,WRITE,FUNC POW,,,STOP,,0.1,1,ELD1 - Constant power mode,Set ELD1 to constant-power mode.
+150,1,ELD1,WRITE,POW 250,,,STOP,,0.1,1,ELD1 - Power 250W,Set the ELD1 constant-power load to 250 W.
+151,1,ELD1,WRITE,INP ON,,,STOP,,5,1,ELD1 - Input on,Turn the ELD1 input on.
+152,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:W,Frequency:Hz",,STOP,"AC_120V_Voltage, 250W_Load_Power, AC_Frequency",0.1,1,PWA2 - AC output (250W load),"Read the AC output voltage, power and frequency at 250 W."
+153,1,ELD1,WRITE,INP OFF,,,STOP,,0.1,1,ELD1 - Input off,Turn the ELD1 input off.
+154,1,ELD1,WRITE,POW 125,,,STOP,,0.1,1,ELD1 - Power 125W,Set the ELD1 constant-power load to 125 W.
+155,1,ELD1,WRITE,INP ON,,,STOP,,5,1,ELD1 - Input on,Turn the ELD1 input on.
+156,1,PWA1,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:W,Frequency:Hz",,STOP,"AC_100V_Voltage, 125W_Load_Input_Power, AC_Frequency",0.1,1,PWA1 - AC input (125W load),"Read the AC input voltage, power and frequency at 125 W."
+157,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:W,Frequency:Hz",,STOP,"AC_120V_Voltage, 125W_Load_Power, AC_Frequency",0.1,1,PWA2 - AC output (125W load),"Read the AC output voltage, power and frequency at 125 W."
+158,1,ELD1,WRITE,INP OFF,,,STOP,,5,1,ELD1 - Input off,Turn the ELD1 input off.
+159,1,ELD1,WRITE,POW 250,,,STOP,,0.1,1,ELD1 - Power 250W,Set the ELD1 constant-power load to 250 W.
+160,1,ELD1,WRITE,INP ON,,,STOP,,5,1,ELD1 - Input on,Turn the ELD1 input on.
+161,1,PWA1,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:W,Frequency:Hz",,STOP,"AC_100V_Voltage, 250W_Load_Input_Power, AC_Frequency",0.1,1,PWA1 - AC input (250W load),"Read the AC input voltage, power and frequency at 250 W."
+162,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:W,Frequency:Hz",,STOP,"AC_120V_Voltage, 250W_Load_Power, AC_Frequency",0.1,1,PWA2 - AC output (250W load),"Read the AC output voltage, power and frequency at 250 W."
+163,1,ELD1,WRITE,INP OFF,,,STOP,,5,1,ELD1 - Input off,Turn the ELD1 input off.
+164,1,UPS,WAIT_UPS,"ups_mb_soc,0,plug_in",SOC:%,,STOP,Battery_SOC,0.1,1,UPS - Battery connected,Wait until the swappable battery connects and reports a SOC.
+165,1,ELD1,WRITE,POW 150,,,STOP,,0.1,1,ELD1 - Power 150W,Set the ELD1 constant-power load to 150 W.
+166,1,ELD1,WRITE,INP ON,,,STOP,,5,1,ELD1 - Input on,Turn the ELD1 input on.
+167,1,DMM2,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,DC_Voltage_Charge,0.1,1,DMM2 - Charge shunt voltage,Record the DMM2 voltage; current and power need the approved shunt conversion.
+168,1,ELD1,WRITE,INP OFF,,,STOP,,5,1,ELD1 - Input off,Turn the ELD1 input off.
+169,1,PSU,WRITE,VOLT 264,,,STOP,,0.1,1,PSU - Voltage 264V,Set the PSU output voltage to 264 V.
+170,1,PSU,WRITE,OUTP ON,,,STOP,,5,1,PSU - Output on,Turn the PSU output on at 264 VAC.
+171,1,UPS,READ_UPS,ups_state,State,,STOP,State_AC_Charging,0.1,1,UPS - AC charging state,Check that the UPS is in standby with AC charging at 264 V.
+172,1,ELD2,WRITE,CHAN 1,,,STOP,,0.1,1,ELD2 - Switch to channel 1,Select channel 1 on ELD2.
+173,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_1_Current_No_Load,0.1,1,ELD2 - Port 1 current (no load),Read the port 1 current with no load.
+174,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_1_Voltage,0.1,1,ELD2 - Port 1 voltage (no load),Read the port 1 voltage with no load.
+175,1,ELD2,WRITE,POW 60,,,STOP,,0.1,1,ELD2 - Power 60W,Set the ELD2 constant-power load to 60 W.
+176,1,ELD2,WRITE,INP ON,,,STOP,,5,1,ELD2 - Input on,Turn the ELD2 input on.
+177,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_1_Current_60W,0.1,1,ELD2 - Port 1 current (60W),Read the port 1 current at 60 W.
+178,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_1_Voltage,0.1,1,ELD2 - Port 1 voltage (60W),Read the port 1 voltage at 60 W.
+179,1,ELD2,QUERY,MEASure:POWer?,Power:W,,RUN,DC_Port_1_Power_60W_Load,0.1,1,ELD2 - Port 1 power (60W),Read the power ELD2 reports at 60 W.
+180,1,ELD2,WRITE,INP OFF,,,STOP,,5,1,ELD2 - Input off,Turn the ELD2 input off.
+181,1,ELD2,WRITE,CHAN 3,,,STOP,,0.1,1,ELD2 - Switch to channel 3,Select channel 3 on ELD2.
+182,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_2_Current_No_Load,0.1,1,ELD2 - Port 2 current (no load),Read the port 2 current with no load.
+183,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_2_Voltage,0.1,1,ELD2 - Port 2 voltage (no load),Read the port 2 voltage with no load.
+184,1,ELD2,WRITE,POW 100,,,STOP,,0.1,1,ELD2 - Power 100W,Set the ELD2 constant-power load to 100 W.
+185,1,ELD2,WRITE,INP ON,,,STOP,,5,1,ELD2 - Input on,Turn the ELD2 input on.
+186,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_2_Current_100W,0.1,1,ELD2 - Port 2 current (100W),Read the port 2 current at 100 W.
+187,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_2_Voltage,0.1,1,ELD2 - Port 2 voltage (100W),Read the port 2 voltage at 100 W.
+188,1,ELD2,QUERY,MEASure:POWer?,Power:W,,RUN,DC_Port_2_Power_100W_Load,0.1,1,ELD2 - Port 2 power (100W),Read the power ELD2 reports at 100 W.
+189,1,ELD2,WRITE,INP OFF,,,STOP,,5,1,ELD2 - Input off,Turn the ELD2 input off.
+190,1,ELD2,WRITE,CHAN 4,,,STOP,,0.1,1,ELD2 - Switch to channel 4,Select channel 4 on ELD2.
+191,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_4_Current_No_Load,0.1,1,ELD2 - Port 4 current (no load),Read the port 4 current with no load.
+192,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_4_Voltage,0.1,1,ELD2 - Port 4 voltage (no load),Read the port 4 voltage with no load.
+193,1,ELD2,WRITE,POW 180,,,STOP,,0.1,1,ELD2 - Power 180W,Set the ELD2 constant-power load to 180 W.
+194,1,ELD2,WRITE,INP ON,,,STOP,,5,1,ELD2 - Input on,Turn the ELD2 input on.
+195,1,ELD2,QUERY,MEASure:CURRent?,Current:A,,RUN,DC_Port_4_Current_180W,0.1,1,ELD2 - Port 4 current (180W),Read the port 4 current at 180 W.
+196,1,ELD2,QUERY,MEASure:VOLTage?,Voltage:V,,RUN,DC_Port_4_Voltage,0.1,1,ELD2 - Port 4 voltage (180W),Read the port 4 voltage at 180 W.
+197,1,ELD2,QUERY,MEASure:POWer?,Power:W,,RUN,DC_Port_4_Power_180W_Load,0.1,1,ELD2 - Port 4 power (180W),Read the power ELD2 reports at 180 W.
+198,1,ELD2,WRITE,INP OFF,,,STOP,,5,1,ELD2 - Input off,Turn the ELD2 input off.
+199,1,DMM1,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,DC_Voltage,0.1,1,DMM1 - Battery 1 voltage (charging),Read the battery 1 DC voltage with AC input on and no AC load.
+200,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:W,Frequency:Hz",,STOP,"AC_120V_Voltage, No_Load_Power, AC_Frequency",0.1,1,PWA2 - AC output (no load),"Read the AC output voltage, power and frequency with no load."
+201,1,ELD1,WRITE,FUNC POW,,,STOP,,0.1,1,ELD1 - Constant power mode,Set ELD1 to constant-power mode.
+202,1,ELD1,WRITE,POW 250,,,STOP,,0.1,1,ELD1 - Power 250W,Set the ELD1 constant-power load to 250 W.
+203,1,ELD1,WRITE,INP ON,,,STOP,,5,1,ELD1 - Input on,Turn the ELD1 input on.
+204,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:W,Frequency:Hz",,STOP,"AC_120V_Voltage, 250W_Load_Power, AC_Frequency",0.1,1,PWA2 - AC output (250W load),"Read the AC output voltage, power and frequency at 250 W."
+205,1,ELD1,WRITE,INP OFF,,,STOP,,5,1,ELD1 - Input off,Turn the ELD1 input off.
+206,1,ELD1,WRITE,POW 125,,,STOP,,0.1,1,ELD1 - Power 125W,Set the ELD1 constant-power load to 125 W.
+207,1,ELD1,WRITE,INP ON,,,STOP,,5,1,ELD1 - Input on,Turn the ELD1 input on.
+208,1,PWA1,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:W,Frequency:Hz",,STOP,"AC_264V_Voltage, 125W_Load_Input_Power, AC_Frequency",0.1,1,PWA1 - AC input (125W load),"Read the AC input voltage, power and frequency at 125 W."
+209,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:W,Frequency:Hz",,STOP,"AC_120V_Voltage, 125W_Load_Power, AC_Frequency",0.1,1,PWA2 - AC output (125W load),"Read the AC output voltage, power and frequency at 125 W."
+210,1,ELD1,WRITE,INP OFF,,,STOP,,5,1,ELD1 - Input off,Turn the ELD1 input off.
+211,1,ELD1,WRITE,POW 250,,,STOP,,0.1,1,ELD1 - Power 250W,Set the ELD1 constant-power load to 250 W.
+212,1,ELD1,WRITE,INP ON,,,STOP,,5,1,ELD1 - Input on,Turn the ELD1 input on.
+213,1,PWA1,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:W,Frequency:Hz",,STOP,"AC_264V_Voltage, 250W_Load_Input_Power, AC_Frequency",0.1,1,PWA1 - AC input (250W load),"Read the AC input voltage, power and frequency at 250 W."
+214,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:W,Frequency:Hz",,STOP,"AC_120V_Voltage, 250W_Load_Power, AC_Frequency",0.1,1,PWA2 - AC output (250W load),"Read the AC output voltage, power and frequency at 250 W."
+215,1,ELD1,WRITE,INP OFF,,,STOP,,5,1,ELD1 - Input off,Turn the ELD1 input off.
+216,1,UPS,WAIT_UPS,"ups_mb_soc,0,plug_in",SOC:%,,STOP,Battery_SOC,0.1,1,UPS - Battery connected,Wait until the swappable battery connects and reports a SOC.
+217,1,ELD1,WRITE,POW 150,,,STOP,,0.1,1,ELD1 - Power 150W,Set the ELD1 constant-power load to 150 W.
+218,1,ELD1,WRITE,INP ON,,,STOP,,5,1,ELD1 - Input on,Turn the ELD1 input on.
+219,1,DMM2,QUERY,:MEASure:VOLTage:DC?,Voltage:V,,STOP,DC_Voltage_Charge,0.1,1,DMM2 - Charge shunt voltage,Record the DMM2 voltage; current and power need the approved shunt conversion.
+220,1,ELD1,WRITE,INP OFF,,,STOP,,0.1,1,ELD1 - Input off,Turn the ELD1 input off.
+221,1,ELD1,WRITE,INP OFF,,,STOP,,0.1,1,ELD1 - AC load off for overload prep,Turn off ELD1 before changing source and load conditions.
+222,1,ELD2,WRITE,INP OFF,,,STOP,,0.1,1,ELD2 - DC load off for overload prep,Turn off ELD2 so the overload test sees AC only.
+223,1,PSU,WRITE,OUTP OFF,,,STOP,,5,1,PSU - AC input off for overload prep,Remove AC input for the battery-only protection check.
+224,1,UPS,WAIT_UPS,"ups_mb_soc,0,plug_in",SOC:%,,STOP,Battery_SOC,0.1,1,UPS - Battery connected,Wait until the swappable battery connects and reports a SOC.
+225,1,ELD1,WRITE,FUNC POW,,,STOP,,0.1,1,ELD1 - Constant power mode,Set ELD1 to constant-power mode.
+226,1,ELD1,WRITE,POW 300,,,STOP,,0.1,1,ELD1 - Overload 300W,Request a 300 W AC load.
+227,1,ELD1,WRITE,INP ON,,,STOP,,5,1,ELD1 - Apply overload,Apply 300 W and wait about 1 s before reading the output.
+228,1,UPS,READ_UPS,ups_fault_code,Fault,,STOP,Overpower_Fault,0.1,1,UPS - Overpower fault,Read the UPS fault code; the step expects the overpower fault (128).
+229,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:W,Frequency:Hz",,STOP,"AC_Fault_Voltage,AC_Fault_Power,AC_Fault_Frequency",0.1,1,PWA2 - AC output (300W overload),Read the AC output after 1 s at 300 W; the UPS is expected to shut down.
+230,1,ELD1,WRITE,INP OFF,,,STOP,,30,1,ELD1 - Input off after overload,Turn off ELD1 before the recovery load is set.
+231,1,ELD1,WRITE,PROT:CLE,,,STOP,,5,1,ELD1 - Clear protection,Clear the ELD1 protection trip.
+232,1,ELD1,WRITE,POW 250,,,STOP,,0.1,1,ELD1 - Power 250W,Set the ELD1 constant-power load to 250 W.
+233,1,ELD1,WRITE,INP ON,,,STOP,,5,1,ELD1 - Input on,Apply 250 W and let the output settle before measuring.
+234,1,PWA2,QUERY,:NUMeric:NORMal:VALue?,"Voltage:V,Power:W,Frequency:Hz",,STOP,"AC_120V_Voltage, 250W_Load_Power, AC_Frequency",0.1,1,PWA2 - AC output (250W recovery),Read the AC output at 250 W after the overload is removed.
+235,1,ELD1,WRITE,INP OFF,,,STOP,,0.1,1,ELD1 - Input off after recovery,Turn off ELD1 after the recovery measurements.
+236,1,UPS,READ_UPS,ups_fault_code,Fault,,STOP,No_Fault,0.1,1,UPS - No fault,Read the UPS fault code; the step expects 0.
+237,1,UPS,WAIT_UPS,"ups_mb_soc,0,unplug",SOC:%,,STOP,Battery_Disconnected,0.1,1,UPS - Battery disconnected,Wait until the swappable battery disconnects and the SOC is unidentified.
+238,1,PSU,WRITE,OUTPut OFF,,,STOP,,0.1,1,PSU - Safe shutdown,Turn the PSU output off.
+239,1,ELD1,WRITE,INPut OFF,,,STOP,,0.1,1,ELD1 - Safe shutdown,Turn the ELD1 input off.
+240,1,ELD2,WRITE,INPut OFF,,,STOP,,0.1,1,ELD2 - Safe shutdown,Turn the ELD2 input off.
+241,1,PSU,WRITE,OUTP OFF,,,FINAL,,0.1,1,PSU - Final shutdown,"Turn the PSU output off at the end of the run, whatever the result."
+242,1,ELD1,WRITE,INP OFF,,,FINAL,,0.1,1,ELD1 - Final shutdown,"Turn the ELD1 input off at the end of the run, whatever the result."
+243,1,ELD2,WRITE,INP OFF,,,FINAL,,0.1,1,ELD2 - Final shutdown,"Turn the ELD2 input off at the end of the run, whatever the result."
