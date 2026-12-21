@@ -28,6 +28,10 @@ from ui.prompts import Prompter
 # How often a run left on disk by the offline queue is offered to the database again.
 FLUSH_INTERVAL_SEC = 60
 
+# How often the local employee / product-item lookup cache is refreshed from the
+# database. A disconnected station keeps resolving scans from the last refresh.
+CACHE_INTERVAL_SEC = 300
+
 # Who a bench run is recorded as: there is no employee table to pick from, and the
 # value has to be recognisable in the CSV as "not a real operator".
 BENCH_OPERATOR = "BENCH"
@@ -139,12 +143,19 @@ class Station(QObject):
         self._monitor = None
         self._shutdown_done = False
         self._last_flush_error = None
+        self._last_cache_error = None
 
         # A run that cannot reach the database waits on disk; this timer keeps offering
         # it until it gets through (see offline.py).
         self._flush_timer = QTimer(self)
         self._flush_timer.setInterval(FLUSH_INTERVAL_SEC * 1000)
         self._flush_timer.timeout.connect(self.flush_queue)
+
+        # The lookup cache (employee list + product items) is refreshed while the
+        # database answers and read when it is unreachable.
+        self._cache_timer = QTimer(self)
+        self._cache_timer.setInterval(CACHE_INTERVAL_SEC * 1000)
+        self._cache_timer.timeout.connect(self.refresh_cache)
 
         self.manager = DeviceManager(log_fn=self._device_log)
         self.runner = TestRunner(
@@ -199,28 +210,52 @@ class Station(QObject):
             self.employees_ready.emit([(BENCH_OPERATOR, BENCH_OPERATOR)])
             return
         self.refresh_employees()
+        self.refresh_cache()
         self.check_settings_ledger()
         # Anything left on disk by an earlier session goes first, then the timer keeps up.
         self.flush_queue()
         self._flush_timer.start()
+        self._cache_timer.start()
 
     def flush_queue(self):
         """Offer whatever the offline queue holds to the database, without blocking the UI."""
         tasks.run_in_background(offline.flush, self._flushed, self._flush_failed, parent=self)
+
+    def refresh_cache(self):
+        """Refresh the local lookup cache in the background, without blocking the UI."""
+        tasks.run_in_background(database.sync_cache, self._cache_synced,
+                                self._cache_failed, parent=self)
+
+    def _cache_synced(self, _outcome):
+        self._last_cache_error = None
+
+    def _cache_failed(self, error):
+        """Report a cache refresh that cannot reach the database once per distinct reason."""
+        message = str(error)
+        if message != self._last_cache_error:
+            self._last_cache_error = message
+            self.log_entry.emit("Database", "Offline cache not refreshed", message)
 
     def check_settings_ledger(self):
         """Report a settings/revision mismatch in the Log; never stop the line over it.
 
         A station has to run with the database down, and stopping the line over a
         paperwork gap costs more than it saves - so this only says what does not match
-        (shared/release.py is the comparison).
+        (shared/release.py is the comparison). It runs on the background pool because
+        an unreachable server would otherwise hold up startup by the connect timeout.
         """
         if not self.program:
             return
-        try:
-            message = database.check_settings_ledger(self.program, config.revision())
-        except Exception as exc:
-            message = f"the revision ledger could not be checked: {exc}"
+
+        def work():
+            try:
+                return database.check_settings_ledger(self.program, config.revision())
+            except Exception as exc:
+                return f"the revision ledger could not be checked: {exc}"
+
+        tasks.run_in_background(work, self._ledger_checked, parent=self)
+
+    def _ledger_checked(self, message):
         if message:
             self.log_entry.emit("Revision", "Settings do not match the ledger", message)
 
@@ -358,6 +393,7 @@ class Station(QObject):
                     "an instrument read did not return; the devices are closed anyway")
             self._monitor = None
         self._flush_timer.stop()
+        self._cache_timer.stop()
         # Answer whatever the run is asking before stopping it, or the runner thread
         # would be left blocked on a question nobody can answer any more.
         self.prompter.stop()
@@ -617,7 +653,15 @@ class Station(QObject):
 
     def refresh_employees(self):
         tasks.run_in_background(database.fetch_employees, self.employees_ready.emit,
-                                self._query_failed, parent=self)
+                                self._employees_failed, parent=self)
+
+    def _employees_failed(self, error):
+        """The employee list could not be read at startup.
+
+        Report it in the Log only: unit_resolved is for a scan, and an empty
+        employee list already leaves Start disabled until someone loads the list.
+        """
+        self.log_entry.emit("Database Error", str(error), "")
 
     def resolve_unit(self, serial):
         """Look the scanned serial up and report the unit, or why it cannot run."""

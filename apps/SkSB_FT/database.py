@@ -5,8 +5,10 @@ The FT station writes one ft_result row per run plus one ft_detail row per step
 exports already in those tables. Everything goes in one transaction, so a run is
 never half-written.
 """
+import csv
 import os
 import sys
+import tempfile
 
 import psycopg2
 from psycopg2.extras import execute_values
@@ -16,8 +18,10 @@ from psycopg2.extras import execute_values
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 import config
+import paths
 from config import load_config, revision as configured_revision
 from shared import release  # noqa: E402
+from shared.serials import KIND_PRODUCT  # noqa: E402
 
 # Bound how long an unreachable database can block the application.
 CONNECT_TIMEOUT = 5
@@ -30,6 +34,90 @@ STATION_TIMEZONE = 'Asia/Kuala_Lumpur'
 
 # Every ft_detail text column is varchar(255); a long response is cut, not rejected.
 TEXT_LIMIT = 255
+
+# Offline lookup cache. The operator list and every finished product item are kept
+# in data/, refreshed while the database answers, so a disconnected station can
+# still resolve an employee and a scanned serial and queue the run.
+EMPLOYEE_CACHE = 'employee.csv'
+EMPLOYEE_CACHE_HEADER = ['id', 'name']
+ITEM_CACHE = 'item.csv'
+ITEM_CACHE_HEADER = ['id', 'serial', 'model_id', 'model_name', 'work_order_id']
+
+
+def _cache_path(name):
+    return paths.data_dir() / name
+
+
+def _write_cache(name, header, rows):
+    folder = paths.data_dir()
+    os.makedirs(folder, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(dir=str(folder), suffix='.tmp')
+    try:
+        with os.fdopen(fd, 'w', newline='', encoding='utf-8') as handle:
+            writer = csv.DictWriter(handle, fieldnames=header)
+            writer.writeheader()
+            for row in rows:
+                writer.writerow({key: '' if row.get(key) is None else row.get(key)
+                                 for key in header})
+        os.replace(tmp_path, str(_cache_path(name)))
+    except Exception:
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+def _read_cache(name):
+    try:
+        with open(_cache_path(name), 'r', newline='', encoding='utf-8') as handle:
+            return list(csv.DictReader(handle))
+    except (OSError, csv.Error):
+        return []
+
+
+def sync_cache():
+    """Refresh the employee and finished-product item caches from the database."""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute('SELECT id, name FROM employee '
+                    'WHERE ft_access = TRUE AND active = TRUE ORDER BY name')
+        employees = [{'id': row[0], 'name': row[1]} for row in cur.fetchall()]
+        cur.execute(
+            'SELECT i.id, i.serial, i.model_id, COALESCE(m.name, \'\'), i.work_order_id '
+            'FROM item i JOIN model m ON m.id = i.model_id '
+            'WHERE m.kind = %s ORDER BY i.serial',
+            (KIND_PRODUCT,),
+        )
+        items = [{'id': row[0], 'serial': row[1], 'model_id': row[2],
+                  'model_name': row[3], 'work_order_id': row[4]}
+                 for row in cur.fetchall()]
+        cur.close()
+    finally:
+        conn.close()
+    _write_cache(EMPLOYEE_CACHE, EMPLOYEE_CACHE_HEADER, employees)
+    _write_cache(ITEM_CACHE, ITEM_CACHE_HEADER, items)
+    return len(employees), len(items)
+
+
+def _cached_item(serial, cause):
+    rows = _read_cache(ITEM_CACHE)
+    if not rows:
+        raise RuntimeError(
+            'database unreachable and no local item cache yet - connect once so the '
+            f'cache fills ({cause})') from cause
+    for row in rows:
+        if row.get('serial') == serial:
+            try:
+                item_id = int(row.get('id') or '')
+            except ValueError:
+                continue
+            return (item_id, row.get('serial', ''), row.get('model_id', ''),
+                    row.get('model_name', ''), row.get('work_order_id', ''))
+    raise RuntimeError(
+        f'serial {serial} is not in the local item cache (database unreachable) - '
+        'connect once to refresh the cache') from cause
 
 
 def get_connection(timeout=CONNECT_TIMEOUT):
@@ -68,16 +156,33 @@ def fetch_employees():
     An unreadable flag is not treated as a grant - only an explicit TRUE does,
     which is what the ft_access comment on the column says.
     """
-    conn = get_connection()
     try:
-        cur = conn.cursor()
-        cur.execute('SELECT id, name FROM employee '
-                    'WHERE ft_access = TRUE AND active = TRUE ORDER BY name')
-        rows = cur.fetchall()
-        cur.close()
-    finally:
-        conn.close()
-    return [(row[0], row[1]) for row in rows]
+        conn = get_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute('SELECT id, name FROM employee '
+                        'WHERE ft_access = TRUE AND active = TRUE ORDER BY name')
+            rows = cur.fetchall()
+            cur.close()
+        finally:
+            conn.close()
+    except Exception as exc:
+        if not is_connection_error(exc):
+            raise
+        cached = _read_cache(EMPLOYEE_CACHE)
+        if not cached:
+            raise RuntimeError(
+                'database unreachable and no local employee cache yet - connect once '
+                f'so the cache fills ({exc})') from exc
+        return [(row.get('id', ''), row.get('name', '')) for row in cached
+                if row.get('id', '') != '']
+    result = [(row[0], row[1]) for row in rows]
+    try:
+        _write_cache(EMPLOYEE_CACHE, EMPLOYEE_CACHE_HEADER,
+                     [{'id': row[0], 'name': row[1]} for row in result])
+    except OSError:
+        pass
+    return result
 
 
 def fetch_item(serial):
@@ -85,21 +190,28 @@ def fetch_item(serial):
     The unit the scanned serial names, or None.
 
     Returns (item_id, serial, model_id, model_name, work_order_id). item.serial
-    is unique, so the lookup is exact.
+    is unique, so the lookup is exact. If the database link is down, the local
+    cache answers; a cache that has never been filled or lacks the serial raises
+    a clear error instead of reporting a network failure.
     """
-    conn = get_connection()
     try:
-        cur = conn.cursor()
-        cur.execute(
-            'SELECT i.id, i.serial, i.model_id, m.name, i.work_order_id '
-            'FROM item i LEFT JOIN model m ON m.id = i.model_id '
-            'WHERE i.serial = %s',
-            (serial,),
-        )
-        row = cur.fetchone()
-        cur.close()
-    finally:
-        conn.close()
+        conn = get_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                'SELECT i.id, i.serial, i.model_id, m.name, i.work_order_id '
+                'FROM item i LEFT JOIN model m ON m.id = i.model_id '
+                'WHERE i.serial = %s',
+                (serial,),
+            )
+            row = cur.fetchone()
+            cur.close()
+        finally:
+            conn.close()
+    except Exception as exc:
+        if not is_connection_error(exc):
+            raise
+        return _cached_item(serial, exc)
     return row
 
 

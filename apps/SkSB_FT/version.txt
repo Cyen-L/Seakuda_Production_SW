@@ -1,8 +1,13 @@
 SkSB_FT - Seakuda Functional Test
-VERSION = 1.3.0
+VERSION = 1.3.1
 
 Changelog（新的在上）
 --------------------
+1.3.1  2026-12-21
+  - 断库时也能开始测试：员工列表与成品 item 缓存在 data\employee.csv /
+    data\item.csv（启动时与每 5 分钟刷新），数据库不可达时从缓存解析员工与
+    扫描的序列号；结果仍走离线队列，恢复后自动上传。缓存里还没有该序列号时
+    提示先联网刷新一次缓存。设置台账检查改为后台，不再让启动卡 5 秒。
 1.3.0  2026-12-21
   - 工程师包回到 FT，但界面仍是独立的：build.bat eng / ft-eng 打出
     Seakuda Functional Test - Eng（入口 main_eng.py），沿用原 BTS 的 7 页

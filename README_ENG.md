@@ -176,7 +176,10 @@ Seakuda_Production_SW/            (monorepo; the root directory is the git repos
                 employees/work orders are not recorded, serial numbers are not checked against the
                 database, and each board produces a CSV under `data\pcba\`. Only Functional connects
                 to the database, writing `ft_result` + one `ft_detail` row per step, with an offline
-                queue as fallback.
+                queue as fallback. Employees and finished-product items are cached in
+                `data\employee.csv` / `data\item.csv` (refreshed every 5 minutes); while the
+                database is unreachable the station resolves scans from that cache and keeps
+                queuing results, and a serial not in the cache asks for one online refresh.
                 The Run page has three panels: Connection (one row per Device used by the program,
                 light green when connected, light red when not), Current Product & Operator Info
                 (employees listed only if they have ft_access and are active; scan/enter a serial
