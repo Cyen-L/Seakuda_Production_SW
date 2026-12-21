@@ -5,6 +5,18 @@
 
 ---
 
+## 2026-12-21 16:25 — origin/main `97210ae..0da57ba`（3 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `fae979f` | 工程师包回到 SkSB_FT 自己的 PyQt5 engineer build：`build.bat eng` / `ft-eng` → `Seakuda Functional Test - Eng`（入口 `main_eng.py`），7 页沿用 BTS 按钮输入、共用 FT 引擎与全部程序、不连库，结果落 `result\` 并追加 `result\history.csv`；runner 增加 Debug Mode From Step（`pause_from_step`）与 Next / Stop / Exit Debug Mode；BTS 恢复独立工具 `build.bat bts`（Battery Testing Software），删除 `db/ops/sync_ft_programs.py` |
+| `3e3aa52` | FT 操作员站断库也能开始测试：`database.py` 缓存员工与成品 item 到 `data\employee.csv` / `data\item.csv`（启动与每 5 分钟刷新），数据库不可达时从缓存解析员工与扫描序列号，结果走原有离线队列；无缓存/缓存没有该序列号时给出明确提示；设置台账检查改后台，启动不再卡 5 秒 |
+| `0da57ba` | 缓存文件读写加 `_CACHE_LOCK`，避免并发刷新与员工列表写入打架 |
+
+验证：主检出 `unittest` 280 tests OK（含新增 `test_database_cache` 7 条）；`fae979f` 另在 worktree 试构建 `build.bat eng` 成功。exe 未重打：要 `build.bat ft ...` / `build.bat eng` 后新逻辑才进发布包。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/variant.ini`、`apps/SkSB_FT/test_step/functional/902051/limits.csv`。
+
 ## 2026-12-18 16:38 — origin/main `1bb800b..2cfa796`（2 个提交）
 
 把 12/10 留在本地 `ft-eng-bts` 分支上没合并的「工程师包换回 BTS」搬上当前 main，补了 main 之后新增的 Final_First / Final_Second 与 result 归档的冲突：
