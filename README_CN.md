@@ -120,7 +120,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                 一个包只带一个型号的一个 test_type，**文件夹**名是
                 `Seakuda Functional Test - <TestType> - <Model> - Rev<N>`
                 （例：`Seakuda Functional Test - PCBA - 905051 - Rev1`），里面的 exe
-                仍叫 `Seakuda Functional Test.exe`。
+                仍叫 `Seakuda Functional Test.exe`。工程师包 `Seakuda Functional Test - Eng`
+                由 `build.bat eng` 单独生成（全部程序，见下文）。
                 包里的 `variant.ini` 写明 test_type / model / revision，由
                 `apps/SkSB_FT/variants.csv` + `build.bat ft` 生成；`config.ini` 只剩
                 数据库、设备、[ui] 与 [bench]。
@@ -165,10 +166,13 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                 所以旧号不同时带 `0x01` 并在结果里注明 `replaced '旧号'`。成败以
                 `0xB2`/`0xC0..` 回读为准——这颗 DSP 单次读偶发 `0x0000`/`0xFFFF`，
                 回读与读取都会自动重试；`0x1C` 那 22 字符（UPS 看到的那份）只记录不判定。
-                **工程师包就是 BTS**：`build.bat eng` 打出 `Seakuda BTS - Eng`（BTS 的 GUI，
-                自带 Manual / Configuration / Debug Mode，完全不连库）。构建时把 FT 树里
-                BTS 能跑的程序同步成它的 profile（`db/ops/sync_ft_programs.py`，读到不认识的
-                Action 就跳过并在构建日志里点名），所以台架跑的就是产线那张表。
+                **工程师包是 FT 自己的 engineer 包**：`build.bat eng`（兼容 `ft-eng`）打出
+                `Seakuda Functional Test - Eng`（入口 `main_eng.py`）。它和操作员站共用一套
+                FT 引擎与全部程序，但界面是独立的 PyQt5 工程师页面：Connection /
+                Configuration / Run / Status / Manual / History / Log，按钮与输入沿用原 BTS；
+                Run 页有 Debug Mode（From Step，每步暂停 Next / Stop / Exit Debug Mode），
+                完全不连库，每次运行写 `result\<serial>-<时间>.csv` 并追加 `result\history.csv`。
+                BTS 保留为独立工具（`build.bat bts`，`Battery Testing Software`）。
                 revision 按程序各自发号（台账 station = `ft-pcba-905051`），
                 `db/ops/register_revision.py <程序码> --release release\<包名>` 登记。
 

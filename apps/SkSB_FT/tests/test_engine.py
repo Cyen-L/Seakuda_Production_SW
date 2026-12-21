@@ -287,15 +287,15 @@ def write_program(rows, limits_rows=None):
 
 
 def run_program(rows, manager, limits_rows=None, metadata=None, prompter=None,
-                pause_each_step=False):
+                pause_each_step=False, pause_from_step=1):
     """Write a program, run it to completion and return the finished TestRun."""
     steps_path, limits_path = write_program(rows, limits_rows)
     return run_program_file(steps_path, manager, limits_path, metadata, prompter,
-                            pause_each_step)
+                            pause_each_step, pause_from_step)
 
 
 def run_program_file(steps_path, manager, limits_path=None, metadata=None,
-                     prompter=None, pause_each_step=False):
+                     prompter=None, pause_each_step=False, pause_from_step=1):
     """Run a step table that is already on disk."""
     steps, limits, _missing = loader.load_program(steps_path, limits_path)
 
@@ -309,6 +309,7 @@ def run_program_file(steps_path, manager, limits_path=None, metadata=None,
         on_wait=lambda _message: None,
         prompter=prompter,
         pause_each_step=pause_each_step,
+        pause_from_step=pause_from_step,
     )
     run_metadata = dict(metadata or {})
     # What station.py records: the step table the run came from. VISUAL_CHECK reads
@@ -893,6 +894,19 @@ class OperatorStepTests(unittest.TestCase):
         ], FakeManager(), prompter=prompter, pause_each_step=True)
         self.assertEqual(run.metadata["RunStatus"], "PASS")
         self.assertEqual(len(prompter.pause_messages), 1)
+
+    def test_debug_pause_from_step_holds_only_at_and_after_that_step(self):
+        prompter = FakePrompter(pauses=["next", "next"])
+        run = run_program([
+            "1,1,,SLEEP,0.01,,,RUN,,0,1,Wait,Wait",
+            "2,1,,SLEEP,0.01,,,RUN,,0,1,Wait,Wait",
+            "3,1,,SLEEP,0.01,,,RUN,,0,1,Wait,Wait",
+        ], FakeManager(), prompter=prompter, pause_each_step=True,
+            pause_from_step=2)
+        self.assertEqual(run.metadata["RunStatus"], "PASS")
+        self.assertEqual(len(prompter.pause_messages), 2)
+        self.assertIn("Step 2", prompter.pause_messages[0])
+        self.assertIn("Step 3", prompter.pause_messages[1])
 
 
 class HexFrameTests(unittest.TestCase):

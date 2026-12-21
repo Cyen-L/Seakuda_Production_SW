@@ -78,5 +78,5 @@ health_check_seconds = 5
 #
 # Put it back to true before the station goes into production: a station whose runs
 # are not recorded is not testing anything. There is no per-step pause here - that is
-# the engineer tool (Seakuda BTS - Eng), which has its own Debug Mode.
+# the FT engineer package (build.bat eng), which has its own Debug Mode.
 connection_check = true

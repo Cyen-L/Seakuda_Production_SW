@@ -4,11 +4,11 @@ setlocal
 rem ===========================================================================
 rem  Seakuda production line - build the workstation apps.
 rem
-rem    build.bat                      build every app (engineer package: Seakuda BTS - Eng) + the DB bundle
+rem    build.bat                      build every app (FT engineer package included) + the DB bundle
 rem    build.bat main|bs|pc|wd|bc|hp|bts   build a single app
 rem    build.bat ft                   build every FT operator variant in variants.csv
 rem    build.bat ft <type> <model>    build one FT operator variant (e.g. ft pcba 905051)
-rem    build.bat eng                  build the engineer package (Seakuda BTS - Eng)
+rem    build.bat eng                  build the FT engineer package (Seakuda Functional Test - Eng)
 rem    build.bat ft-eng               the old name for eng; builds the same package
 rem    build.bat db                 build only the DB deployment bundle
 rem
@@ -49,6 +49,7 @@ if /i "%WHICH%"=="all" (
     call :build SkSB_WD   "Seakuda Welding Data Tool"
     call :build SkSB_BC   "Seakuda BC Assembly"
     call :build SkSB_HP   "Seakuda HiPot Station"
+    call :build SkSB_FT   "Seakuda Functional Test - Eng" ENGINEER
 ) else if /i "%WHICH%"=="main" (
     call :build SkSB_Main "Seakuda Production DB Manager"
 ) else if /i "%WHICH%"=="bs" (
@@ -62,20 +63,18 @@ if /i "%WHICH%"=="all" (
 ) else if /i "%WHICH%"=="hp" (
     call :build SkSB_HP   "Seakuda HiPot Station"
 ) else if /i "%WHICH%"=="ft" (
-    rem FT is one package per unit model; the engineer package is the battery test
-    rem station (Seakuda BTS - Eng). Two flat ifs, not an if/else inside this block -
-    rem cmd mis-parses nesting here.
+    rem FT is one package per unit model; the engineer package is a separate build
+    rem target (build.bat eng). Two flat ifs, not an if/else inside this block - cmd
+    rem mis-parses nesting here.
     if "%~2"=="" call :build_ft_variants
     if not "%~2"=="" call :build_ft_one "%~2" "%~3"
     if errorlevel 1 exit /b 1
 ) else if /i "%WHICH%"=="eng" (
-    call :build BTS       "Seakuda BTS - Eng"
+    call :build SkSB_FT   "Seakuda Functional Test - Eng" ENGINEER
 ) else if /i "%WHICH%"=="ft-eng" (
-    rem The engineer package moved from FT to BTS on 2026-12-10; the old target name
-    rem still works so an old build script of yours does not silently build nothing.
-    call :build BTS       "Seakuda BTS - Eng"
+    call :build SkSB_FT   "Seakuda Functional Test - Eng" ENGINEER
 ) else if /i "%WHICH%"=="bts" (
-    call :build BTS       "Seakuda BTS - Eng"
+    call :build BTS       "Battery Testing Software"
 ) else if /i "%WHICH%"=="db" (
     call :build_db
 ) else (
@@ -86,7 +85,7 @@ if /i "%WHICH%"=="all" (
 rem The battery test station is built last, and only where its folder exists, so a
 rem checkout that does not carry apps\BTS still builds the other seven instead of
 rem stopping on a folder that is not there.
-if /i "%WHICH%"=="all" if exist "apps\BTS" call :build BTS "Seakuda BTS - Eng"
+if /i "%WHICH%"=="all" if exist "apps\BTS" call :build BTS "Battery Testing Software"
 if /i "%WHICH%"=="all" if not exist "apps\BTS" echo Skipping BTS - no apps\BTS folder.
 
 rem The deployment bundle for the two machines that are not stations. It has no
@@ -114,7 +113,8 @@ rem ===========================================================================
 rem  :build <AppFolder> <PrettyName> [FtTestType] [FtModel] [FtRevision]
 rem
 rem  The last three are FT only: one package per (test_type, model), named by
-rem  variants.csv. The engineer package is the battery test station, not FT.
+rem  variants.csv. FtTestType=ENGINEER selects the FT engineer package, which
+rem  carries every program and starts main_eng.py instead of main.py.
 rem ===========================================================================
 :build
 setlocal
@@ -123,6 +123,8 @@ set "PRETTY=%~2"
 set "FT_TYPE=%~3"
 set "FT_MODEL=%~4"
 set "FT_REV=%~5"
+set "ENTRY=main.py"
+if /i "%APP_DIR%"=="SkSB_FT" if /i "%FT_TYPE%"=="ENGINEER" set "ENTRY=main_eng.py"
 rem The release folder is the app name alone - no date. Rebuilding an app replaces the
 rem same folder, and version.txt inside it records the version and build date, so the
 rem station always runs release\<Name>\ instead of hunting for the newest dated one.
@@ -132,8 +134,8 @@ set "RELEASE_DIR=%ROOT%\release\%APPNAME%"
 rem The exe keeps the app's own name whatever the release folder is called. FT ships
 rem one package per program, and every one of them holds the same
 rem Seakuda Functional Test.exe; the folder, the title bar and variant.ini say which
-rem program and revision that copy is. The engineer package is the battery test
-rem station under a name that says who it is for, so its exe is still BTS's own.
+rem program and revision that copy is. The engineer package is also an FT release,
+rem starting main_eng.py instead of main.py.
 set "EXE_NAME=%PRETTY%"
 if /i "%APP_DIR%"=="SkSB_FT" set "EXE_NAME=Seakuda Functional Test"
 if /i "%APP_DIR%"=="BTS" set "EXE_NAME=Battery Testing Software"
@@ -204,12 +206,13 @@ if /i "%APP_DIR%"=="BTS" set "EXTRA=--hidden-import pyvisa --hidden-import EasyM
 
 rem FT is built per variant: one operator package, one program, one revision. The
 rem program and revision are written into variant.ini below, so a release cannot be
-rem flipped from the field. (The engineer package is the battery test station, built
-rem by "build.bat eng" - FT no longer carries an engineer mode.)
+rem flipped from the field. FtTestType=ENGINEER is the separate engineer package:
+rem every program, no database, main_eng.py.
 rem
 rem Flat if/goto rather than nested if-blocks: cmd mis-parses else-if chains inside a
 rem parenthesised block, and this guard must stop the build with a clear message.
 if /i not "%APP_DIR%"=="SkSB_FT" goto :build_guard_done
+if /i "%FT_TYPE%"=="ENGINEER" goto :build_guard_done
 if "%FT_TYPE%"=="" goto :guard_ft_incomplete
 if "%FT_MODEL%"=="" goto :guard_ft_incomplete
 if "%FT_REV%"=="" goto :guard_ft_incomplete
@@ -238,7 +241,7 @@ goto :build_guard_failed
 
 :guard_ft_debug_section
 echo ERROR: config.ini still has a [debug] section - FT has no database switch any more.
-echo        Remove [debug]; an engineer runs the battery test station instead.
+echo        Remove [debug]; an engineer runs the FT engineer package (build.bat eng) instead.
 goto :build_guard_failed
 
 :guard_ft_bench_section
@@ -289,7 +292,7 @@ if exist "%RELEASE_DIR%" (
 echo.
 echo ===== %APPNAME% =====
 echo Packaging %EXE_NAME%.exe with PyInstaller...
-"%PYTHON%" -m PyInstaller --name "%EXE_NAME%" --onedir --windowed --noconfirm --paths "%ROOT%" --add-data "%ROOT%\shared\data;shared\data" %EXTRA% main.py
+"%PYTHON%" -m PyInstaller --name "%EXE_NAME%" --onedir --windowed --noconfirm --paths "%ROOT%" --add-data "%ROOT%\shared\data;shared\data" %EXTRA% %ENTRY%
 if errorlevel 1 (
     echo PyInstaller failed for %APP_DIR%.
     popd
@@ -514,6 +517,7 @@ rem test program. A release carries exactly one program - its model folder (or i
 rem flat table) and the limits above it - so a station cannot run another model's
 rem program even if variant.ini is edited.
 :extra_ft
+if /i "%FT_TYPE%"=="ENGINEER" goto :extra_ft_engineer
 echo Creating an empty data folder...
 mkdir "%RELEASE_DIR%\data" 2>nul
 echo Resetting the activity log to its header row...
@@ -559,6 +563,20 @@ if exist "test_step\limits.csv" (
 )
 goto :extra_ft_common
 
+:extra_ft_engineer
+echo Creating an empty result folder...
+mkdir "%RELEASE_DIR%\result" 2>nul
+echo Writing variant.ini - engineer package...
+> "%RELEASE_DIR%\variant.ini" (
+    echo [build]
+    echo role = engineer
+)
+if not exist "%RELEASE_DIR%\variant.ini" exit /b 1
+echo Copying test_step - every program in this package...
+robocopy "test_step" "%RELEASE_DIR%\test_step" /E /XF *.psd /NFL /NDL /NJH /NJS /NP >nul
+if errorlevel 8 exit /b 1
+goto :extra_ft_common
+
 :extra_ft_common
 if exist "scripts" (
     echo Copying scripts - the files a SCRIPTING step runs...
@@ -576,20 +594,12 @@ if exist "config\flash_stream" (
 )
 exit /b 0
 
-rem Battery test station: ship the config\ folder (device list, step tables, DSP
-rem images) and the scripts\ folder a SCRIPTING step runs, and start with an empty
-rem results\ folder - the build machine's own test history stays out of the release,
-rem and the application appends history.csv there from its first run on.
+rem Battery test station: ship the config\ folder and the scripts\ folder a
+rem SCRIPTING step runs, and start with an empty results\ folder - the build
+rem machine's own test history stays out of the release.
 :extra_bts
 echo Copying config\ ...
 xcopy "config" "%RELEASE_DIR%\config\" /e /i /y /q
-if errorlevel 1 exit /b 1
-rem The FT tree is the one source for the test programs. Copy every program BTS can
-rem run into config\test_steps + config\limits as a profile, so the engineer runs the
-rem table the operator station will run instead of a second copy that drifts. A
-rem program that uses an Action BTS does not implement is skipped and named here.
-echo Syncing the FT programs BTS can run...
-"%PYTHON%" "%ROOT%\db\ops\sync_ft_programs.py" --ft "%ROOT%\apps\SkSB_FT" --release "%RELEASE_DIR%" --bts "%ROOT%\apps\BTS"
 if errorlevel 1 exit /b 1
 if exist "scripts" (
     echo Copying scripts\ ...

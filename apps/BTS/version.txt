@@ -3,12 +3,10 @@ VERSION = 1.1.0
 
 Changelog（新的在上）
 --------------------
-1.1.0  2026-12-18
-  - 本应用就是工程师包：build.bat eng 打出 "Seakuda BTS - Eng"（exe 仍叫
-    Battery Testing Software.exe），保留 Manual / Configuration / Debug Mode，
-    完全不连库。
-  - 构建时把 FT 树里能跑的程序同步成 profile（config/test_steps/<Type>-<Model>.csv
-    + config/limits/<Type>-<Model>.csv，由 db/ops/sync_ft_programs.py 生成），
-    台架与产线用同一张表；读不懂的 Action 跳过并在构建日志点名。
+1.1.0  2026-12-21
+  - 加入 HEX2BYTE、MCP_READ_DSP、DSP_WRITE_SERIAL / DSP_READ_SERIAL 与原始字节
+    WRITE 路径（app/services/dsp_sn.py，MCP 读写走 read_bytes/write_bytes）。
+  - 保持独立工具定位：build.bat bts 打出 Battery Testing Software；工程师包已
+    回到 Seakuda Functional Test 的 engineer build（main_eng.py）。
 1.0.0  2026-11-06
   - 开始记录版本；此前的改动见 git log -- apps/BTS。

@@ -265,7 +265,7 @@ class TestRunner:
     SAFETY_A_BITS = {"CUV": 2, "COV": 3, "OCC": 4, "OCD1": 5, "OCD2": 6, "SCD": 7}
 
     def __init__(self, device_manager, log_fn, on_step, on_progress, on_finished,
-                 on_wait=None, prompter=None, pause_each_step=False):
+                 on_wait=None, prompter=None, pause_each_step=False, pause_from_step=1):
         self.device_manager = device_manager
         self._log = log_fn
         self._on_step = on_step
@@ -276,6 +276,8 @@ class TestRunner:
         # Debug only: stop after every step and wait for the operator. Cleared by
         # "continue" in the pause dialog, for the rest of this run.
         self._pause_each_step = bool(pause_each_step)
+        # Debug Mode "From Step": the first step number that pauses after it runs.
+        self._pause_from_step = max(1, int(pause_from_step or 1))
 
         self._active_run = None
         self._limits = {}
@@ -3128,6 +3130,8 @@ class TestRunner:
     def _pause_after_step(self, step_result):
         """Debug only: hold the run after a step until the operator says to go on."""
         if not self._pause_each_step:
+            return
+        if step_result.step_number < self._pause_from_step:
             return
         message = (f"Step {step_result.step_number} finished: {step_result.result}."
                    + (f"\n{step_result.test_item}" if step_result.test_item else ""))

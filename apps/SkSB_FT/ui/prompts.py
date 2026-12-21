@@ -579,12 +579,18 @@ class _PauseDialog(_QuestionDialog):
     """Debug step-through: the run is holding after a step until this is answered."""
 
     def __init__(self, message, parent=None):
-        super().__init__("Debug - paused after a step", parent)
+        super().__init__("Debug Pause", parent)
         self.add_message(message)
-        self.add_notice("Next step holds again after the following step. "
-                        "Continue does not hold again in this run.")
-        self.add_buttons(
-            ("Stop run", FAIL_BUTTON_STYLE, lambda: self.done(_ANSWER_STOP)),
-            ("Continue to end", "", lambda: self.done(_ANSWER_CONTINUE)),
-            ("Next step", PASS_BUTTON_STYLE, lambda: self.done(QDialog.Accepted)),
-        )
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        next_btn = QPushButton("Next")
+        next_btn.clicked.connect(self.accept)
+        row.addWidget(next_btn)
+        row.addStretch(1)
+        stop_btn = QPushButton("Stop")
+        stop_btn.clicked.connect(lambda: self.done(_ANSWER_STOP))
+        row.addWidget(stop_btn)
+        exit_btn = QPushButton("Exit Debug Mode")
+        exit_btn.clicked.connect(lambda: self.done(_ANSWER_CONTINUE))
+        row.addWidget(exit_btn)
+        self._layout.addLayout(row)

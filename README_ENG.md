@@ -155,8 +155,10 @@ Seakuda_Production_SW/            (monorepo; the root directory is the git repos
                 test_type, and the **folder** is named
                 `Seakuda Functional Test - <TestType> - <Model> - Rev<N>`
                 (e.g. `Seakuda Functional Test - PCBA - 905051 - Rev1`); the exe inside is still
-                called `Seakuda Functional Test.exe`. The engineer package is Seakuda BTS - Eng
-                (`build.bat eng`), which runs the same step tables without a database at all.
+                called `Seakuda Functional Test.exe`. The engineer package is
+                `Seakuda Functional Test - Eng` (`build.bat eng` / `ft-eng`), an FT release
+                with every program; it shares the FT engine but has its own PyQt5 engineer
+                window (see below).
                 The package's `variant.ini` states test_type / model / revision, generated
                 from `apps/SkSB_FT/variants.csv` + `build.bat ft`; `config.ini` now only contains
                 database, devices and [ui]/[bench].
@@ -218,12 +220,14 @@ Seakuda_Production_SW/            (monorepo; the root directory is the git repos
                 read-back — this DSP occasionally returns `0x0000`/`0xFFFF` on a single read, so both
                 read-back and reads are retried automatically; the 22 characters at `0x1C` (the copy
                 UPS sees) are logged only, not judged.
-                **The engineer package is Seakuda BTS - Eng** (`build.bat eng`): BTS's own GUI,
-                with its Manual and Configuration pages and Debug Mode, and no database at all.
-                At build time the FT programs BTS can run are synced into its profile
-                (`db/ops/sync_ft_programs.py`; a program using an Action BTS does not implement is
-                skipped and named in the build log), so the bench runs the same table as the line.
-                FT itself carries no engineer mode.
+                **The engineer package is FT's own engineer build** (`build.bat eng`, also
+                `ft-eng`): `Seakuda Functional Test - Eng` starts `main_eng.py` — the same FT
+                engine and every program, with a separate PyQt5 engineer window whose pages and
+                controls follow BTS: Connection / Configuration / Run / Status / Manual /
+                History / Log. Run has Debug Mode (From Step; pauses with Next / Stop / Exit
+                Debug Mode), and there is no database at all: each run writes
+                `result\<serial>-<time>.csv` and appends `result\history.csv`. BTS stays an
+                independent tool (`build.bat bts`, `Battery Testing Software`).
                 Revisions are numbered per program (ledger station = `ft-pcba-905051`);
                 register with `db/ops/register_revision.py <program code> --release release\<package name>`.
 

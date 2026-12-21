@@ -1,8 +1,18 @@
 SkSB_FT - Seakuda Functional Test
-VERSION = 1.2.0
+VERSION = 1.3.0
 
 Changelog（新的在上）
 --------------------
+1.3.0  2026-12-21
+  - 工程师包回到 FT，但界面仍是独立的：build.bat eng / ft-eng 打出
+    Seakuda Functional Test - Eng（入口 main_eng.py），沿用原 BTS 的 7 页
+    （Connection / Configuration / Run / Status / Manual / History / Log）与
+    按钮输入（PyQt5），共用 FT 引擎与全部程序、完全不连库，结果落 result\
+    并追加 result\history.csv。
+  - runner 支持 Debug Mode 的 From Step（pause_from_step），逐步暂停对话框
+    按钮为 Next / Stop / Exit Debug Mode。
+  - BTS 恢复为独立工具（build.bat bts，Battery Testing Software），不再打
+    engineer 包、不再同步 FT 程序。
 1.2.0  2026-12-18
   - 工程师包换回 BTS 的 GUI：build.bat eng 打出 "Seakuda BTS - Eng"（BTS 自带
     Manual / Configuration / Debug Mode，完全不连库）。FT 不再有 engineer 模式，

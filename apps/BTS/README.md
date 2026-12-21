@@ -4,25 +4,6 @@ Desktop traceability and automated test execution application built with Tkinter
 
 For day-to-day production usage, see the operator guide: [README-OPERATOR.md](README-OPERATOR.md)
 
-## This build is the engineer package
-
-Since 2026-12-18 the engineer package on the bench IS this application, released as
-`Seakuda BTS - Eng` (`build.bat eng`). It keeps the Manual and Configuration pages
-and Debug Mode, runs with no database at all, and is the only place a rig is brought
-up by hand. Seakuda Functional Test is the operator station and carries no engineer
-mode of its own.
-
-`build.bat` also writes a profile for every FT program this runner can execute:
-
-    config/test_steps/<Type>-<Model>.csv
-    config/limits/<Type>-<Model>.csv
-
-They are generated from `apps/SkSB_FT/test_step` at build time by
-`db/ops/sync_ft_programs.py`, so the bench runs the same step table the station will
-run instead of a second copy that drifts. A program that uses an Action this runner
-does not implement is skipped, and the build log names the program and the missing
-Actions - a profile that cannot load is never shipped.
-
 ## Table Of Contents
 - [Overview](#overview)
 - [Quick Start](#quick-start)

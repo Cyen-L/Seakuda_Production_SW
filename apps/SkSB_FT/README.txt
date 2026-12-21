@@ -33,9 +33,11 @@ apps\SkSB_FT\variants.csv is the list of what gets released:
     build.bat                        (no argument) also builds the engineer package
 
 A package carries exactly one program - its model folder, the limits above it and
-the pictures - and writes results to ft_result. The bench has its own tool: the
-engineer package is Seakuda BTS - Eng (build.bat eng), which runs the same step
-tables without a database at all. FT carries no engineer mode.
+the pictures - and writes results to ft_result. The engineer package is also an FT
+release, built by `build.bat eng` (or `ft-eng`): Seakuda Functional Test - Eng
+starts main_eng.py, carries every program and never opens a database. Its PyQt5
+window is laid out page for page like the old BTS bench tool (Connection,
+Configuration, Run, Status, Manual, History, Log) and runs this same FT engine.
 
 A station with `[bench] connection_check = false` is being debugged on the bench:
 it takes the operator and the serial on trust and keeps its runs in result\
@@ -682,12 +684,13 @@ A rig being brought up needs a run that is not a production record. Two ways:
     production: a station whose runs are not recorded is not testing anything.
     With the switch off the station also has no database at all: no employee list,
     no unit lookup, no upload queue and no flush timer.
-  * the engineer package, Seakuda BTS - Eng (build.bat eng) - BTS's own GUI, with
-    the Manual and Configuration pages, its Debug Mode, and no database at all. It
-    ships a profile for every FT program BTS can run, generated from this tree at
-    build time, so the bench runs the same step table the station will run. A
-    program that uses an Action BTS does not implement is skipped and named at
-    build time.
+  * the engineer package, Seakuda Functional Test - Eng (build.bat eng / ft-eng) -
+    the same FT engine and every program, with its own PyQt5 engineer window: the
+    seven pages Connection / Configuration / Run / Status / Manual / History / Log,
+    the BTS controls and the BTS Debug Mode (checkbox + From Step, pausing with
+    Next / Stop / Exit Debug Mode), and no database at all. Configuration picks any
+    program in test_step\; every run keeps result\<serial>-<time>.csv and appends
+    result\history.csv. BTS itself stays an independent tool (build.bat bts).
 
 `[bench]` is read by every build. It has nothing to do with the ledger's revision:
 a bench run is still stamped with the revision it was made under, it just is not
@@ -733,7 +736,7 @@ From the repository root:
 
     build.bat ft                 every variant in apps\SkSB_FT\variants.csv
     build.bat ft pcba 905051     one variant
-    build.bat eng                the engineer package (Seakuda BTS - Eng)
+    build.bat eng                the engineer package (Seakuda Functional Test - Eng)
     build.bat                    every app (engineer package included)
 
 Each release lands in release\<release name>\ (e.g.
