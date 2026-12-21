@@ -9,6 +9,7 @@ import csv
 import os
 import sys
 import tempfile
+import threading
 
 import psycopg2
 from psycopg2.extras import execute_values
@@ -42,6 +43,7 @@ EMPLOYEE_CACHE = 'employee.csv'
 EMPLOYEE_CACHE_HEADER = ['id', 'name']
 ITEM_CACHE = 'item.csv'
 ITEM_CACHE_HEADER = ['id', 'serial', 'model_id', 'model_name', 'work_order_id']
+_CACHE_LOCK = threading.RLock()
 
 
 def _cache_path(name):
@@ -49,31 +51,33 @@ def _cache_path(name):
 
 
 def _write_cache(name, header, rows):
-    folder = paths.data_dir()
-    os.makedirs(folder, exist_ok=True)
-    fd, tmp_path = tempfile.mkstemp(dir=str(folder), suffix='.tmp')
-    try:
-        with os.fdopen(fd, 'w', newline='', encoding='utf-8') as handle:
-            writer = csv.DictWriter(handle, fieldnames=header)
-            writer.writeheader()
-            for row in rows:
-                writer.writerow({key: '' if row.get(key) is None else row.get(key)
-                                 for key in header})
-        os.replace(tmp_path, str(_cache_path(name)))
-    except Exception:
+    with _CACHE_LOCK:
+        folder = paths.data_dir()
+        os.makedirs(folder, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(dir=str(folder), suffix='.tmp')
         try:
-            os.remove(tmp_path)
-        except OSError:
-            pass
-        raise
+            with os.fdopen(fd, 'w', newline='', encoding='utf-8') as handle:
+                writer = csv.DictWriter(handle, fieldnames=header)
+                writer.writeheader()
+                for row in rows:
+                    writer.writerow({key: '' if row.get(key) is None else row.get(key)
+                                     for key in header})
+            os.replace(tmp_path, str(_cache_path(name)))
+        except Exception:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+            raise
 
 
 def _read_cache(name):
-    try:
-        with open(_cache_path(name), 'r', newline='', encoding='utf-8') as handle:
-            return list(csv.DictReader(handle))
-    except (OSError, csv.Error):
-        return []
+    with _CACHE_LOCK:
+        try:
+            with open(_cache_path(name), 'r', newline='', encoding='utf-8') as handle:
+                return list(csv.DictReader(handle))
+        except (OSError, csv.Error):
+            return []
 
 
 def sync_cache():
