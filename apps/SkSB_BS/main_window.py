@@ -89,7 +89,7 @@ class MainWindow(QMainWindow):
         self.queue_timer.start(self.QUEUE_FLUSH_MS)
 
         # Log the application start event
-        self.log_event("Application", "Started", "AT526B Battery Tester V1.0")
+        self.log_event("Application", "Started", "AT526B Battery Tester V1.1")
 
     def log_event(self, category, event, details=""):
         """
