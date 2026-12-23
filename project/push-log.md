@@ -5,6 +5,20 @@
 
 ---
 
+## 2026-12-23 14:08 — origin/main `7883012..ab6473b`（5 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `ab6473b` | 按 `SkSB_BS.docx` 的版式整份重做 `User Manual/SkSB_PC.docx`（9 章 / 8 表 / 10 图 / 20 页）：界面描述按草稿的 10 张截图写（CHECKING / PASS 角标、错极性红圈加电芯名、缺电芯黄色 ?、`Expected N packs, detected M`），流程、11 项开机校验、强制放行、离线队列、Log 与 28 行排障表按 SkSB_PC 代码补全，页脚与文档标题改为 SkSB-PC；原草稿未删，备份留在 `.qwen\tmp\SkSB_PC.before-rebuild.docx` |
+| `e5517c9` | 收尾 BS 手册其余校正（§7 表头大小写、Stop 与连接丢失提示、DISCONNECTED 状态、变异性失败提示等） |
+| `24e75a3` | 对照 V1.1 站修正 `SkSB_BS.docx` 其余条目 |
+| `c53ade7` | `apps/SkSB_BS/README.txt` 与新 V1.1 站对齐（版本号、tab_history 列注释、Record 页字段与状态文字、离线文件说明） |
+| `507c340` | SkSB_BS 启动日志改记 V1.1 |
+
+验证：Word 只读打开 `SkSB_PC.docx` 20 页 / 344 段 / 8 表 / 10 图，包结构检查 0 错；`SkSB_BS.docx` 17 页 / 8 表；BS 的 `test_test_session.py` / `test_offline_store.py` 两轮均 `ALL TESTS PASSED`。纯文档与一条日志字符串改动，未涉及 SkSB_PC 代码。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/variant.ini`、`apps/SkSB_FT/test_step/functional/902051/limits.csv`。
+
 ## 2026-12-23 11:31 — origin/main `1d6c6e2..763f033`（1 个提交）
 
 | 提交 | 内容 |
