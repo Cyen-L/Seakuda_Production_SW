@@ -1,5 +1,8 @@
 # tab_tools.py
-"""File actions: the supplier's PCBA logs in, and FT results out.
+"""File actions: FT step logs in, and station results out.
+
+Import accepts only FT results, because PCBA runs are FT results too (test_type PCBA).
+Export covers all five stations: BS, WD, PC, FT and HP.
 
 They sit apart from the Create page because neither one creates a single guided
 record: an import writes many rows from a folder of CSVs and an export only reads.
@@ -12,10 +15,10 @@ from pathlib import Path
 from PyQt5.QtCore import QDate, pyqtSignal
 from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDateEdit, QDialog,
                              QDialogButtonBox, QFileDialog, QFormLayout,
-                             QInputDialog, QLabel, QMessageBox, QPushButton,
-                             QVBoxLayout, QWidget)
+                             QHBoxLayout, QInputDialog, QLabel, QMessageBox,
+                             QPushButton, QVBoxLayout, QWidget)
 
-from database import (fetch_ft_models, fetch_ft_test_types, fetch_table_data,
+from database import (fetch_ft_test_types, fetch_result_models, fetch_table_data,
                       fetch_work_orders, get_column_info, get_primary_keys,
                       get_user_tables)
 from paths import APP_DIR
@@ -25,25 +28,39 @@ import ft_export
 import pcba_import
 
 
-class FTExportDialog(QDialog):
+class ExportResultDialog(QDialog):
     """Which runs to export, narrowed one level at a time.
 
-    The filters are a chain: work order, then the models that work order actually holds,
-    then the test types those runs recorded. A level is only usable once the level above
-    it names something - "(all ...)" counts as naming something, an empty box does not -
-    so the lists never offer a combination the database has no rows for. The work order
-    box therefore starts unselected: opening the dialog narrows nothing, and clicking OK
-    with it untouched exports everything. The date range is off by default for the same
-    reason, one CSV per test.
+    The stations are checkboxes: BS, WD, PC, FT and HP. The filters are a chain: work
+    order, then the models that order actually holds in the ticked stations, then the
+    test types FT recorded (FT only - the other stations have no test type). A level is
+    only usable once the level above it names something - "(all ...)" counts as naming
+    something, an empty box does not - so the lists never offer a combination the
+    database has no rows for. The work order box starts unselected: opening the dialog
+    narrows nothing, and clicking OK with it untouched exports everything. The date
+    range is off by default for the same reason, one CSV per test.
     """
 
     def __init__(self, work_orders, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Export FT results")
-        self.setMinimumWidth(440)
+        self.setWindowTitle("Export Result")
+        self.setMinimumWidth(460)
         layout = QVBoxLayout()
 
         form = QFormLayout()
+        stations_widget = QWidget()
+        stations_row = QHBoxLayout(stations_widget)
+        stations_row.setContentsMargins(0, 0, 0, 0)
+        self.station_ticks = {}
+        for station in ft_export.STATION_ORDER:
+            tick = QCheckBox(station)
+            tick.setChecked(True)
+            tick.toggled.connect(self._station_changed)
+            stations_row.addWidget(tick)
+            self.station_ticks[station] = tick
+        stations_row.addStretch()
+        form.addRow("Stations:", stations_widget)
+
         self.work_order_combo = QComboBox()
         self.work_order_combo.setPlaceholderText("Select work order")
         self.work_order_combo.addItem("(all work orders)", None)
@@ -78,13 +95,13 @@ class FTExportDialog(QDialog):
 
         form.addRow("Work order:", self.work_order_combo)
         form.addRow("Product:", self.product_combo)
-        form.addRow("Test type:", self.test_type_combo)
+        form.addRow("Test type (FT):", self.test_type_combo)
         form.addRow("Limit by production date", self.date_tick)
         form.addRow("Produced from:", self.start_edit)
         form.addRow("Produced to:", self.end_edit)
         layout.addLayout(form)
-        layout.addWidget(QLabel("One CSV per test, named <serial>_<tested at>.csv, in a "
-                                "new export_<date>_<time> folder."))
+        layout.addWidget(QLabel("One CSV per test, <serial>_<tested at>.csv under the "
+                                "station's folder in a new export_<date>_<time> folder."))
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept)
@@ -110,28 +127,44 @@ class FTExportDialog(QDialog):
         finally:
             combo.blockSignals(previous)
 
+    def _selected_stations(self):
+        return tuple(station for station in ft_export.STATION_ORDER
+                     if self.station_ticks[station].isChecked())
+
+    def _station_changed(self, *_args):
+        """Ticking a station changes which models are on offer and whether test type applies."""
+        self._work_order_changed()
+
     def _work_order_changed(self, _index=None):
-        """The products on offer are the ones this work order holds FT runs for."""
+        """The products on offer are the ones this order holds runs for in the ticked stations."""
         chosen = self.work_order_combo.currentIndex() >= 0
         work_order_id = self.work_order_combo.currentData()
+        stations = self._selected_stations()
         models = []
-        if chosen:
+        if chosen and stations:
             try:
-                models = fetch_ft_models(work_order_id)
+                models = fetch_result_models(work_order_id, stations)
             except Exception as exc:
                 QMessageBox.critical(self, "Error", str(exc))
+        previous = self.product_combo.currentData()
         self._fill(self.product_combo, "(all products)", models if chosen else None,
                    lambda model: (f"{model[0]}  {model[1]}  [{model[2]}]", model[0]))
-        self.product_combo.setCurrentIndex(0 if chosen else -1)
+        if chosen:
+            index = self.product_combo.findData(previous) if previous is not None else 0
+            self.product_combo.setCurrentIndex(index if index >= 0 else 0)
+        else:
+            self.product_combo.setCurrentIndex(-1)
         self.product_combo.setEnabled(chosen)
         self._product_changed()
 
     def _product_changed(self, _index=None):
-        """The test types on offer are the ones recorded for that model in that order."""
-        chosen = self.product_combo.currentIndex() >= 0
+        """The test types on offer are the ones FT recorded for that model in that order."""
+        ft_selected = self.station_ticks['FT'].isChecked()
+        chosen = ft_selected and self.product_combo.currentIndex() >= 0
         work_order_id = (self.work_order_combo.currentData()
                          if self.work_order_combo.currentIndex() >= 0 else None)
-        model_id = self.product_combo.currentData() if chosen else None
+        model_id = (self.product_combo.currentData()
+                    if self.product_combo.currentIndex() >= 0 else None)
         test_types = []
         if chosen:
             try:
@@ -151,21 +184,27 @@ class FTExportDialog(QDialog):
         self.end_edit.setEnabled(ticked)
 
     def collect(self):
-        """(start, end, work order id, model id, test type); None means no limit."""
+        """(start, end, work order, model, test type, stations); None means no limit."""
         start = end = None
         if self.date_tick.isChecked():
             start = self.start_edit.date().toPyDate()
             end = self.end_edit.date().toPyDate()
             ft_export.check_range(start, end)
+        test_type = (self.test_type_combo.currentData()
+                     if self.station_ticks['FT'].isChecked() else None)
         return (start, end, self.work_order_combo.currentData(),
-                self.product_combo.currentData(), self.test_type_combo.currentData())
+                self.product_combo.currentData(), test_type,
+                self._selected_stations())
 
     def accept(self):
         """Keep the dialog open while the date range is impossible."""
         try:
             self.collect()
         except ValueError as e:
-            QMessageBox.warning(self, "Export FT results", str(e))
+            QMessageBox.warning(self, "Export Result", str(e))
+            return
+        if not self._selected_stations():
+            QMessageBox.warning(self, "Export Result", "Choose at least one station.")
             return
         super().accept()
 
@@ -180,11 +219,13 @@ class ToolsTab(QWidget):
         layout = QVBoxLayout()
         layout.addWidget(QLabel("File actions. An import writes many records from a "
                                 "folder of files; an export only reads."))
-        import_btn = QPushButton("Import PCBA results...")
-        import_btn.clicked.connect(self.import_pcba_results)
+        import_btn = QPushButton("Import FT results...")
+        import_btn.setToolTip("Import FT step-log CSVs (PCBA runs are FT results too)")
+        import_btn.clicked.connect(self.import_ft_results)
         layout.addWidget(import_btn)
-        export_btn = QPushButton("Export FT results...")
-        export_btn.clicked.connect(self.export_ft_results)
+        export_btn = QPushButton("Export Result...")
+        export_btn.setToolTip("Export BS / WD / PC / FT / HP test results as CSV files")
+        export_btn.clicked.connect(self.export_results)
         layout.addWidget(export_btn)
         table_btn = QPushButton("Export table...")
         table_btn.setToolTip("Write every row of one table to a CSV file, page by page")
@@ -253,16 +294,16 @@ class ToolsTab(QWidget):
                     break
         return total
 
-    def import_pcba_results(self):
-        """Import the step logs the supplier sends back with the boards."""
+    def import_ft_results(self):
+        """Import FT step logs (PCBA runs are FT results too; supplier files)."""
         folder = QFileDialog.getExistingDirectory(
-            self, "Choose the folder holding the supplier's PCBA CSVs",
-            last_dir('import_pcba'))
+            self, "Choose the folder holding the FT step-log CSVs",
+            last_dir('import_ft'))
         if not folder:
             return
-        remember_dir('import_pcba', folder)
+        remember_dir('import_ft', folder)
         operator, accepted = QInputDialog.getText(
-            self, "Import PCBA results",
+            self, "Import FT results",
             "Operator (written to item.registered_by and ft_result.employee_id):",
             text=default_operator())
         if not accepted:
@@ -271,15 +312,15 @@ class ToolsTab(QWidget):
         try:
             summary = pcba_import.import_runs(folder, operator)
         except Exception as exc:
-            self.log_signal.emit("Error", "PCBA import failed", str(exc))
+            self.log_signal.emit("Error", "FT import failed", str(exc))
             QMessageBox.critical(self, "Import failed", str(exc))
             return
 
         for name, why in summary['failed']:
-            self.log_signal.emit("PCBA import", "Refused", f"{name}: {why}")
+            self.log_signal.emit("FT import", "Refused", f"{name}: {why}")
         counts = f"{len(summary['imported'])} run(s), {summary['details']} step row(s)"
         self.log_signal.emit(
-            "PCBA import", "Finished",
+            "FT import", "Finished",
             f"{counts}; skipped {len(summary['skipped'])}, refused "
             f"{len(summary['failed'])}, operator {operator}, folder {folder}")
 
@@ -292,35 +333,39 @@ class ToolsTab(QWidget):
                 message += f"\n{name}: {why}"
             if len(summary['failed']) > 10:
                 message += f"\n... and {len(summary['failed']) - 10} more (see the Log page)"
-        QMessageBox.information(self, "PCBA import", message)
+        QMessageBox.information(self, "FT import", message)
 
-    def export_ft_results(self):
-        """Every matching FT test as its own CSV, in a new dated folder."""
+    def export_results(self):
+        """Every matching run of the ticked stations as one CSV per test."""
         try:
             work_orders = fetch_work_orders()
         except Exception as exc:
             QMessageBox.critical(self, "Error", str(exc))
             return
 
-        dialog = FTExportDialog(work_orders, self)
+        dialog = ExportResultDialog(work_orders, self)
         if not dialog.exec_():
             return
-        start, end, work_order_id, model_id, test_type = dialog.collect()
+        start, end, work_order_id, model_id, test_type, stations = dialog.collect()
 
         try:
             summary = ft_export.export(APP_DIR, start, end, work_order_id, model_id,
-                                       test_type)
+                                       test_type, stations=stations)
         except Exception as exc:
-            self.log_signal.emit("Error", "FT export failed", str(exc))
+            self.log_signal.emit("Error", "Result export failed", str(exc))
             QMessageBox.critical(self, "Export failed", str(exc))
             return
 
+        station_parts = ', '.join(
+            f"{station}: {info['runs']} run(s), {info['rows']} row(s)"
+            for station, info in summary['per_station'].items())
         self.log_signal.emit(
-            "FT export", "Finished",
-            f"{summary['runs']} run(s), {summary['steps']} step row(s), "
+            "Result export", "Finished",
+            f"{summary['runs']} run(s), {summary['steps']} row(s) ({station_parts}); "
             f"work order {work_order_id or 'any'}, product {model_id or 'any'}, "
             f"test type {test_type or 'any'}, folder {summary['folder']}")
         QMessageBox.information(
-            self, "FT export",
-            f"Exported {summary['runs']} run(s) and {summary['steps']} step row(s),\n"
+            self, "Export Result",
+            f"Exported {summary['runs']} run(s) and {summary['steps']} row(s),\n"
+            f"{station_parts}\n"
             f"one CSV per test, to:\n{summary['folder']}")

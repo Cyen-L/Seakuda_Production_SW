@@ -37,10 +37,11 @@ TEST_TYPES = {
 }
 
 CALLS = []
+ALL_STATIONS = ('BS', 'WD', 'PC', 'FT', 'HP')
 
 
-def fake_models(work_order_id=None):
-    CALLS.append(('models', work_order_id))
+def fake_models(work_order_id=None, stations=ALL_STATIONS):
+    CALLS.append(('models', work_order_id, tuple(stations)))
     return MODELS[work_order_id]
 
 
@@ -49,13 +50,13 @@ def fake_test_types(work_order_id=None, model_id=None):
     return TEST_TYPES[(work_order_id, model_id)]
 
 
-tab_tools.fetch_ft_models = fake_models
+tab_tools.fetch_result_models = fake_models
 tab_tools.fetch_ft_test_types = fake_test_types
 
 
 def dialog():
     CALLS.clear()
-    return tab_tools.FTExportDialog(WORK_ORDERS)
+    return tab_tools.ExportResultDialog(WORK_ORDERS)
 
 
 def texts(combo):
@@ -71,7 +72,9 @@ def test_only_the_work_order_is_usable_at_first_and_nothing_is_chosen():
     assert not d.test_type_combo.isEnabled()
     assert d.product_combo.count() == 0
     assert d.test_type_combo.count() == 0
-    assert d.collect() == (None, None, None, None, None)
+    assert d.collect() == (None, None, None, None, None, ALL_STATIONS)
+    # Every station starts ticked so one OK exports them all; unticking narrows it.
+    assert d._selected_stations() == ALL_STATIONS
     # Opening the dialog asks the database nothing: nothing is being narrowed yet.
     assert CALLS == [], CALLS
 
@@ -83,12 +86,12 @@ def test_picking_a_work_order_offers_its_models_then_its_test_types():
     assert d.product_combo.isEnabled()
     assert d.product_combo.currentIndex() == 0
     assert texts(d.product_combo) == ['(all products)', '905021  48V Battery  [product]']
-    assert ('models', 'MRF-26-11-002') in CALLS, CALLS
+    assert ('models', 'MRF-26-11-002', ALL_STATIONS) in CALLS, CALLS
 
     assert d.test_type_combo.isEnabled()
     assert texts(d.test_type_combo) == ['(all test types)', 'Functional', 'PCBA']
     assert ('types', 'MRF-26-11-002', None) in CALLS, CALLS
-    assert d.collect() == (None, None, 'MRF-26-11-002', None, None)
+    assert d.collect() == (None, None, 'MRF-26-11-002', None, None, ALL_STATIONS)
 
 
 def test_picking_a_model_narrows_the_test_types_to_that_model():
@@ -98,7 +101,7 @@ def test_picking_a_model_narrows_the_test_types_to_that_model():
 
     assert texts(d.test_type_combo) == ['(all test types)', 'Functional']
     assert ('types', 'MRF-26-11-002', '905021') in CALLS, CALLS
-    assert d.collect() == (None, None, 'MRF-26-11-002', '905021', None)
+    assert d.collect() == (None, None, 'MRF-26-11-002', '905021', None, ALL_STATIONS)
 
 
 def test_the_narrowest_choice_is_what_collect_returns():
@@ -107,7 +110,8 @@ def test_the_narrowest_choice_is_what_collect_returns():
     d.product_combo.setCurrentIndex(1)
     d.test_type_combo.setCurrentIndex(1)
 
-    assert d.collect() == (None, None, 'MRF-26-11-002', '905021', 'Functional')
+    assert d.collect() == (None, None, 'MRF-26-11-002', '905021', 'Functional',
+                           ALL_STATIONS)
 
 
 def test_another_work_order_rebuilds_both_lists():
@@ -121,7 +125,7 @@ def test_another_work_order_rebuilds_both_lists():
     assert texts(d.product_combo) == ['(all products)', '410141  PCBA (LCD)  [part]']
     assert d.product_combo.currentIndex() == 0
     assert texts(d.test_type_combo) == ['(all test types)', 'PCBA']
-    assert d.collect() == (None, None, 'MRF-26-12-001', None, None)
+    assert d.collect() == (None, None, 'MRF-26-12-001', None, None, ALL_STATIONS)
 
 
 def test_all_work_orders_offers_every_model_including_the_boards():
@@ -134,7 +138,23 @@ def test_all_work_orders_offers_every_model_including_the_boards():
     assert texts(d.product_combo) == ['(all products)', '410141  PCBA (LCD)  [part]',
                                       '905021  48V Battery  [product]']
     assert texts(d.test_type_combo) == ['(all test types)', 'Functional', 'PCBA']
-    assert d.collect() == (None, None, None, None, None)
+    assert d.collect() == (None, None, None, None, None, ALL_STATIONS)
+
+
+def test_unticking_stations_narrows_the_export_and_hides_test_type():
+    d = dialog()
+    d.work_order_combo.setCurrentIndex(1)
+    d.product_combo.setCurrentIndex(1)
+    assert d.test_type_combo.isEnabled()
+
+    d.station_ticks['FT'].setChecked(False)
+    assert not d.test_type_combo.isEnabled()
+    assert d.collect()[4] is None
+    assert d.collect()[5] == ('BS', 'WD', 'PC', 'HP')
+    assert ('models', 'MRF-26-11-002', ('BS', 'WD', 'PC', 'HP')) in CALLS, CALLS
+
+    d.station_ticks['BS'].setChecked(False)
+    assert d._selected_stations() == ('WD', 'PC', 'HP')
 
 
 def test_the_date_range_is_optional_and_still_checked():
@@ -163,5 +183,6 @@ if __name__ == '__main__':
     test_the_narrowest_choice_is_what_collect_returns()
     test_another_work_order_rebuilds_both_lists()
     test_all_work_orders_offers_every_model_including_the_boards()
+    test_unticking_stations_narrows_the_export_and_hides_test_type()
     test_the_date_range_is_optional_and_still_checked()
     print('ALL TESTS PASSED')

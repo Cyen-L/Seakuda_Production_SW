@@ -931,6 +931,46 @@ def fetch_ft_models(work_order_id=None):
         conn.close()
 
 
+STATION_MODEL_SOURCES = {
+    'BS': ('bs_result', 'battery_id'),
+    'PC': ('pc_result', 'battery_id'),
+    'WD': ('wd_result', 'battery_id'),
+    'FT': ('ft_result', 'item_id'),
+    'HP': ('hp_result', 'product_serial'),
+}
+
+
+def fetch_result_models(work_order_id=None, stations=('FT',)):
+    """Models that have runs in the selected stations, optionally for one work order.
+
+    Unlike fetch_ft_models this looks at every station asked for, so an export that
+    includes BS or HP still offers the models those stations actually tested.
+    """
+    queries = []
+    for station in stations:
+        table, link = STATION_MODEL_SOURCES[station]
+        join_item = ('JOIN item i ON i.id = r.item_id'
+                     if link == 'item_id' else
+                     f'JOIN item i ON i.serial = r.{link}')
+        queries.append(f'SELECT m.id, m.name, m.kind FROM {table} r {join_item}'
+                       f' JOIN model m ON m.id = i.model_id'
+                       f' WHERE (%s::text IS NULL OR i.work_order_id = %s::text)')
+    if not queries:
+        return []
+    sql = ('SELECT DISTINCT id, name, kind FROM (' + ' UNION '.join(queries) + ') u'
+           ' ORDER BY id')
+    params = []
+    for _ in queries:
+        params.extend((work_order_id, work_order_id))
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(sql, params)
+        return cur.fetchall()
+    finally:
+        conn.close()
+
+
 def fetch_ft_test_types(work_order_id=None, model_id=None):
     """The test types FT recorded, optionally only for one work order and/or model."""
     conn = get_connection()
