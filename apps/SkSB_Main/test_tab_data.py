@@ -12,8 +12,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from tab_data import (DataTab, format_cell, page_label, parse_array,
-                      statement_values)
+from tab_data import (DataTab, filter_label, format_cell, page_label, parse_array,
+                      row_matches, statement_values, values_text)
 
 
 def column(name, kind='scalar', nullable=False, has_default=False, identity=False):
@@ -102,6 +102,40 @@ def test_page_label_says_which_rows_are_shown():
     assert page_label(0, 0, 0) == 'No rows'
 
 
+def test_the_filter_matches_any_cell_ignoring_case():
+    assert row_matches(['902051', 'PASS'], 'pass')
+    assert row_matches(['902051', 'PASS'], '205')
+    assert not row_matches(['902051', 'PASS'], 'fail')
+    assert row_matches(['anything'], '')
+
+
+def test_the_filtered_label_says_how_many_rows_on_the_page_matched():
+    assert filter_label(3, 1000, 0, 9130) == (
+        'Matched 3 of 1000 on this page, Showing 1-1000 of 9130')
+    assert filter_label(0, 1000, 0, 9130) == (
+        'Matched 0 of 1000 on this page, Showing 1-1000 of 9130')
+    assert filter_label(0, 0, 0, 0) == 'No rows'
+
+
+def test_a_numeric_column_refuses_text():
+    columns = [{'name': 'voltage_mean', 'kind': 'scalar', 'data_type': 'numeric',
+                'nullable': True, 'has_default': False, 'identity': False}]
+    assert statement_values(columns, ['3.29']) == (['voltage_mean'], ['3.29'])
+    assert statement_values(columns, ['']) == (['voltage_mean'], [None])
+    try:
+        statement_values(columns, ['12 V'])
+        assert False, 'text in a numeric column must be reported'
+    except ValueError as exc:
+        assert 'number' in str(exc), exc
+
+
+def test_the_row_text_in_the_log_is_one_line_and_bounded():
+    text = values_text(['id', 'note'], [7, 'two\nlines'])
+    assert text == 'id=7, note=two lines'
+    long_text = values_text(['id', 'note'], [7, 'x' * 3000])
+    assert long_text.endswith('...') and len(long_text) < 1600
+
+
 if __name__ == '__main__':
     test_format_cell()
     test_parse_array()
@@ -112,4 +146,8 @@ if __name__ == '__main__':
     test_arrays_are_sent_as_numbers_and_binary_is_never_sent()
     test_describe_key_names_every_primary_key_column()
     test_page_label_says_which_rows_are_shown()
+    test_the_filter_matches_any_cell_ignoring_case()
+    test_the_filtered_label_says_how_many_rows_on_the_page_matched()
+    test_a_numeric_column_refuses_text()
+    test_the_row_text_in_the_log_is_one_line_and_bounded()
     print('ALL TESTS PASSED')

@@ -5,6 +5,7 @@ from database import close_connection
 from tab_data import DataTab
 from tab_log import LogTab
 from tab_tables import SETTINGS_APP, SETTINGS_ORG, TablesTab
+from tab_tools import ToolsTab
 from tab_trace import TraceTab
 from tab_work_order import WorkOrderTab
 from wizards import WizardsTab
@@ -45,6 +46,12 @@ class MainWindow(QMainWindow):
         self.tables_tab = TablesTab()
         self.tables_tab.log_signal.connect(self.log_tab.add_entry)
         self.tab_widget.insertTab(3, self.tables_tab, "Tables")
+
+        # Importing and exporting work on files rather than on one row, so they sit on
+        # a page of their own instead of under the guided forms.
+        self.tools_tab = ToolsTab()
+        self.tools_tab.log_signal.connect(self.log_tab.add_entry)
+        self.tab_widget.insertTab(4, self.tools_tab, "Tools")
 
         # Every page shows what the database held when it was last read. A tab therefore
         # reloads as it is opened, so a record written by another station - or by the

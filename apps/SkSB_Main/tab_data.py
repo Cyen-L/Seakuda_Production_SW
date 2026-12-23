@@ -1,15 +1,21 @@
 # tab_data.py
+import csv
 import os
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
 
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget,
                              QTableWidgetItem, QPushButton, QHeaderView,
                              QMessageBox, QDialog, QFormLayout, QLineEdit,
-                             QComboBox, QDialogButtonBox, QLabel)
-from PyQt5.QtCore import Qt, pyqtSignal
+                             QComboBox, QDialogButtonBox, QLabel, QDateEdit,
+                             QDateTimeEdit, QFileDialog)
+from PyQt5.QtCore import QDate, QDateTime, QTime, Qt, pyqtSignal
 from database import (fetch_table_data, count_table_rows, get_column_info,
                       get_primary_keys, get_foreign_keys, fetch_fk_options,
                       insert_row, update_row, delete_row, replace_component,
                       composition_details)
+from paths import APP_DIR
 
 # One page of rows per table tab. Loading a whole table into a QTableWidget stalls
 # the window once it is a few thousand rows wide, and nobody reads that far down
@@ -20,10 +26,49 @@ PAGE_SIZE = 1000
 # and replacing it is a pair of writes the generic editor would leave half done.
 COMPOSITION_TABLE = 'composition'
 
+# information_schema data_type names that get a control of their own in the row form.
+BOOLEAN_TYPES = {'boolean'}
+DATE_TYPES = {'date'}
+TIMESTAMP_TYPES = {'timestamp without time zone', 'timestamp with time zone'}
+NUMERIC_TYPES = {'smallint', 'integer', 'bigint', 'numeric', 'real', 'double precision'}
+
+# How much of a row is written into the log line that records an update or delete.
+LOG_VALUES_LIMIT = 1500
+
 
 def default_operator():
     """A starting value for the operator box: the Windows account, correctable."""
     return os.environ.get('USERNAME') or 'DB MANAGER'
+
+
+def row_matches(texts, needle):
+    """Whether a row is kept by the filter: any cell contains the text, ignoring case."""
+    if not needle:
+        return True
+    low = needle.lower()
+    return any(low in str(text).lower() for text in texts)
+
+
+def filter_label(matched, shown, offset, total):
+    """Say how many rows on this page matched the filter, and where the page stands."""
+    if not shown:
+        return 'No rows'
+    return f'Matched {matched} of {shown} on this page, {page_label(offset, shown, total)}'
+
+
+def values_text(col_names, values, limit=LOG_VALUES_LIMIT):
+    """`col=value, col=value` for one row, on one line and cut to what fits a log row."""
+    text = ', '.join(f'{name}={value}' for name, value in zip(col_names, values))
+    text = ' '.join(text.split())
+    return text if len(text) <= limit else text[:limit] + '...'
+
+
+def write_csv(path, headers, rows):
+    """Write a CSV Excel opens cleanly (UTF-8 with BOM, like the FT export)."""
+    with Path(path).open('w', newline='', encoding='utf-8-sig') as handle:
+        writer = csv.writer(handle)
+        writer.writerow(headers)
+        writer.writerows(rows)
 
 
 def page_label(offset, shown, total):
@@ -93,6 +138,11 @@ def statement_values(columns, texts):
         if col['kind'] == 'array':
             values.append(parse_array(text))
         else:
+            if col.get('data_type') in NUMERIC_TYPES:
+                try:
+                    Decimal(text)
+                except InvalidOperation:
+                    raise ValueError(f"column '{name}' needs a number, got '{text}'")
             values.append(text)
         col_names.append(name)
     return col_names, values
@@ -141,6 +191,12 @@ class InsertEditDialog(QDialog):
                 self.inputs.append(combo)
                 continue
 
+            typed = self._typed_widget(col, name, current)
+            if typed is not None:
+                form.addRow(name + ":", typed)
+                self.inputs.append(typed)
+                continue
+
             edit = QLineEdit()
             if current is not None:
                 edit.setText(str(current))
@@ -162,6 +218,74 @@ class InsertEditDialog(QDialog):
         btn_box.rejected.connect(self.reject)
         layout.addWidget(btn_box)
         self.setLayout(layout)
+
+    def _typed_widget(self, col, name, current):
+        """A control that fits the column's type, or None to fall back to a text box.
+
+        A boolean is a three-way choice so a NULL stays expressible; a date and a
+        timestamp get a calendar (the empty value is the control's minimum, shown as a
+        blank). A stored value the control cannot hold falls back to a text box rather
+        than risk rewriting it on save. A timestamp left as it was is sent back as the
+        original text, so its fractional seconds and zone offset survive the round trip.
+        """
+        if col['kind'] != 'scalar' or name in self.identity_cols:
+            return None
+        data_type = col.get('data_type', '')
+        text = '' if current is None else str(current)
+
+        if data_type in BOOLEAN_TYPES:
+            combo = QComboBox()
+            combo.addItem('(leave empty)', '')
+            combo.addItem('True', 'true')
+            combo.addItem('False', 'false')
+            wanted = text.strip().lower()
+            if wanted in ('true', 't', '1', 'yes'):
+                combo.setCurrentIndex(1)
+            elif wanted in ('false', 'f', '0', 'no'):
+                combo.setCurrentIndex(2)
+            return combo
+
+        if data_type in DATE_TYPES:
+            if text.strip():
+                try:
+                    value = date.fromisoformat(text.strip())
+                except ValueError:
+                    return None
+            else:
+                value = None
+            edit = QDateEdit()
+            edit.setCalendarPopup(True)
+            edit.setDisplayFormat('yyyy-MM-dd')
+            edit.setMinimumDate(QDate(1900, 1, 1))
+            edit.setSpecialValueText(' ')
+            edit.setDate(edit.minimumDate() if value is None
+                         else QDate(value.year, value.month, value.day))
+            return edit
+
+        if data_type in TIMESTAMP_TYPES:
+            if text.strip():
+                try:
+                    parsed = datetime.fromisoformat(text.strip())
+                except ValueError:
+                    return None
+            else:
+                parsed = None
+            edit = QDateTimeEdit()
+            edit.setCalendarPopup(True)
+            edit.setDisplayFormat('yyyy-MM-dd HH:mm:ss')
+            edit.setMinimumDateTime(QDateTime(QDate(1900, 1, 1), QTime(0, 0)))
+            edit.setSpecialValueText(' ')
+            edit._original_text = '' if parsed is None else text.strip()
+            edit._original_stamp = (parsed.strftime('%Y-%m-%d %H:%M:%S')
+                                    if parsed is not None else '')
+            if parsed is None:
+                edit.setDateTime(edit.minimumDateTime())
+            else:
+                edit.setDateTime(QDateTime.fromString(
+                    edit._original_stamp, 'yyyy-MM-dd HH:mm:ss'))
+            return edit
+
+        return None
 
     def _foreign_key_row(self, ref_table, ref_column, current):
         """(widget, combo) for one foreign-key column: a dropdown plus "+ New"."""
@@ -226,6 +350,20 @@ class InsertEditDialog(QDialog):
             if isinstance(widget, QComboBox):
                 data = widget.currentData()
                 values.append("" if data is None else str(data))
+            elif isinstance(widget, QDateEdit):
+                if widget.date() == widget.minimumDate():
+                    values.append("")
+                else:
+                    values.append(widget.date().toString('yyyy-MM-dd'))
+            elif isinstance(widget, QDateTimeEdit):
+                if widget.dateTime() == widget.minimumDateTime():
+                    values.append("")
+                else:
+                    stamp = widget.dateTime().toString('yyyy-MM-dd HH:mm:ss')
+                    if stamp == getattr(widget, '_original_stamp', None):
+                        values.append(getattr(widget, '_original_text', stamp))
+                    else:
+                        values.append(stamp)
             else:
                 values.append(widget.text().strip())
         return values
@@ -302,12 +440,21 @@ class DataTab(QWidget):
         self.prev_btn.clicked.connect(self.previous_page)
         self.next_btn = QPushButton("Next")
         self.next_btn.clicked.connect(self.next_page)
+        self.export_btn = QPushButton("Export CSV...")
+        self.export_btn.clicked.connect(self.export_csv)
+        self.filter_edit = QLineEdit()
+        self.filter_edit.setPlaceholderText("Filter this page")
+        self.filter_edit.setMaximumWidth(140)
+        self.filter_edit.textChanged.connect(self._apply_filter)
         self.page_label = QLabel('')
         btn_layout.addWidget(self.refresh_btn)
         btn_layout.addWidget(self.insert_btn)
         btn_layout.addWidget(self.edit_btn)
         btn_layout.addWidget(self.delete_btn)
         btn_layout.addWidget(self.replace_btn)
+        btn_layout.addWidget(self.export_btn)
+        btn_layout.addWidget(QLabel("Filter:"))
+        btn_layout.addWidget(self.filter_edit)
         btn_layout.addWidget(self.prev_btn)
         btn_layout.addWidget(self.next_btn)
         btn_layout.addStretch()
@@ -404,18 +551,62 @@ class DataTab(QWidget):
         else:
             self.table.resizeColumnsToContents()
 
-        self._update_page_controls(len(self.rows))
+        self._apply_filter()
         if not quiet:
             self.log_signal.emit(
                 "Info", "Refreshed",
                 f"Table '{self.table_name}' refreshed, "
                 f"{page_label(self.row_offset, len(self.rows), self.total_rows)}")
 
+    def _apply_filter(self, *_args):
+        """Hide the rows on this page whose cells do not contain the filter text."""
+        needle = self.filter_edit.text().strip()
+        for row_index in range(self.table.rowCount()):
+            texts = [self.table.item(row_index, c).text() if self.table.item(row_index, c) else ''
+                     for c in range(self.table.columnCount())]
+            self.table.setRowHidden(row_index, not row_matches(texts, needle))
+        self._update_page_controls(len(self.rows))
+
     def _update_page_controls(self, shown):
         """Say which rows are on screen and which way there is more to see."""
-        self.page_label.setText(page_label(self.row_offset, shown, self.total_rows))
+        needle = self.filter_edit.text().strip()
+        if needle and shown:
+            matched = sum(1 for row_index in range(self.table.rowCount())
+                          if not self.table.isRowHidden(row_index))
+            self.page_label.setText(
+                filter_label(matched, shown, self.row_offset, self.total_rows))
+        else:
+            self.page_label.setText(page_label(self.row_offset, shown, self.total_rows))
         self.prev_btn.setEnabled(self.row_offset > 0)
         self.next_btn.setEnabled(shown > 0 and self.row_offset + shown < self.total_rows)
+
+    def export_csv(self):
+        """Write the rows on screen - after any filter - to a CSV file."""
+        if not self.col_names:
+            return
+        rows = []
+        for row_index in range(self.table.rowCount()):
+            if self.table.isRowHidden(row_index):
+                continue
+            rows.append([self.table.item(row_index, c).text()
+                         if self.table.item(row_index, c) else ''
+                         for c in range(self.table.columnCount())])
+        default = str(Path(APP_DIR) / f"{self.table_name}_{datetime.now():%Y%m%d_%H%M%S}.csv")
+        path, _selected = QFileDialog.getSaveFileName(
+            self, "Export table page", default, "CSV files (*.csv)")
+        if not path:
+            return
+        try:
+            write_csv(path, list(self.col_names), rows)
+        except OSError as e:
+            self.log_signal.emit("Error", "Export failed", str(e))
+            QMessageBox.critical(self, "Error", f"Export failed: {e}")
+            return
+        self.log_signal.emit(
+            "Export", "Success",
+            f"Table '{self.table_name}', {len(rows)} row(s) -> {path}")
+        QMessageBox.information(
+            self, "Export", f"Exported {len(rows)} row(s) to:\n{path}")
 
     def row_key(self, row_index):
         """The (column, value) pairs that identify one loaded row.
@@ -460,6 +651,7 @@ class DataTab(QWidget):
 
         key = self.row_key(selected)
         row_data = [self.table.item(selected, c).text() for c in range(len(self.col_names))]
+        old_text = values_text(self.col_names, row_data)
         dialog = InsertEditDialog(self.table_name, self.columns, row_data, parent=self,
                                   fk_map=self.fk_map)
         if not dialog.exec_():
@@ -481,7 +673,11 @@ class DataTab(QWidget):
             self.log_signal.emit("Error", "Update rejected", error_msg)
             QMessageBox.critical(self, "Error", error_msg)
         else:
-            self.log_signal.emit("Update", "Success", f"Table '{self.table_name}', key {key_text}, new values: {new_values}")
+            self.log_signal.emit(
+                "Update", "Success",
+                f"Table '{self.table_name}', key {key_text}, "
+                f"old values: {old_text}, "
+                f"new values: {values_text(col_names, new_values)}")
             QMessageBox.information(self, "Success", "Row updated")
         self.refresh()
 
@@ -498,6 +694,10 @@ class DataTab(QWidget):
 
         key = self.row_key(selected)
         key_text = self.describe_key(key)
+        deleted_text = values_text(
+            self.col_names,
+            [self.table.item(selected, c).text() if self.table.item(selected, c) else ''
+             for c in range(len(self.col_names))])
         reply = QMessageBox.question(self, "Confirm Deletion",
                                      f"Are you sure you want to delete the row with {key_text}?",
                                      QMessageBox.Yes | QMessageBox.No)
@@ -516,7 +716,10 @@ class DataTab(QWidget):
             self.log_signal.emit("Error", "Delete rejected", error_msg)
             QMessageBox.critical(self, "Error", error_msg)
         else:
-            self.log_signal.emit("Delete", "Success", f"Table '{self.table_name}', key {key_text}")
+            self.log_signal.emit(
+                "Delete", "Success",
+                f"Table '{self.table_name}', key {key_text}, "
+                f"deleted values: {deleted_text}")
             QMessageBox.information(self, "Success", "Row deleted")
         self.refresh()
 

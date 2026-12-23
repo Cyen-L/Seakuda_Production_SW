@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from PyQt5.QtCore import QDate
 from PyQt5.QtWidgets import QApplication
 
-import wizards
+import tab_tools
 
 APP = QApplication.instance() or QApplication([])
 
@@ -49,13 +49,13 @@ def fake_test_types(work_order_id=None, model_id=None):
     return TEST_TYPES[(work_order_id, model_id)]
 
 
-wizards.fetch_ft_models = fake_models
-wizards.fetch_ft_test_types = fake_test_types
+tab_tools.fetch_ft_models = fake_models
+tab_tools.fetch_ft_test_types = fake_test_types
 
 
 def dialog():
     CALLS.clear()
-    return wizards.FTExportDialog(WORK_ORDERS)
+    return tab_tools.FTExportDialog(WORK_ORDERS)
 
 
 def texts(combo):

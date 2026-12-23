@@ -8,6 +8,7 @@ session, and that the last page and the window geometry are remembered.
 
 Run with:  python test_tab_behaviour.py
 """
+import csv
 import os
 import sys
 import tempfile
@@ -17,7 +18,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from PyQt5.QtCore import QByteArray, QSettings, pyqtSignal
+from PyQt5.QtCore import QByteArray, QDate, QSettings, pyqtSignal
 from PyQt5.QtWidgets import QApplication, QWidget
 
 import database
@@ -94,6 +95,107 @@ def test_page_turn_does_not_reread_the_table_shape():
             restore(module, name, original)
 
 
+class StubFileDialog:
+    """Answers the save dialog with whatever path the test chose."""
+    path = ''
+
+    @staticmethod
+    def getSaveFileName(*args, **kwargs):
+        return StubFileDialog.path, ''
+
+
+class QuietMessageBox:
+    @staticmethod
+    def information(*args, **kwargs):
+        pass
+
+    @staticmethod
+    def critical(*args, **kwargs):
+        pass
+
+    @staticmethod
+    def warning(*args, **kwargs):
+        pass
+
+
+def test_the_page_filter_hides_non_matching_rows_and_the_export_follows_it():
+    def fetch(table_name, limit=1000, offset=0, order_by=()):
+        CALLS['fetch'] = CALLS.get('fetch', 0) + 1
+        return ['id', 'name'], [('1', 'alpha'), ('2', 'beta'), ('3', 'ALPHA')]
+
+    restorers = [
+        (tab_data, 'get_column_info', patch(tab_data, 'get_column_info', counting(
+            'columns', [{'name': 'id', 'kind': 'scalar', 'nullable': False,
+                         'has_default': False, 'identity': True},
+                        {'name': 'name', 'kind': 'scalar', 'nullable': True,
+                         'has_default': False, 'identity': False}]))),
+        (tab_data, 'get_primary_keys', patch(tab_data, 'get_primary_keys', counting(
+            'pks', ['id']))),
+        (tab_data, 'get_foreign_keys', patch(tab_data, 'get_foreign_keys', counting(
+            'fks', {}))),
+        (tab_data, 'count_table_rows', patch(tab_data, 'count_table_rows', counting(
+            'count', 3))),
+        (tab_data, 'fetch_table_data', patch(tab_data, 'fetch_table_data', fetch)),
+    ]
+    original_dialog = tab_data.QFileDialog
+    original_box = tab_data.QMessageBox
+    tmp = Path(tempfile.mkdtemp()) / 'export.csv'
+    StubFileDialog.path = str(tmp)
+    tab_data.QFileDialog = StubFileDialog
+    tab_data.QMessageBox = QuietMessageBox
+    try:
+        tab = tab_data.DataTab('sample')
+        tab.filter_edit.setText('alpha')
+        assert not tab.table.isRowHidden(0)
+        assert tab.table.isRowHidden(1)
+        assert not tab.table.isRowHidden(2)
+        assert 'Matched 2 of 3' in tab.page_label.text(), tab.page_label.text()
+
+        tab.filter_edit.setText('beta')
+        assert tab.table.isRowHidden(0) and tab.table.isRowHidden(2)
+        assert 'Matched 1 of 3' in tab.page_label.text(), tab.page_label.text()
+
+        tab.export_csv()
+        with tmp.open(encoding='utf-8-sig', newline='') as handle:
+            rows = list(csv.reader(handle))
+        assert rows == [['id', 'name'], ['2', 'beta']], rows
+
+        tab.filter_edit.setText('')
+        assert 'Showing 1-3 of 3' == tab.page_label.text(), tab.page_label.text()
+    finally:
+        for module, name, original in restorers:
+            restore(module, name, original)
+        tab_data.QFileDialog = original_dialog
+        tab_data.QMessageBox = original_box
+
+
+def test_the_row_form_picks_a_control_for_the_column_type():
+    def column(name, data_type, nullable=True):
+        return {'name': name, 'kind': 'scalar', 'data_type': data_type,
+                'nullable': nullable, 'has_default': False, 'identity': False}
+
+    columns = [column('flag', 'boolean'), column('made_on', 'date'),
+               column('produced_time', 'timestamp with time zone'),
+               column('count', 'integer'), column('note', 'text')]
+    row = ['True', '2026-12-20', '2026-12-23 10:22:33.123456+08:00', '5', 'x']
+    dialog = tab_data.InsertEditDialog('sample', columns, row)
+    values = dialog.get_values()
+    assert values == ['true', '2026-12-20',
+                      '2026-12-23 10:22:33.123456+08:00', '5', 'x'], values
+
+    # A field left alone keeps its exact stored timestamp; a changed one is written
+    # back in the display format, and an emptied date is NULL.
+    dialog.inputs[1].setDate(QDate(2026, 12, 21))
+    dialog.inputs[0].setCurrentIndex(0)
+    values = dialog.get_values()
+    assert values[0] == ''
+    assert values[1] == '2026-12-21'
+    assert values[2] == '2026-12-23 10:22:33.123456+08:00'
+
+    empty = tab_data.InsertEditDialog('sample', columns, None)
+    assert empty.get_values()[:3] == ['', '', '']
+
+
 def station_row(serial):
     row = dict.fromkeys(database.WORK_ORDER_SERIAL_KEYS)
     row.update(serial=serial, model_id='M1', model_name='Model', kind='product',
@@ -108,6 +210,12 @@ def test_unticking_a_station_hides_its_column_without_a_rebuild():
     original_serials = patch(
         tab_work_order.database, 'fetch_work_order_serials',
         counting('serials', [station_row('S1'), station_row('S2')]))
+    original_dialog = tab_work_order.QFileDialog
+    original_box = tab_work_order.QMessageBox
+    tmp = Path(tempfile.mkdtemp()) / 'work_order.csv'
+    StubFileDialog.path = str(tmp)
+    tab_work_order.QFileDialog = StubFileDialog
+    tab_work_order.QMessageBox = QuietMessageBox
     try:
         tab = tab_work_order.WorkOrderTab()
         # The page loads when it is opened, not when the window is built.
@@ -128,9 +236,20 @@ def test_unticking_a_station_hides_its_column_without_a_rebuild():
         assert tab.table.isColumnHidden(hidden_column)
         assert not tab.table.isColumnHidden(1)
         assert tab.table.item(0, 0).text() == 'S1'
+
+        # The export writes the grid as shown: the ticked stations only.
+        tab.export_csv()
+        with tmp.open(encoding='utf-8-sig', newline='') as handle:
+            rows = list(csv.reader(handle))
+        expected_header = ['Serial Number'] + [
+            label for key, label in tab_work_order.STATIONS if key != 'wd']
+        assert rows[0] == expected_header, rows[0]
+        assert rows[1][0] == 'S1' and rows[2][0] == 'S2'
     finally:
         restore(tab_work_order.database, 'fetch_work_orders', original_orders)
         restore(tab_work_order.database, 'fetch_work_order_serials', original_serials)
+        tab_work_order.QFileDialog = original_dialog
+        tab_work_order.QMessageBox = original_box
 
 
 def test_the_trace_page_does_not_read_at_startup():
@@ -226,17 +345,19 @@ def test_the_last_page_and_the_geometry_are_remembered():
             return True
 
     originals = {name: getattr(main_window, name) for name in (
-        'LogTab', 'WizardsTab', 'TraceTab', 'WorkOrderTab', 'TablesTab', 'QSettings')}
+        'LogTab', 'WizardsTab', 'TraceTab', 'WorkOrderTab', 'TablesTab', 'ToolsTab',
+        'QSettings')}
     main_window.LogTab = Stub
     main_window.WizardsTab = Stub
     main_window.TraceTab = Stub
     main_window.WorkOrderTab = Stub
     main_window.TablesTab = lambda: Stub()
+    main_window.ToolsTab = lambda: Stub()
     main_window.QSettings = lambda org, app: settings
     try:
         window = main_window.MainWindow()
         names = [window.tab_widget.tabText(i) for i in range(window.tab_widget.count())]
-        assert names == ['Create', 'Trace', 'Work Order', 'Tables', 'Log'], names
+        assert names == ['Create', 'Trace', 'Work Order', 'Tables', 'Tools', 'Log'], names
         assert window.tab_widget.currentIndex() == 2, window.tab_widget.currentIndex()
         assert window.work_order_tab.refreshed == 1
 
@@ -251,6 +372,8 @@ def test_the_last_page_and_the_geometry_are_remembered():
 
 if __name__ == '__main__':
     test_page_turn_does_not_reread_the_table_shape()
+    test_the_page_filter_hides_non_matching_rows_and_the_export_follows_it()
+    test_the_row_form_picks_a_control_for_the_column_type()
     test_unticking_a_station_hides_its_column_without_a_rebuild()
     test_the_trace_page_does_not_read_at_startup()
     test_the_log_page_starts_in_one_batch_and_keeps_the_last_rows()

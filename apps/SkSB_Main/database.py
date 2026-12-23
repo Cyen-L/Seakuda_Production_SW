@@ -154,9 +154,10 @@ def get_primary_keys(table_name):
 def get_column_info(table_name):
     """Retrieve per-column metadata used to read and write a table's rows.
 
-    Each entry carries the column name, whether the database generates the value,
-    whether the value may be NULL, whether a default applies, and a kind that
-    decides how the user interface handles the value:
+    Each entry carries the column name, its data_type (so the form can offer a
+    checkbox for a boolean or a calendar for a date), whether the database generates
+    the value, whether the value may be NULL, whether a default applies, and a kind
+    that decides how the user interface handles the value:
       'scalar' - plain text
       'array'  - a PostgreSQL array, shown as comma-separated elements
       'binary' - a bytea payload, never editable (it cannot survive a text box)
@@ -181,6 +182,7 @@ def get_column_info(table_name):
         columns.append({
             'name': name,
             'kind': kind,
+            'data_type': data_type,
             'nullable': nullable == 'YES',
             'has_default': default is not None,
             'identity': identity == 'YES',

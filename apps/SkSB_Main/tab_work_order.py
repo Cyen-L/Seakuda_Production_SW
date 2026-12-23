@@ -10,13 +10,18 @@ A station column shows its latest run: the verdict, when it ran, and the one mea
 worth reading at a glance. Unticking a station drops its column without going back to the
 database, because every row already carries all six stations.
 """
+from datetime import datetime
+from pathlib import Path
+
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBox,
                              QCheckBox, QGroupBox, QPushButton, QTableWidget,
                              QTableWidgetItem, QHeaderView, QAbstractItemView,
-                             QMessageBox)
+                             QMessageBox, QFileDialog)
 from PyQt5.QtCore import pyqtSignal
 
 import database
+from paths import APP_DIR
+from tab_data import write_csv
 
 # (key, heading) in the order the columns appear. The key names the fields of one row
 # from database.fetch_work_order_serials: 'bs' reads bs_time, bs_runs, ...
@@ -147,6 +152,9 @@ class WorkOrderTab(QWidget):
         self.refresh_btn = QPushButton("Refresh")
         self.refresh_btn.clicked.connect(self.refresh)
         top.addWidget(self.refresh_btn)
+        self.export_btn = QPushButton("Export CSV...")
+        self.export_btn.clicked.connect(self.export_csv)
+        top.addWidget(self.export_btn)
         top.addStretch()
         self.count_label = QLabel('')
         top.addWidget(self.count_label)
@@ -277,3 +285,34 @@ class WorkOrderTab(QWidget):
         """Show the station columns whose tick is on; the rest stay loaded but hidden."""
         for column, (key, _label) in enumerate(STATIONS, start=1):
             self.table.setColumnHidden(column, not self.station_ticks[key].isChecked())
+
+    def export_csv(self):
+        """Write the grid as shown - the ticked stations only - to a CSV file."""
+        work_order = self.current_work_order()
+        if work_order is None:
+            QMessageBox.information(self, "Export", "Select a work order first.")
+            return
+        if not self.rows:
+            QMessageBox.information(self, "Export", "No serials to export.")
+            return
+        stations = column_plan([key for key, tick in self.station_ticks.items()
+                                if tick.isChecked()])
+        headers = [SERIAL_COLUMN] + [label for _key, label in stations]
+        rows = [[row['serial']] + [station_cell(row, key) for key, _label in stations]
+                for row in self.rows]
+        default = str(Path(APP_DIR) /
+                      f"work_order_{work_order}_{datetime.now():%Y%m%d_%H%M%S}.csv")
+        path, _selected = QFileDialog.getSaveFileName(
+            self, "Export work order", default, "CSV files (*.csv)")
+        if not path:
+            return
+        try:
+            write_csv(path, headers, rows)
+        except OSError as e:
+            self.log_signal.emit("Error", "Export failed", str(e))
+            QMessageBox.critical(self, "Export", f"Export failed: {e}")
+            return
+        self.log_signal.emit(
+            "Export", "Success", f"Work order {work_order}, {len(rows)} serial(s) -> {path}")
+        QMessageBox.information(
+            self, "Export", f"Exported {len(rows)} serial(s) to:\n{path}")

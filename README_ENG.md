@@ -41,7 +41,8 @@ Seakuda_Production_SW/            (monorepo; the root directory is the git repos
 ├─ apps/                Seven station apps + BTS (all built with the root env/, see build.bat and requirements.txt)
 │   ├─ SkSB_Main/       Generic full-database CRUD admin UI (with a "Create" wizard, the "Trace"
 │   │                   full-database trace tree, the "Work Order" page, the "Tables" page whose
-│   │                   dropdown opens any table, and FT result CSV export)
+│   │                   dropdown opens any table, the "Tools" page with PCBA import and FT export,
+│   │                   and CSV export of the table page / work order grid)
 │   ├─ SkSB_BS/         Battery sorting (Applent AT526B; the old remote repository was named AT526B)
 │   ├─ SkSB_PC/         Polarity check (vision; detection backend is swappable, config.ini [detection] method)
 │   ├─ SkSB_WD/         Welding data (parses welder Excel files and uploads them)
