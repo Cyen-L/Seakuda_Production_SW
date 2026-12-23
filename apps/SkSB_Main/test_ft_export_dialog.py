@@ -145,7 +145,9 @@ def test_the_date_range_is_optional_and_still_checked():
     d.date_tick.setChecked(True)
     assert d.start_edit.isEnabled() and d.end_edit.isEnabled()
 
-    d.start_edit.setDate(QDate(2026, 12, 8))
+    # A start after the end (today by default), expressed against today so the test
+    # does not rot on a calendar date.
+    d.start_edit.setDate(QDate.currentDate().addDays(1))
     try:
         d.collect()
     except ValueError as exc:
