@@ -1,8 +1,8 @@
 # main_window.py
-from PyQt5.QtWidgets import QMainWindow, QTabWidget, QMessageBox
-from database import get_user_tables
+from PyQt5.QtWidgets import QMainWindow, QTabWidget
 from tab_data import DataTab
 from tab_log import LogTab
+from tab_tables import TablesTab
 from tab_trace import TraceTab
 from tab_work_order import WorkOrderTab
 from wizards import WizardsTab
@@ -34,38 +34,20 @@ class MainWindow(QMainWindow):
         self.work_order_tab = WorkOrderTab()
         self.work_order_tab.log_signal.connect(self.log_tab.add_entry)
         self.tab_widget.insertTab(2, self.work_order_tab, "Work Order")
+
+        # The raw tables live behind one page and a dropdown: one table per tab made the
+        # tab bar three rows wide and read every table at startup.
+        self.tables_tab = TablesTab()
+        self.tables_tab.log_signal.connect(self.log_tab.add_entry)
+        self.tab_widget.insertTab(3, self.tables_tab, "Tables")
+
         # Every page shows what the database held when it was last read. A tab therefore
         # reloads as it is opened, so a record written by another station - or by the
         # operator on a different page - is on screen without hunting for Refresh.
         self.tab_widget.currentChanged.connect(self._on_tab_changed)
 
-        # Load data table tabs (place before the Log tab, here we load first and then insert at position 0)
-        self.load_tables()
-
         # Log application start
         self.log_tab.add_entry("Application", "Started", "Production DB Manager")
-
-    def load_tables(self):
-        try:
-            tables = get_user_tables()
-        except Exception as e:
-            QMessageBox.critical(self, "Error", f"Failed to get table list: {e}")
-            self.log_tab.add_entry("Error", "Load tables failed", str(e))
-            return
-
-        if not tables:
-            QMessageBox.information(self, "Info", "No user tables found")
-            self.log_tab.add_entry("Warning", "No tables found", "")
-            return
-
-        # Create a DataTab for each table and connect its log signal to the log_tab
-        for table in tables:
-            tab_name = ' '.join(e.upper() if len(e) == 2 else e.capitalize() for e in table.replace('_', ' ').split())
-            tab = DataTab(table, self)
-            # Connect the signal: connect DataTab's log_signal to LogTab's add_entry
-            tab.log_signal.connect(self.log_tab.add_entry)
-            # Insert the table tab before the Log tab (at index 0)
-            self.tab_widget.addTab(tab, tab_name)
 
     def closeEvent(self, event):
         """Log event when closing the window."""
@@ -85,6 +67,8 @@ class MainWindow(QMainWindow):
             self.trace_tab.refresh()
         elif widget is self.work_order_tab:
             self.work_order_tab.refresh()
+        elif widget is self.tables_tab:
+            self.tables_tab.refresh()
         elif isinstance(widget, DataTab):
             # The window's own reload, not the operator's: it leaves no log line.
             widget.refresh(quiet=True)

@@ -35,7 +35,7 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 │                       release.py（把"该站的设置 + 随包文件"编成指纹，与 revision 台账比对）
 ├─ apps/                七个工站应用 + BTS（统一用根目录 env/ 构建，见 build.bat 与 requirements.txt）
 │   ├─ SkSB_Main/       全库通用 CRUD 管理界面（含 "Create" 向导、"Trace" 全库追溯树、
-│   │                    "Work Order" 工单页、FT 结果导出 CSV）
+│   │                    "Work Order" 工单页、"Tables" 页下拉选表、FT 结果导出 CSV）
 │   ├─ SkSB_BS/         电池分选（Applent AT526B；旧的远端仓库名为 AT526B）
 │   ├─ SkSB_PC/         极性检查（视觉；检测后端可替换，config.ini [detection] method）
 │   ├─ SkSB_WD/         焊接数据（解析焊机 Excel 并上传）
