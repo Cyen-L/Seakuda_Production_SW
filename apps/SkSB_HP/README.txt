@@ -1,4 +1,4 @@
-Seakuda HiPot Station V1.0 - README
+Seakuda HiPot Station V1.1 - README
 ===================================
 
 WHAT THIS STATION DOES

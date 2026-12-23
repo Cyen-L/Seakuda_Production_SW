@@ -22,7 +22,7 @@ class MainWindow(QMainWindow):
                             min(PREFERRED_SIZE[1], screen.height()))
 
         # Shown until the database probe reports the mode.
-        self.setWindowTitle("Seakuda HiPot Station V1.0")
+        self.setWindowTitle("Seakuda HiPot Station V1.1")
 
         # Online/offline data access
         self.store = DataStore(self)
@@ -55,7 +55,7 @@ class MainWindow(QMainWindow):
     def on_mode_changed(self, online):
         """Show the current mode and refresh the reference data."""
         state = "Online" if online else "Offline"
-        self.setWindowTitle(f"Seakuda HiPot Station V1.0 - {state}")
+        self.setWindowTitle(f"Seakuda HiPot Station V1.1 - {state}")
         self.log_tab.add_entry(
             "Connection", f"{state} mode",
             "Database reachable" if online

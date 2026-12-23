@@ -1,7 +1,20 @@
 SkSB_Main - Seakuda Production DB Manager
-VERSION = 1.0.0
+VERSION = 1.1.0
 
 Changelog（新的在上）
 --------------------
+1.1.0  2026-12-23
+  - 2026-12-23：各表标签页收进一个 Tables 页，用下拉选表；新增 Tools 页
+    （Import FT results... 导入 FT 结果含 PCBA / Export Result... 按 BS、WD、PC、
+    FT、HP 导出结果 / Export table... 整表导出）；表页与工单页加每页筛选、跨页
+    搜索、Export CSV...、状态操作（Complete / Cancel）与行详情、右键菜单；带类型
+    的行表单；合并重复查询与连接重建。
+  - 2026-12-15：Trace 树显示 FT 的 test_type。
+  - 2026-12-07：Create 页底部 Export FT results...，一次测试一个 CSV（三级联动
+    筛选 + 可选生产日期区间）。
+  - 2026-12-03：新增 Work Order 工单页；切到哪页就重读该页数据；员工表单的工站
+    权限改为 tick。
+  - 2026-11-12：Replace Component 从 DB Manager 替换已装上的元件；导入供应商的
+    PCBA 结果。
 1.0.0  2026-11-06
   - 开始记录版本；此前的改动见 git log -- apps/SkSB_Main。
