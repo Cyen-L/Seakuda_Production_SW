@@ -5,6 +5,20 @@
 
 ---
 
+## 2026-12-23 17:10 — origin/main `b78dda1..1c479c3`（5 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `1c479c3` | 8 个 app 的 `apps/<App>/version.txt` changelog 全部改成英文（表头 `Changelog (newest on top)`，覆盖 BTS / SkSB_BC / SkSB_BS / SkSB_FT / SkSB_HP / SkSB_Main / SkSB_PC / SkSB_WD），`VERSION` 行未变 |
+| `8e466b9` | 按 11-06 之后的提交补 changelog 并升号：SkSB_BS 1.1.0 → 1.2.0（含窗口标题、启动日志、README 改 V1.2）、SkSB_HP 1.0.0 → 1.1.0（含窗口标题、README 改 V1.1）、SkSB_Main 1.0.0 → 1.1.0；PC / WD / BC 保持 1.0.0 |
+| `370649e` | DB Manager Tools 页导出 BS、WD、PC、FT、HP 结果（`Export Result...` 支持五个工站勾选、按工单/型号/test type 逐级筛选） |
+| `7deb5f5` | DB Manager 加筛选、跨页搜索、导出、状态操作与行详情 |
+| `3cf3148` | DB Manager 加 Tools 页、页内筛选、带类型的行表单与 CSV 导出 |
+
+验证：BS 的 `test_offline_store.py` / `test_test_session.py` 与 HP 的 `test_config.py` / `test_hipot.py` / `test_offline_store.py` / `test_tester.py` 均 `ALL TESTS PASSED`；其余改动只动 `version.txt` 文本与标题字符串，未改逻辑。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/variant.ini`、`apps/SkSB_FT/test_step/functional/902051/limits.csv`。
+
 ## 2026-12-23 16:01 — origin/main `eff989e..05dedc8`（7 个提交）
 
 | 提交 | 内容 |
