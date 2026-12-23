@@ -5,6 +5,14 @@
 
 ---
 
+## 2026-12-23 11:31 — origin/main `1d6c6e2..763f033`（1 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `763f033` | 新增操作员手册目录 `User Manual/`：`SkSB_BS.docx`（重做后的 SkSB-BS 操作员手册，AT526B Battery Tester V1.1，含 9 张编号标注截图，已修步骤编号连续、图片位置、连接失败提示、员工下拉默认值、工单电池过滤、序列号真实报错文案与排错表）与 `SkSB_PC.docx`（SkSB-PC 操作员手册草稿） |
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/variant.ini`、`apps/SkSB_FT/test_step/functional/902051/limits.csv`。
+
 ## 2026-12-21 16:25 — origin/main `97210ae..0da57ba`（3 个提交）
 
 | 提交 | 内容 |
