@@ -28,7 +28,8 @@ class TraceTab(QWidget):
         self.work_order_items = {}      # work order id -> its root item
         self.unbuilt_item = None
         self.init_ui()
-        self.refresh()
+        # The roots are read when the page is first opened, not when the window starts:
+        # only one page is on screen at a time and the Create page is the first one.
 
     # ----------------------------------------------------------------- layout --
 

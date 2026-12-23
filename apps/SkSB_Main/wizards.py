@@ -81,6 +81,7 @@ class BomEditor(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
 
         self.table = QTableWidget(0, 2)
+        self._model_options = None
         self.table.setHorizontalHeaderLabels(["Model", "Quantity"])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
@@ -100,7 +101,13 @@ class BomEditor(QWidget):
     def add_row(self):
         row = self.table.rowCount()
         self.table.insertRow(row)
-        self.table.setCellWidget(row, 0, _fk_combo('model', 'id', blank=False))
+        # The catalogue is the same for every row: read it once per dialog.
+        if self._model_options is None:
+            self._model_options = fetch_fk_options('model', 'id')
+        combo = QComboBox()
+        for value, text in self._model_options:
+            combo.addItem(text, value)
+        self.table.setCellWidget(row, 0, combo)
         self.table.setItem(row, 1, QTableWidgetItem("1"))
 
     def remove_row(self):

@@ -131,7 +131,7 @@ class WorkOrderTab(QWidget):
         super().__init__(parent)
         self.rows = []
         self.init_ui()
-        self.reload_work_orders()
+        # The work order list is read when the page is first opened (see TraceTab).
 
     # ----------------------------------------------------------------- layout --
 
@@ -158,7 +158,7 @@ class WorkOrderTab(QWidget):
         for key, label in STATIONS:
             tick = QCheckBox(label)
             tick.setChecked(True)
-            tick.toggled.connect(self.render)
+            tick.toggled.connect(self._apply_column_visibility)
             station_row.addWidget(tick)
             self.station_ticks[key] = tick
         stations.setLayout(station_row)
@@ -234,28 +234,31 @@ class WorkOrderTab(QWidget):
     # ------------------------------------------------------------------ grid --
 
     def render(self, *_args):
-        """Draw the grid for the stations currently ticked; no database read.
+        """Draw every station column for the loaded rows; no database read.
 
-        Toggling a tick only changes which columns of the loaded rows are shown, so this
-        runs on every tick and must stay cheap.
+        The rows already carry all six stations, so the grid is built once and a tick
+        only hides or shows a column. Rebuilding every row per tick was noticeable on a
+        work order with hundreds of serials.
         """
-        stations = column_plan([key for key, tick in self.station_ticks.items()
-                                if tick.isChecked()])
-        headers = [SERIAL_COLUMN] + [label for _, label in stations]
-        self.table.clear()
-        self.table.setColumnCount(len(headers))
-        self.table.setHorizontalHeaderLabels(headers)
-        self.table.setRowCount(len(self.rows))
+        headers = [SERIAL_COLUMN] + [label for _key, label in STATIONS]
+        self.table.setUpdatesEnabled(False)
+        try:
+            self.table.clear()
+            self.table.setColumnCount(len(headers))
+            self.table.setHorizontalHeaderLabels(headers)
+            self.table.setRowCount(len(self.rows))
 
-        for row_index, row in enumerate(self.rows):
-            self.table.setItem(row_index, 0, QTableWidgetItem(row['serial']))
-            for column, (key, _label) in enumerate(stations, start=1):
-                item = QTableWidgetItem(station_cell(row, key))
+            for row_index, row in enumerate(self.rows):
+                self.table.setItem(row_index, 0, QTableWidgetItem(row['serial']))
                 row_note = f"{row['model_id']} {row['model_name']} ({row['kind']})"
                 if row['parent_serial']:
                     row_note += f", fitted in {row['parent_serial']}"
-                item.setToolTip(row_note)
-                self.table.setItem(row_index, column, item)
+                for column, (key, _label) in enumerate(STATIONS, start=1):
+                    item = QTableWidgetItem(station_cell(row, key))
+                    item.setToolTip(row_note)
+                    self.table.setItem(row_index, column, item)
+        finally:
+            self.table.setUpdatesEnabled(True)
 
         if self.rows:
             self.table.resizeColumnsToContents()
@@ -268,3 +271,9 @@ class WorkOrderTab(QWidget):
                                   "Select a work order to list its serials")
         else:
             self.table.setToolTip('')
+        self._apply_column_visibility()
+
+    def _apply_column_visibility(self, *_args):
+        """Show the station columns whose tick is on; the rest stay loaded but hidden."""
+        for column, (key, _label) in enumerate(STATIONS, start=1):
+            self.table.setColumnHidden(column, not self.station_ticks[key].isChecked())

@@ -275,6 +275,7 @@ class DataTab(QWidget):
         self.pk_cols = []
         self.identity_cols = []
         self.fk_map = {}
+        self._meta_loaded = False    # columns/keys read once; Refresh re-reads them
         self.rows = []
         self.row_offset = 0          # first row of the page on screen
         self.total_rows = 0          # rows in the table, not just on this page
@@ -287,7 +288,7 @@ class DataTab(QWidget):
 
         btn_layout = QHBoxLayout()
         self.refresh_btn = QPushButton("Refresh")
-        self.refresh_btn.clicked.connect(self.refresh)
+        self.refresh_btn.clicked.connect(self.on_refresh_clicked)
         self.insert_btn = QPushButton("Insert Row")
         self.insert_btn.clicked.connect(self.insert_row)
         self.edit_btn = QPushButton("Edit Row")
@@ -323,13 +324,25 @@ class DataTab(QWidget):
         self.setLayout(layout)
 
     def refresh(self, quiet=False):
-        """Reload the table, starting again from the first page.
+        """Reload the rows of the current page.
 
-        quiet is how the main window reloads a tab as it is opened: that reload is the
-        window's doing rather than the operator's, so it is not written to the Log page.
+        quiet is how the window reloads the page as it is opened: that reload is the
+        window's doing rather than the operator's, so it is not written to the Log page
+        and it leaves the page on screen where it was (as long as it still exists). An
+        operator's own refresh starts again from the first page.
         """
-        self.row_offset = 0
+        if not quiet:
+            self.row_offset = 0
         self._load_page(quiet)
+
+    def on_refresh_clicked(self):
+        """The Refresh button: re-read the table's shape as well as its rows.
+
+        The shape is what a schema change made from outside (a new column, a new
+        foreign key) would alter, so pressing Refresh is the way to pick that up.
+        """
+        self._meta_loaded = False
+        self.refresh()
 
     def next_page(self):
         if self.row_offset + PAGE_SIZE < self.total_rows:
@@ -348,15 +361,21 @@ class DataTab(QWidget):
             old_col_widths = [self.table.columnWidth(i) for i in range(self.table.columnCount())]
 
         try:
-            self.columns = get_column_info(self.table_name)
-            self.kinds = {col['name']: col['kind'] for col in self.columns}
-            self.identity_cols = [col['name'] for col in self.columns if col['identity']]
-            self.pk_cols = get_primary_keys(self.table_name)
-            self.fk_map = get_foreign_keys(self.table_name)
+            # The table's shape does not change between page turns, so it is read once
+            # and kept until the operator presses Refresh.
+            if not self._meta_loaded:
+                self.columns = get_column_info(self.table_name)
+                self.kinds = {col['name']: col['kind'] for col in self.columns}
+                self.identity_cols = [col['name'] for col in self.columns if col['identity']]
+                self.pk_cols = get_primary_keys(self.table_name)
+                self.fk_map = get_foreign_keys(self.table_name)
+                self._meta_loaded = True
             self.total_rows = count_table_rows(self.table_name)
             # Rows may have been deleted since the last page: land on the last page
             # rather than on an empty grid.
-            if self.total_rows and self.row_offset >= self.total_rows:
+            if not self.total_rows:
+                self.row_offset = 0
+            elif self.row_offset >= self.total_rows:
                 self.row_offset = ((self.total_rows - 1) // PAGE_SIZE) * PAGE_SIZE
             self.col_names, self.rows = fetch_table_data(
                 self.table_name, limit=PAGE_SIZE, offset=self.row_offset,
@@ -367,13 +386,17 @@ class DataTab(QWidget):
             QMessageBox.critical(self, "Error", error_msg)
             return
 
-        self.table.setColumnCount(len(self.col_names))
-        self.table.setHorizontalHeaderLabels(self.col_names)
-        self.table.setRowCount(len(self.rows))
-        for row_idx, row_data in enumerate(self.rows):
-            for col_idx, val in enumerate(row_data):
-                item = QTableWidgetItem(format_cell(val, self.kinds.get(self.col_names[col_idx], 'scalar')))
-                self.table.setItem(row_idx, col_idx, item)
+        self.table.setUpdatesEnabled(False)
+        try:
+            self.table.setColumnCount(len(self.col_names))
+            self.table.setHorizontalHeaderLabels(self.col_names)
+            self.table.setRowCount(len(self.rows))
+            for row_idx, row_data in enumerate(self.rows):
+                for col_idx, val in enumerate(row_data):
+                    item = QTableWidgetItem(format_cell(val, self.kinds.get(self.col_names[col_idx], 'scalar')))
+                    self.table.setItem(row_idx, col_idx, item)
+        finally:
+            self.table.setUpdatesEnabled(True)
 
         if old_col_widths and len(old_col_widths) == len(self.col_names):
             for i, width in enumerate(old_col_widths):

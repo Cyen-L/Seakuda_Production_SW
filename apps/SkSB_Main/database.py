@@ -1,4 +1,5 @@
 import psycopg2
+import psycopg2.extensions
 from config import load_config
 
 # The stations write local wall-clock timestamps and the columns are timestamptz,
@@ -8,7 +9,46 @@ from config import load_config
 # shown here.
 STATION_TIMEZONE = 'Asia/Kuala_Lumpur'
 
-def get_connection():
+# The one session this window talks to the database through. Opening a session costs
+# a TCP handshake and an authentication round trip, and one action (reading a page,
+# opening a form) made half a dozen of them.
+_connection = None
+
+
+class _ReusedConnection:
+    """A connection that stays open between calls.
+
+    Every query function ends with conn.close(), which used to end the session. Here it
+    ends the transaction instead: a read is rolled back (so the server is not left
+    holding its locks) and a committed write is already committed. close() on a real
+    connection would also silently roll back whatever a failing function left open,
+    which is what the rollback here preserves.
+    """
+
+    def __init__(self, conn):
+        self._conn = conn
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+    def __enter__(self):
+        return self._conn.__enter__()
+
+    def __exit__(self, *exc_info):
+        return self._conn.__exit__(*exc_info)
+
+    def close(self):
+        try:
+            if self._conn.closed:
+                return
+            status = self._conn.info.transaction_status
+            if status != psycopg2.extensions.TRANSACTION_STATUS_IDLE:
+                self._conn.rollback()
+        except psycopg2.Error:
+            pass
+
+
+def _connect():
     cfg = load_config()
     return psycopg2.connect(
         host=cfg['host'],
@@ -18,6 +58,37 @@ def get_connection():
         password=cfg['password'],
         options=f'-c timezone={STATION_TIMEZONE}'
     )
+
+
+def get_connection():
+    """The shared session, re-opened when it has gone away (server restart, network drop)."""
+    global _connection
+    if _connection is not None and not _connection.closed:
+        try:
+            cur = _connection.cursor()
+            cur.execute('SELECT 1')
+            cur.close()
+            _connection.rollback()
+            return _ReusedConnection(_connection)
+        except psycopg2.Error:
+            try:
+                _connection.close()
+            except psycopg2.Error:
+                pass
+            _connection = None
+    _connection = _connect()
+    return _ReusedConnection(_connection)
+
+
+def close_connection():
+    """End the shared session; called when the window closes."""
+    global _connection
+    if _connection is not None and not _connection.closed:
+        try:
+            _connection.close()
+        except psycopg2.Error:
+            pass
+    _connection = None
 
 def get_user_tables():
     """Retrieve a list of user-defined tables in the database, excluding system tables."""

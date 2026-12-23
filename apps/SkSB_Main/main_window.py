@@ -1,11 +1,16 @@
 # main_window.py
+from PyQt5.QtCore import QSettings
 from PyQt5.QtWidgets import QMainWindow, QTabWidget
+from database import close_connection
 from tab_data import DataTab
 from tab_log import LogTab
-from tab_tables import TablesTab
+from tab_tables import SETTINGS_APP, SETTINGS_ORG, TablesTab
 from tab_trace import TraceTab
 from tab_work_order import WorkOrderTab
 from wizards import WizardsTab
+
+GEOMETRY_KEY = 'window/geometry'
+LAST_TAB_KEY = 'window/last_tab'
 
 class MainWindow(QMainWindow):
     def __init__(self):
@@ -45,13 +50,34 @@ class MainWindow(QMainWindow):
         # reloads as it is opened, so a record written by another station - or by the
         # operator on a different page - is on screen without hunting for Refresh.
         self.tab_widget.currentChanged.connect(self._on_tab_changed)
+        self.settings = QSettings(SETTINGS_ORG, SETTINGS_APP)
+        self._restore_window()
 
         # Log application start
         self.log_tab.add_entry("Application", "Started", "Production DB Manager")
 
+    def _restore_window(self):
+        """Put the window back where it was left, on the page that was open.
+
+        Restoring the page goes through currentChanged, so a page that loads when it is
+        opened (Trace, Work Order, Tables) is read straight away in that case.
+        """
+        geometry = self.settings.value(GEOMETRY_KEY)
+        if geometry is not None:
+            self.restoreGeometry(geometry)
+        last_tab = self.settings.value(LAST_TAB_KEY, '')
+        for index in range(self.tab_widget.count()):
+            if self.tab_widget.tabText(index) == last_tab:
+                self.tab_widget.setCurrentIndex(index)
+                break
+
     def closeEvent(self, event):
         """Log event when closing the window."""
+        self.settings.setValue(GEOMETRY_KEY, self.saveGeometry())
+        self.settings.setValue(
+            LAST_TAB_KEY, self.tab_widget.tabText(self.tab_widget.currentIndex()))
         self.log_tab.add_entry("Application", "Closing", "")
+        close_connection()
         event.accept()
 
     def _on_tab_changed(self, index):

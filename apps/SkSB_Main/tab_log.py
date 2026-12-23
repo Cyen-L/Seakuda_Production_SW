@@ -17,6 +17,7 @@ class LogTab(QWidget):
 
     def __init__(self):
         super().__init__()
+        self._logger = None
         self.init_ui()
         self.load_entries()
 
@@ -48,15 +49,24 @@ class LogTab(QWidget):
         layout.addWidget(self.table)
         self.setLayout(layout)
 
+    def _get_logger(self):
+        if self._logger is None:
+            from logger import ActivityLogger
+            self._logger = ActivityLogger()
+        return self._logger
+
     def add_entry(self, category, event, details=""):
         """Add a new log entry (called externally) and refresh the table display."""
-        from logger import ActivityLogger
-        logger = ActivityLogger()
-        entry = logger.add_entry(category, event, details)
+        entry = self._get_logger().add_entry(category, event, details)
         self._add_entry_to_table(entry)
 
     def load_entries(self):
-        """Load existing logs from CSV into the table."""
+        """Load existing logs from CSV into the table in one batch.
+
+        Inserting row by row made the ResizeToContents columns re-measure the whole
+        table on every insert; a full log of 2000 entries held the window up for
+        seconds. The rows are laid out with repainting off and the row count set once.
+        """
         try:
             with LOG_FILE.open("r", newline="", encoding="utf-8") as f:
                 reader = csv.DictReader(f)
@@ -64,28 +74,32 @@ class LogTab(QWidget):
         except (OSError, csv.Error):
             return
 
-        for entry in entries[-self.MAX_ENTRIES:]:
-            self._add_entry_to_table(entry)
+        entries = entries[-self.MAX_ENTRIES:]
+        self.table.setUpdatesEnabled(False)
+        try:
+            self.table.setRowCount(len(entries))
+            for row, entry in enumerate(entries):
+                self._set_row(row, entry)
+        finally:
+            self.table.setUpdatesEnabled(True)
+        self.table.scrollToBottom()
 
     def _add_entry_to_table(self, entry):
+        if self.table.rowCount() >= self.MAX_ENTRIES:
+            self.table.removeRow(0)
         row = self.table.rowCount()
         self.table.insertRow(row)
+        self._set_row(row, entry)
+        self.table.scrollToBottom()
+
+    def _set_row(self, row, entry):
         for col, value in enumerate(entry):
             item = QTableWidgetItem(str(value))
             if col == 0:  # Center the time column
                 item.setTextAlignment(Qt.AlignCenter)
             self.table.setItem(row, col, item)
 
-        while self.table.rowCount() > self.MAX_ENTRIES:
-            self.table.removeRow(0)
-
-        self.table.scrollToBottom()
-
     def clear_entries(self):
         """Clear the table and the CSV file."""
         self.table.setRowCount(0)
-        try:
-            with LOG_FILE.open("w", newline="", encoding="utf-8") as f:
-                csv.writer(f).writerow(HEADERS)
-        except OSError:
-            pass
+        self._get_logger().clear()
