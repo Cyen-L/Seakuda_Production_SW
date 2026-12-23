@@ -90,6 +90,68 @@ def close_connection():
             pass
     _connection = None
 
+def escape_like(text):
+    """Make text safe inside a LIKE/ILIKE pattern (a typed % or _ is a literal)."""
+    return text.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+
+
+def search_table_page(table_name, columns, pk_cols, needle):
+    """Locate the first row of a table whose cells contain `needle`.
+
+    Returns {'row_number': n, 'key': {pk column: value}} with n counted from 1 in
+    primary key order (the order the pages are sliced in), or None. Only the
+    non-binary columns are compared: a bytea payload is not something anyone types.
+    """
+    if not pk_cols:
+        return None
+    text_cols = [col['name'] for col in columns if col['kind'] != 'binary']
+    if not text_cols:
+        return None
+    order = ', '.join(f'"{name}"' for name in pk_cols)
+    pk_select = ', '.join(f'"{name}"' for name in pk_cols)
+    joined = " || ' ' || ".join(f'COALESCE("{name}"::text, \'\')' for name in text_cols)
+    sql = (
+        f'SELECT {pk_select}, rn FROM ('
+        f'  SELECT {pk_select}, row_number() OVER (ORDER BY {order}) AS rn,'
+        f'         ({joined} ILIKE %s) AS hit'
+        f'    FROM "{table_name}"'
+        f') matched WHERE hit ORDER BY rn LIMIT 1'
+    )
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(sql, ('%' + escape_like(needle) + '%',))
+        row = cur.fetchone()
+        cur.close()
+        if row is None:
+            return None
+        return {'row_number': row[-1], 'key': dict(zip(pk_cols, row[:-1]))}
+    finally:
+        conn.close()
+
+
+def set_work_order_status(work_order_id, status):
+    """Close a PROCESSING work order as COMPLETED or CANCELLED; returns rows changed.
+
+    Only PROCESSING can be closed from the page button: reopening or moving another
+    status stays a raw table edit, so a shortcut cannot quietly reopen a closed order.
+    """
+    if status not in ('COMPLETED', 'CANCELLED'):
+        raise ValueError(f"{status} is not a status this action can set")
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("UPDATE work_order SET status = %s"
+                    " WHERE id = %s AND status = 'PROCESSING'",
+                    (status, work_order_id))
+        affected = cur.rowcount
+        conn.commit()
+        cur.close()
+        return affected
+    finally:
+        conn.close()
+
+
 def get_user_tables():
     """Retrieve a list of user-defined tables in the database, excluding system tables."""
     conn = get_connection()

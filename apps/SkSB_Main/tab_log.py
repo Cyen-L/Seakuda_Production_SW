@@ -4,7 +4,7 @@ from pathlib import Path
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget,
                              QTableWidgetItem, QPushButton, QHeaderView,
-                             QAbstractItemView)
+                             QAbstractItemView, QComboBox, QLabel, QLineEdit)
 
 from logger import LOG_FILE, HEADERS
 
@@ -31,6 +31,19 @@ class LogTab(QWidget):
         self.clear_btn.clicked.connect(self.clear_entries)
         btn_layout.addWidget(self.clear_btn)
         layout.addLayout(btn_layout)
+
+        filter_layout = QHBoxLayout()
+        filter_layout.addWidget(QLabel("Category:"))
+        self.category_combo = QComboBox()
+        self.category_combo.addItem("All categories", None)
+        self.category_combo.currentIndexChanged.connect(self._apply_filter)
+        filter_layout.addWidget(self.category_combo)
+        filter_layout.addWidget(QLabel("Filter:"))
+        self.filter_edit = QLineEdit()
+        self.filter_edit.setPlaceholderText("Any text")
+        self.filter_edit.textChanged.connect(self._apply_filter)
+        filter_layout.addWidget(self.filter_edit, 1)
+        layout.addLayout(filter_layout)
 
         # Table
         self.table = QTableWidget()
@@ -82,6 +95,8 @@ class LogTab(QWidget):
                 self._set_row(row, entry)
         finally:
             self.table.setUpdatesEnabled(True)
+        self._refresh_categories()
+        self._apply_filter()
         self.table.scrollToBottom()
 
     def _add_entry_to_table(self, entry):
@@ -90,7 +105,36 @@ class LogTab(QWidget):
         row = self.table.rowCount()
         self.table.insertRow(row)
         self._set_row(row, entry)
+        self._refresh_categories()
+        self._apply_filter()
         self.table.scrollToBottom()
+
+    def _refresh_categories(self):
+        """Offer the categories present in the log, keeping the chosen one if it remains."""
+        current = self.category_combo.currentData()
+        categories = sorted({
+            self.table.item(row, 1).text()
+            for row in range(self.table.rowCount())
+            if self.table.item(row, 1) is not None})
+        self.category_combo.blockSignals(True)
+        self.category_combo.clear()
+        self.category_combo.addItem("All categories", None)
+        for category in categories:
+            self.category_combo.addItem(category, category)
+        index = self.category_combo.findData(current)
+        self.category_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.category_combo.blockSignals(False)
+
+    def _apply_filter(self, *_args):
+        category = self.category_combo.currentData()
+        needle = self.filter_edit.text().strip().lower()
+        for row in range(self.table.rowCount()):
+            texts = [self.table.item(row, col).text().lower()
+                     if self.table.item(row, col) is not None else ''
+                     for col in range(self.table.columnCount())]
+            keep = ((category is None or texts[1] == str(category).lower())
+                    and (not needle or any(needle in text for text in texts)))
+            self.table.setRowHidden(row, not keep)
 
     def _set_row(self, row, entry):
         for col, value in enumerate(entry):
@@ -102,4 +146,5 @@ class LogTab(QWidget):
     def clear_entries(self):
         """Clear the table and the CSV file."""
         self.table.setRowCount(0)
+        self._refresh_categories()
         self._get_logger().clear()

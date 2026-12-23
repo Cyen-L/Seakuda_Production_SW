@@ -12,10 +12,10 @@ from PyQt5.QtGui import QPixmap
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
                              QPushButton, QTreeWidget, QTreeWidgetItem,
                              QHeaderView, QAbstractItemView, QMessageBox,
-                             QDialog, QScrollArea)
+                             QDialog, QScrollArea, QMenu, QApplication)
 
 import database
-from trace import load_children, work_order_node, group_node
+from trace import load_children, work_order_node, group_node, node_key
 
 COLUMNS = ['Type', 'Model', 'Name', 'Serial', 'Details']
 
@@ -58,6 +58,8 @@ class TraceTab(QWidget):
         self.tree.setAlternatingRowColors(True)
         self.tree.itemExpanded.connect(self.on_expanded)
         self.tree.itemDoubleClicked.connect(self.on_double_clicked)
+        self.tree.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.tree.customContextMenuRequested.connect(self._show_context_menu)
         header = self.tree.header()
         for column in range(len(COLUMNS) - 1):
             header.setSectionResizeMode(column, QHeaderView.ResizeToContents)
@@ -69,13 +71,18 @@ class TraceTab(QWidget):
     # ------------------------------------------------------------------ tree --
 
     def refresh(self):
-        """Rebuild the roots: every work order, then the not-built group."""
+        """Rebuild the roots: every work order, then the not-built group.
+
+        Paths that were open before the rebuild are opened again, so a reload (a page
+        switch, a Refresh) does not fold the branch being read.
+        """
         try:
             rows = database.fetch_work_orders()
         except Exception as e:
             self.report_error("Load failed", str(e))
             return
 
+        expanded = self._snapshot_expanded()
         self.tree.clear()
         self.work_order_items = {}
         self.unbuilt_item = None
@@ -86,8 +93,53 @@ class TraceTab(QWidget):
             self.work_order_items[work_order_id] = item
         self.unbuilt_item = self._new_item(group_node())
         self.tree.addTopLevelItem(self.unbuilt_item)
+        self._restore_expanded(expanded)
         self.log_signal.emit("Info", "Trace loaded",
                              f"{len(rows)} work orders")
+
+    def _snapshot_expanded(self):
+        """Keys of the nodes that are open now, read before the tree is cleared."""
+        keys = set()
+
+        def walk(item):
+            node = item.data(0, Qt.UserRole) or {}
+            if item.isExpanded():
+                keys.add(node_key(node))
+            for index in range(item.childCount()):
+                walk(item.child(index))
+
+        for index in range(self.tree.topLevelItemCount()):
+            walk(self.tree.topLevelItem(index))
+        return keys
+
+    def _restore_expanded(self, keys):
+        """Open the nodes recorded in `keys`, loading children on the way down."""
+        if not keys:
+            return
+
+        def walk(item):
+            node = item.data(0, Qt.UserRole) or {}
+            if node_key(node) in keys:
+                item.setExpanded(True)
+                self.ensure_children(item)
+            for index in range(item.childCount()):
+                walk(item.child(index))
+
+        for index in range(self.tree.topLevelItemCount()):
+            walk(self.tree.topLevelItem(index))
+
+    def _show_context_menu(self, pos):
+        item = self.tree.itemAt(pos)
+        if item is None:
+            return
+        node = item.data(0, Qt.UserRole) or {}
+        serial = node.get('serial') or ''
+        menu = QMenu(self)
+        copy_action = menu.addAction("Copy serial")
+        copy_action.setEnabled(bool(serial))
+        chosen = menu.exec_(self.tree.viewport().mapToGlobal(pos))
+        if chosen is copy_action and serial:
+            QApplication.clipboard().setText(str(serial))
 
     def _new_item(self, node):
         """A tree row for a node; expandable rows carry a placeholder so the

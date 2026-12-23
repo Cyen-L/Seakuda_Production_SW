@@ -153,6 +153,22 @@ def result_node(station, result_id, serial, info, expandable, **extra):
     return node
 
 
+def node_key(node):
+    """A stable identity for one tree row, so a refresh can expand the same paths again."""
+    kind = node.get('kind')
+    if kind == NODE_WORK_ORDER:
+        return ('work_order', node.get('work_order_id'))
+    if kind == NODE_ITEM:
+        return ('item', node.get('item_id'))
+    if kind == NODE_GROUP:
+        return ('group',)
+    if kind == NODE_TRANSFER:
+        return ('transfer', node.get('work_order_id'), node.get('destination'))
+    if kind == NODE_RESULT:
+        return ('result', node.get('station'), node.get('result_id'))
+    return ('detail', node.get('type'), node.get('serial'), node.get('info'))
+
+
 def detail_node(type_label, serial, info, image_result_id=None):
     node = {'kind': NODE_DETAIL, 'type': type_label, 'model': '', 'name': '',
             'serial': serial, 'info': info, 'expandable': False}

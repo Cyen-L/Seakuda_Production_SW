@@ -4,10 +4,9 @@ from PyQt5.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QMessageBox,
                              QVBoxLayout, QWidget)
 
 from database import get_user_tables
+from prefs import SETTINGS_APP, SETTINGS_ORG
 from tab_data import DataTab
 
-SETTINGS_ORG = 'Seakuda'
-SETTINGS_APP = 'Production DB Manager'
 LAST_TABLE_KEY = 'tables/last_table'
 
 PLACEHOLDER = 'Select a table...'
@@ -48,6 +47,7 @@ class TablesTab(QWidget):
     """
 
     log_signal = pyqtSignal(str, str, str)
+    trace_requested = pyqtSignal(str)   # a serial whose Trace page should open
 
     def __init__(self, parent=None, settings=None):
         super().__init__(parent)
@@ -126,6 +126,7 @@ class TablesTab(QWidget):
 
         self.data_tab = DataTab(table, self)
         self.data_tab.log_signal.connect(self.log_signal.emit)
+        self.data_tab.trace_requested.connect(self.trace_requested.emit)
         self.content.addWidget(self.data_tab)
         self.placeholder.setVisible(False)
         self.log_signal.emit('Table', 'Loaded', f"Table '{table}' loaded")

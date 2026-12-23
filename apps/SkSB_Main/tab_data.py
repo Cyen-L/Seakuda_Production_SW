@@ -9,13 +9,16 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget,
                              QTableWidgetItem, QPushButton, QHeaderView,
                              QMessageBox, QDialog, QFormLayout, QLineEdit,
                              QComboBox, QDialogButtonBox, QLabel, QDateEdit,
-                             QDateTimeEdit, QFileDialog)
+                             QDateTimeEdit, QFileDialog, QPlainTextEdit, QMenu,
+                             QApplication, QShortcut)
 from PyQt5.QtCore import QDate, QDateTime, QTime, Qt, pyqtSignal
+from PyQt5.QtGui import QKeySequence
 from database import (fetch_table_data, count_table_rows, get_column_info,
                       get_primary_keys, get_foreign_keys, fetch_fk_options,
                       insert_row, update_row, delete_row, replace_component,
-                      composition_details)
+                      composition_details, search_table_page, fetch_item)
 from paths import APP_DIR
+from prefs import last_dir, remember_dir
 
 # One page of rows per table tab. Loading a whole table into a QTableWidget stalls
 # the window once it is a few thousand rows wide, and nobody reads that far down
@@ -403,6 +406,7 @@ class ReplaceComponentDialog(QDialog):
 class DataTab(QWidget):
     # Define log signal: category, event, details
     log_signal = pyqtSignal(str, str, str)
+    trace_requested = pyqtSignal(str)   # a serial the Trace page should be opened for
 
     def __init__(self, table_name, parent=None):
         super().__init__(parent)
@@ -446,6 +450,9 @@ class DataTab(QWidget):
         self.filter_edit.setPlaceholderText("Filter this page")
         self.filter_edit.setMaximumWidth(140)
         self.filter_edit.textChanged.connect(self._apply_filter)
+        self.search_all_btn = QPushButton("Search all")
+        self.search_all_btn.setToolTip("Find the filter text anywhere in the table and open its page")
+        self.search_all_btn.clicked.connect(self.search_all)
         self.page_label = QLabel('')
         btn_layout.addWidget(self.refresh_btn)
         btn_layout.addWidget(self.insert_btn)
@@ -455,6 +462,7 @@ class DataTab(QWidget):
         btn_layout.addWidget(self.export_btn)
         btn_layout.addWidget(QLabel("Filter:"))
         btn_layout.addWidget(self.filter_edit)
+        btn_layout.addWidget(self.search_all_btn)
         btn_layout.addWidget(self.prev_btn)
         btn_layout.addWidget(self.next_btn)
         btn_layout.addStretch()
@@ -466,7 +474,21 @@ class DataTab(QWidget):
         self.table.setSelectionMode(QTableWidget.SingleSelection)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
+        self.table.cellDoubleClicked.connect(self._edit_from_double_click)
+        self.table.currentCellChanged.connect(self._show_row_details)
+        self.table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._show_table_menu)
         layout.addWidget(self.table)
+
+        self.details = QPlainTextEdit()
+        self.details.setReadOnly(True)
+        self.details.setMaximumHeight(110)
+        self.details.setPlaceholderText("Select a row to see its full values.")
+        layout.addWidget(self.details)
+
+        QShortcut(QKeySequence('F5'), self, activated=self.on_refresh_clicked)
+        QShortcut(QKeySequence('Ctrl+F'), self, activated=self._focus_filter)
+        QShortcut(QKeySequence('Ctrl+E'), self, activated=self.export_csv)
 
         self.setLayout(layout)
 
@@ -552,6 +574,7 @@ class DataTab(QWidget):
             self.table.resizeColumnsToContents()
 
         self._apply_filter()
+        self._show_row_details()
         if not quiet:
             self.log_signal.emit(
                 "Info", "Refreshed",
@@ -591,7 +614,8 @@ class DataTab(QWidget):
             rows.append([self.table.item(row_index, c).text()
                          if self.table.item(row_index, c) else ''
                          for c in range(self.table.columnCount())])
-        default = str(Path(APP_DIR) / f"{self.table_name}_{datetime.now():%Y%m%d_%H%M%S}.csv")
+        base = last_dir('export_csv') or str(APP_DIR)
+        default = str(Path(base) / f"{self.table_name}_{datetime.now():%Y%m%d_%H%M%S}.csv")
         path, _selected = QFileDialog.getSaveFileName(
             self, "Export table page", default, "CSV files (*.csv)")
         if not path:
@@ -602,11 +626,125 @@ class DataTab(QWidget):
             self.log_signal.emit("Error", "Export failed", str(e))
             QMessageBox.critical(self, "Error", f"Export failed: {e}")
             return
+        remember_dir('export_csv', str(Path(path).parent))
         self.log_signal.emit(
             "Export", "Success",
             f"Table '{self.table_name}', {len(rows)} row(s) -> {path}")
         QMessageBox.information(
             self, "Export", f"Exported {len(rows)} row(s) to:\n{path}")
+
+    def search_all(self):
+        """Find the filter text anywhere in the table and open the page holding it."""
+        needle = self.filter_edit.text().strip()
+        if not needle:
+            self._focus_filter()
+            return
+        if not self.pk_cols:
+            QMessageBox.information(
+                self, "Search", "This table has no primary key to locate a row by.")
+            return
+        try:
+            found = search_table_page(self.table_name, self.columns, self.pk_cols, needle)
+        except Exception as e:
+            self.log_signal.emit("Error", "Search failed", str(e))
+            QMessageBox.critical(self, "Error", f"Search failed: {e}")
+            return
+        if found is None:
+            self.log_signal.emit("Info", "Search all",
+                                 f"Table '{self.table_name}', nothing matches '{needle}'")
+            QMessageBox.information(self, "Search",
+                                    f'Nothing in this table matches "{needle}".')
+            return
+
+        page = ((found['row_number'] - 1) // PAGE_SIZE) * PAGE_SIZE
+        if page != self.row_offset:
+            self.row_offset = page
+            self._load_page(quiet=True)
+        index = None
+        for row_index in range(len(self.rows)):
+            row = self.rows[row_index]
+            values = {col: row[self.col_names.index(col)] for col in self.pk_cols
+                      if col in self.col_names}
+            if values == found['key']:
+                index = row_index
+                break
+        if index is None:
+            return
+        self.table.setRowHidden(index, False)
+        self.table.setCurrentCell(index, 0)
+        item = self.table.item(index, 0)
+        if item is not None:
+            self.table.scrollToItem(item, QTableWidget.PositionAtCenter)
+        self.log_signal.emit(
+            "Info", "Search all",
+            f"Table '{self.table_name}', row {found['row_number']} matches '{needle}'")
+
+    def _focus_filter(self):
+        self.filter_edit.setFocus()
+        self.filter_edit.selectAll()
+
+    def _edit_from_double_click(self, row, _column):
+        """A double-click on a row is the Edit Row button for that row."""
+        self.table.setCurrentCell(row, 0)
+        self.edit_row()
+
+    def _show_row_details(self, *_args):
+        """Show every value of the selected row in full, below the grid."""
+        row_index = self.table.currentRow()
+        if row_index < 0 or row_index >= self.table.rowCount():
+            self.details.setPlainText('')
+            return
+        lines = []
+        for column in range(self.table.columnCount()):
+            header = self.table.horizontalHeaderItem(column)
+            name = header.text() if header is not None else str(column)
+            item = self.table.item(row_index, column)
+            lines.append(f"{name}: {item.text() if item is not None else ''}")
+        self.details.setPlainText('\n'.join(lines))
+
+    def _show_table_menu(self, pos):
+        index = self.table.indexAt(pos)
+        if not index.isValid():
+            return
+        row_index = index.row()
+        menu = QMenu(self)
+        copy_cell = menu.addAction("Copy cell")
+        copy_row = menu.addAction("Copy row")
+        trace_action = menu.addAction("Trace this serial")
+        chosen = menu.exec_(self.table.viewport().mapToGlobal(pos))
+        if chosen is copy_cell:
+            item = self.table.item(row_index, index.column())
+            QApplication.clipboard().setText(item.text() if item is not None else '')
+        elif chosen is copy_row:
+            cells = [self.table.item(row_index, column).text()
+                     if self.table.item(row_index, column) is not None else ''
+                     for column in range(self.table.columnCount())]
+            QApplication.clipboard().setText('\t'.join(cells))
+        elif chosen is trace_action:
+            self._trace_serial_in_row(row_index)
+
+    def _trace_serial_in_row(self, row_index):
+        """Open Trace for the first serial-like value in this row that is an item."""
+        row = self.rows[row_index] if row_index < len(self.rows) else None
+        if row is None:
+            return
+        candidates = []
+        for col_index, name in enumerate(self.col_names):
+            if 'serial' not in name.lower() or col_index >= len(row):
+                continue
+            value = row[col_index]
+            if value not in (None, '') and str(value) not in candidates:
+                candidates.append(str(value))
+        for serial in candidates:
+            try:
+                if fetch_item(serial) is not None:
+                    self.trace_requested.emit(serial)
+                    return
+            except Exception as e:
+                self.log_signal.emit("Error", "Trace lookup failed", str(e))
+                return
+        QMessageBox.information(self, "Trace",
+                                "No item serial in this row was found in the database.")
 
     def row_key(self, row_index):
         """The (column, value) pairs that identify one loaded row.

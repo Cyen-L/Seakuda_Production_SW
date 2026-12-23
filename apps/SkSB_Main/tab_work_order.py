@@ -16,11 +16,12 @@ from pathlib import Path
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBox,
                              QCheckBox, QGroupBox, QPushButton, QTableWidget,
                              QTableWidgetItem, QHeaderView, QAbstractItemView,
-                             QMessageBox, QFileDialog)
+                             QMessageBox, QFileDialog, QLineEdit)
 from PyQt5.QtCore import pyqtSignal
 
 import database
 from paths import APP_DIR
+from prefs import last_dir, remember_dir
 from tab_data import write_csv
 
 # (key, heading) in the order the columns appear. The key names the fields of one row
@@ -135,6 +136,7 @@ class WorkOrderTab(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.rows = []
+        self._statuses = {}
         self.init_ui()
         # The work order list is read when the page is first opened (see TraceTab).
 
@@ -155,7 +157,20 @@ class WorkOrderTab(QWidget):
         self.export_btn = QPushButton("Export CSV...")
         self.export_btn.clicked.connect(self.export_csv)
         top.addWidget(self.export_btn)
+        self.complete_btn = QPushButton("Complete")
+        self.complete_btn.clicked.connect(self.complete_work_order)
+        top.addWidget(self.complete_btn)
+        self.cancel_btn = QPushButton("Cancel")
+        self.cancel_btn.setToolTip("Cancel this work order (it accepts no more units)")
+        self.cancel_btn.clicked.connect(self.cancel_work_order)
+        top.addWidget(self.cancel_btn)
         top.addStretch()
+        top.addWidget(QLabel("Serial:"))
+        self.serial_filter = QLineEdit()
+        self.serial_filter.setPlaceholderText("Filter serials")
+        self.serial_filter.setMaximumWidth(180)
+        self.serial_filter.textChanged.connect(self._apply_serial_filter)
+        top.addWidget(self.serial_filter)
         self.count_label = QLabel('')
         top.addWidget(self.count_label)
         layout.addLayout(top)
@@ -199,10 +214,12 @@ class WorkOrderTab(QWidget):
             return
 
         chosen = self.current_work_order()
+        self._statuses = {}
         self.work_order_combo.blockSignals(True)
         self.work_order_combo.clear()
         self.work_order_combo.addItem("Select a work order", None)
         for wo_id, model_id, name, status in work_orders:
+            self._statuses[wo_id] = status
             text = f"{wo_id} - {name or model_id}"
             if status:
                 text += f" ({status})"
@@ -210,6 +227,7 @@ class WorkOrderTab(QWidget):
         index = self.work_order_combo.findData(chosen) if chosen is not None else 0
         self.work_order_combo.setCurrentIndex(index if index >= 0 else 0)
         self.work_order_combo.blockSignals(False)
+        self._update_status_buttons()
 
     def refresh(self):
         """Reload the work order list and the serials of the one on screen.
@@ -222,6 +240,7 @@ class WorkOrderTab(QWidget):
 
     def load_rows(self, *_args):
         """Read every serial of the selected work order and lay the grid out again."""
+        self._update_status_buttons()
         work_order = self.current_work_order()
         if work_order is None:
             self.rows = []
@@ -270,9 +289,6 @@ class WorkOrderTab(QWidget):
 
         if self.rows:
             self.table.resizeColumnsToContents()
-            self.count_label.setText(f"{len(self.rows)} serials")
-        else:
-            self.count_label.setText('')
         if not self.rows:
             self.table.setToolTip("No serials for this work order"
                                   if self.current_work_order() else
@@ -280,11 +296,72 @@ class WorkOrderTab(QWidget):
         else:
             self.table.setToolTip('')
         self._apply_column_visibility()
+        self._apply_serial_filter()
 
     def _apply_column_visibility(self, *_args):
         """Show the station columns whose tick is on; the rest stay loaded but hidden."""
         for column, (key, _label) in enumerate(STATIONS, start=1):
             self.table.setColumnHidden(column, not self.station_ticks[key].isChecked())
+
+    def _apply_serial_filter(self, *_args):
+        """Hide the serials that do not contain the filter text; say how many remain."""
+        needle = self.serial_filter.text().strip().lower()
+        shown = 0
+        for row_index in range(self.table.rowCount()):
+            item = self.table.item(row_index, 0)
+            serial = item.text().lower() if item is not None else ''
+            keep = not needle or needle in serial
+            self.table.setRowHidden(row_index, not keep)
+            if keep:
+                shown += 1
+        if not self.rows:
+            self.count_label.setText('')
+        elif needle:
+            self.count_label.setText(f"{shown} of {len(self.rows)} serials")
+        else:
+            self.count_label.setText(f"{len(self.rows)} serials")
+
+    def _update_status_buttons(self):
+        """Complete / Cancel only apply to a work order that is still PROCESSING."""
+        status = self._statuses.get(self.current_work_order())
+        can_close = status == 'PROCESSING'
+        self.complete_btn.setEnabled(can_close)
+        self.cancel_btn.setEnabled(can_close)
+
+    def complete_work_order(self):
+        self._close_work_order('COMPLETED')
+
+    def cancel_work_order(self):
+        self._close_work_order('CANCELLED')
+
+    def _close_work_order(self, status):
+        """Move a PROCESSING work order to COMPLETED or CANCELLED, after a confirmation."""
+        work_order = self.current_work_order()
+        if work_order is None:
+            return
+        reply = QMessageBox.question(
+            self, "Work order",
+            f"Mark work order {work_order} as {status}?",
+            QMessageBox.Yes | QMessageBox.No)
+        if reply != QMessageBox.Yes:
+            return
+        try:
+            affected = database.set_work_order_status(work_order, status)
+        except Exception as e:
+            self.log_signal.emit("Error", "Work order status failed", str(e))
+            QMessageBox.critical(self, "Work order", f"Failed to update {work_order}: {e}")
+            return
+        if affected != 1:
+            self.log_signal.emit("Warning", "Work order status rejected", work_order)
+            QMessageBox.warning(
+                self, "Work order",
+                f"{work_order} is no longer PROCESSING; refresh and try again.")
+        else:
+            self.log_signal.emit("Update", "Success",
+                                 f"Work order {work_order} -> {status}")
+            QMessageBox.information(self, "Work order",
+                                    f"Work order {work_order} is now {status}.")
+        self.refresh()
 
     def export_csv(self):
         """Write the grid as shown - the ticked stations only - to a CSV file."""
@@ -300,7 +377,8 @@ class WorkOrderTab(QWidget):
         headers = [SERIAL_COLUMN] + [label for _key, label in stations]
         rows = [[row['serial']] + [station_cell(row, key) for key, _label in stations]
                 for row in self.rows]
-        default = str(Path(APP_DIR) /
+        base = last_dir('export_csv') or str(APP_DIR)
+        default = str(Path(base) /
                       f"work_order_{work_order}_{datetime.now():%Y%m%d_%H%M%S}.csv")
         path, _selected = QFileDialog.getSaveFileName(
             self, "Export work order", default, "CSV files (*.csv)")
@@ -312,6 +390,7 @@ class WorkOrderTab(QWidget):
             self.log_signal.emit("Error", "Export failed", str(e))
             QMessageBox.critical(self, "Export", f"Export failed: {e}")
             return
+        remember_dir('export_csv', str(Path(path).parent))
         self.log_signal.emit(
             "Export", "Success", f"Work order {work_order}, {len(rows)} serial(s) -> {path}")
         QMessageBox.information(

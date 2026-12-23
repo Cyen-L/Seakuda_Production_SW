@@ -28,6 +28,7 @@ class StubDataTab(QWidget):
     """Stands in for DataTab: records what it was asked to load."""
 
     log_signal = pyqtSignal(str, str, str)
+    trace_requested = pyqtSignal(str)
 
     built = []
     refreshed = []

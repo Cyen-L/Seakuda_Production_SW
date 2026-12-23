@@ -19,15 +19,18 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from PyQt5.QtCore import QByteArray, QDate, QSettings, pyqtSignal
-from PyQt5.QtWidgets import QApplication, QWidget
+from PyQt5.QtWidgets import QApplication, QMessageBox, QWidget
 
 import database
 import logger
 import main_window
+import prefs
 import tab_data
 import tab_log
+import tab_tools
 import tab_trace
 import tab_work_order
+from trace import item_node, node_key, work_order_node
 
 APP = QApplication.instance() or QApplication([])
 
@@ -105,6 +108,10 @@ class StubFileDialog:
 
 
 class QuietMessageBox:
+    Yes = QMessageBox.Yes
+    No = QMessageBox.No
+    question_answer = QMessageBox.Yes
+
     @staticmethod
     def information(*args, **kwargs):
         pass
@@ -116,6 +123,18 @@ class QuietMessageBox:
     @staticmethod
     def warning(*args, **kwargs):
         pass
+
+    @staticmethod
+    def question(*args, **kwargs):
+        return QuietMessageBox.question_answer
+
+
+class StubInputDialog:
+    choice = ('', True)
+
+    @staticmethod
+    def getItem(*args, **kwargs):
+        return StubInputDialog.choice
 
 
 def test_the_page_filter_hides_non_matching_rows_and_the_export_follows_it():
@@ -162,11 +181,92 @@ def test_the_page_filter_hides_non_matching_rows_and_the_export_follows_it():
 
         tab.filter_edit.setText('')
         assert 'Showing 1-3 of 3' == tab.page_label.text(), tab.page_label.text()
+
+        # Selecting a row fills the read-only detail panel with the full values.
+        tab.table.setCurrentCell(1, 0)
+        assert 'id: 2' in tab.details.toPlainText(), tab.details.toPlainText()
+        assert 'name: beta' in tab.details.toPlainText(), tab.details.toPlainText()
+
+        # A double-click is the Edit Row button for that row.
+        called = []
+        original_edit = tab.edit_row
+        tab.edit_row = lambda: called.append(tab.table.currentRow())
+        try:
+            tab._edit_from_double_click(2, 0)
+        finally:
+            tab.edit_row = original_edit
+        assert called == [2], called
     finally:
         for module, name, original in restorers:
             restore(module, name, original)
         tab_data.QFileDialog = original_dialog
         tab_data.QMessageBox = original_box
+
+
+def test_search_all_opens_the_page_holding_the_match():
+    def fetch(table_name, limit=1000, offset=0, order_by=()):
+        if offset == 0:
+            return ['id', 'name'], [(1, 'alpha')]
+        return ['id', 'name'], [(1001, 'x'), (1002, 'needle')]
+
+    restorers = [
+        (tab_data, 'get_column_info', patch(tab_data, 'get_column_info', counting(
+            'columns', [{'name': 'id', 'kind': 'scalar', 'nullable': False,
+                         'has_default': False, 'identity': True},
+                        {'name': 'name', 'kind': 'scalar', 'nullable': True,
+                         'has_default': False, 'identity': False}]))),
+        (tab_data, 'get_primary_keys', patch(tab_data, 'get_primary_keys', counting(
+            'pks', ['id']))),
+        (tab_data, 'get_foreign_keys', patch(tab_data, 'get_foreign_keys', counting(
+            'fks', {}))),
+        (tab_data, 'count_table_rows', patch(tab_data, 'count_table_rows', counting(
+            'count', 2500))),
+        (tab_data, 'fetch_table_data', patch(tab_data, 'fetch_table_data', fetch)),
+        (tab_data, 'search_table_page', patch(
+            tab_data, 'search_table_page',
+            lambda *a, **k: {'row_number': 1002, 'key': {'id': 1002}})),
+    ]
+    original_box = tab_data.QMessageBox
+    tab_data.QMessageBox = QuietMessageBox
+    try:
+        tab = tab_data.DataTab('sample')
+        tab.filter_edit.setText('needle')
+        tab.search_all()
+        assert tab.row_offset == tab_data.PAGE_SIZE, tab.row_offset
+        assert tab.table.currentRow() == 1, tab.table.currentRow()
+        assert 'id: 1002' in tab.details.toPlainText(), tab.details.toPlainText()
+    finally:
+        for module, name, original in restorers:
+            restore(module, name, original)
+        tab_data.QMessageBox = original_box
+
+
+def test_the_log_page_can_be_filtered():
+    tmp = Path(tempfile.mkdtemp()) / 'activity_log.csv'
+    with tmp.open('w', newline='', encoding='utf-8') as handle:
+        writer = csv.writer(handle)
+        writer.writerow(logger.HEADERS)
+        writer.writerow(('2026-12-23 10:00:00', 'Info', 'Loaded', 'table item'))
+        writer.writerow(('2026-12-23 10:00:01', 'Delete', 'Success', 'item 7'))
+        writer.writerow(('2026-12-23 10:00:02', 'Info', 'Search all', 'item 7'))
+
+    old_tab_file, old_logger_file = tab_log.LOG_FILE, logger.LOG_FILE
+    tab_log.LOG_FILE = logger.LOG_FILE = tmp
+    try:
+        tab = tab_log.LogTab()
+        assert 'All categories' == tab.category_combo.itemText(0)
+        assert tab.category_combo.findData('Delete') >= 0
+
+        tab.category_combo.setCurrentIndex(tab.category_combo.findData('Delete'))
+        hidden = [tab.table.isRowHidden(row) for row in range(tab.table.rowCount())]
+        assert hidden == [True, False, True], hidden
+
+        tab.category_combo.setCurrentIndex(0)
+        tab.filter_edit.setText('item 7')
+        hidden = [tab.table.isRowHidden(row) for row in range(tab.table.rowCount())]
+        assert hidden == [True, False, False], hidden
+    finally:
+        tab_log.LOG_FILE, logger.LOG_FILE = old_tab_file, old_logger_file
 
 
 def test_the_row_form_picks_a_control_for_the_column_type():
@@ -245,6 +345,30 @@ def test_unticking_a_station_hides_its_column_without_a_rebuild():
             label for key, label in tab_work_order.STATIONS if key != 'wd']
         assert rows[0] == expected_header, rows[0]
         assert rows[1][0] == 'S1' and rows[2][0] == 'S2'
+
+        tab.serial_filter.setText('s1')
+        assert not tab.table.isRowHidden(0) and tab.table.isRowHidden(1)
+        assert tab.count_label.text() == '1 of 2 serials', tab.count_label.text()
+        tab.serial_filter.setText('')
+        assert tab.count_label.text() == '2 serials', tab.count_label.text()
+
+        assert tab.complete_btn.isEnabled() and tab.cancel_btn.isEnabled()
+        calls = []
+        original_status = patch(
+            tab_work_order.database, 'set_work_order_status',
+            lambda work_order, status: calls.append((work_order, status)) or 1)
+        original_box = tab_work_order.QMessageBox
+        QuietMessageBox.question_answer = QMessageBox.Yes
+        tab_work_order.QMessageBox = QuietMessageBox
+        try:
+            tab._close_work_order('COMPLETED')
+        finally:
+            tab_work_order.QMessageBox = original_box
+            restore(tab_work_order.database, 'set_work_order_status', original_status)
+        assert calls == [('WO1', 'COMPLETED')], calls
+        tab._statuses['WO1'] = 'COMPLETED'
+        tab._update_status_buttons()
+        assert not tab.complete_btn.isEnabled() and not tab.cancel_btn.isEnabled()
     finally:
         restore(tab_work_order.database, 'fetch_work_orders', original_orders)
         restore(tab_work_order.database, 'fetch_work_order_serials', original_serials)
@@ -308,6 +432,97 @@ class FakeExtensions:
     TRANSACTION_STATUS_INTRANS = 2
 
 
+def test_tools_write_whole_table_writes_every_page():
+    pages = {
+        0: (['id', 'name'], [(1, 'a'), (2, 'b')]),
+        2: (['id', 'name'], [(3, 'c')]),
+    }
+
+    def fetch(table_name, limit=1000, offset=0, order_by=()):
+        return pages.get(offset, (['id', 'name'], []))
+
+    restorers = [
+        (tab_tools, 'get_column_info', patch(tab_tools, 'get_column_info', lambda t: [
+            {'name': 'id', 'kind': 'scalar'}, {'name': 'name', 'kind': 'scalar'}])),
+        (tab_tools, 'get_primary_keys', patch(tab_tools, 'get_primary_keys',
+                                             lambda t: ['id'])),
+        (tab_tools, 'fetch_table_data', patch(tab_tools, 'fetch_table_data', fetch)),
+    ]
+    tmp = Path(tempfile.mkdtemp()) / 'whole.csv'
+    try:
+        written = tab_tools.ToolsTab._write_whole_table('sample', str(tmp), page_size=2)
+        assert written == 3, written
+        with tmp.open(encoding='utf-8-sig', newline='') as handle:
+            rows = list(csv.reader(handle))
+        assert rows == [['id', 'name'], ['1', 'a'], ['2', 'b'], ['3', 'c']], rows
+    finally:
+        for module, name, original in restorers:
+            restore(module, name, original)
+
+
+def test_search_table_page_builds_the_query_and_returns_the_row():
+    class FakeCursor:
+        def __init__(self):
+            self.sql = ''
+            self.params = None
+
+        def execute(self, sql, params=None):
+            self.sql = sql
+            self.params = params
+            FakeCursor.instance = self
+
+        def fetchone(self):
+            return (7, 42)
+
+        def close(self):
+            pass
+
+    class FakeConn:
+        def cursor(self):
+            return FakeCursor()
+
+        def close(self):
+            pass
+
+    original = patch(database, 'get_connection', lambda: FakeConn())
+    try:
+        columns = [{'name': 'id', 'kind': 'scalar'}, {'name': 'serial', 'kind': 'scalar'},
+                   {'name': 'image_bytes', 'kind': 'binary'}]
+        found = database.search_table_page('item', columns, ['id'], '50%_')
+        assert found == {'row_number': 42, 'key': {'id': 7}}, found
+        query = FakeCursor.instance
+        assert query.params == ('%50\\%\\_%',), query.params
+        assert 'ILIKE' in query.sql and 'row_number()' in query.sql, query.sql
+        assert 'serial' in query.sql and 'image_bytes' not in query.sql, query.sql
+    finally:
+        restore(database, 'get_connection', original)
+
+
+def test_prefs_remember_the_last_directory():
+    handle = tempfile.NamedTemporaryFile(suffix='.ini', delete=False)
+    handle.close()
+    original = prefs.settings
+    prefs.settings = lambda: QSettings(handle.name, QSettings.IniFormat)
+    try:
+        assert prefs.last_dir('export_csv') == ''
+        prefs.remember_dir('export_csv', 'C:/some/dir')
+        assert Path(prefs.last_dir('export_csv')) == Path('C:/some/dir')
+    finally:
+        prefs.settings = original
+        os.unlink(handle.name)
+
+
+def test_node_key_identifies_each_tree_row():
+    assert node_key(work_order_node('WO1', 'M1', 'Model', 'PROCESSING')) == (
+        'work_order', 'WO1')
+    assert node_key(item_node(5, 'S1', 'M1', 'Model', 'product', '')) == ('item', 5)
+    assert node_key({'kind': 'result', 'station': 'FT', 'result_id': 9}) == (
+        'result', 'FT', 9)
+    assert node_key({'kind': 'group'}) == ('group',)
+    assert node_key({'kind': 'transfer', 'work_order_id': 'WO1',
+                     'destination': None}) == ('transfer', 'WO1', None)
+
+
 def test_closing_a_shared_connection_rolls_back_the_transaction_not_the_session():
     idle = FakeConnection(FakeExtensions.TRANSACTION_STATUS_IDLE)
     database._ReusedConnection(idle).close()
@@ -327,6 +542,7 @@ def test_the_last_page_and_the_geometry_are_remembered():
 
     class Stub(QWidget):
         log_signal = pyqtSignal(str, str, str)
+        trace_requested = pyqtSignal(str)
 
         def __init__(self, *args, **kwargs):
             super().__init__()
@@ -360,6 +576,9 @@ def test_the_last_page_and_the_geometry_are_remembered():
         assert names == ['Create', 'Trace', 'Work Order', 'Tables', 'Tools', 'Log'], names
         assert window.tab_widget.currentIndex() == 2, window.tab_widget.currentIndex()
         assert window.work_order_tab.refreshed == 1
+        assert 'Database:' in window.status_label.text(), window.status_label.text()
+        window._on_log('Error', 'boom', '')
+        assert 'Error: boom' in window.message_label.text(), window.message_label.text()
 
         window.tab_widget.setCurrentIndex(3)
         window.closeEvent(type('Event', (), {'accept': lambda self: None})())
@@ -373,10 +592,16 @@ def test_the_last_page_and_the_geometry_are_remembered():
 if __name__ == '__main__':
     test_page_turn_does_not_reread_the_table_shape()
     test_the_page_filter_hides_non_matching_rows_and_the_export_follows_it()
+    test_search_all_opens_the_page_holding_the_match()
+    test_the_log_page_can_be_filtered()
     test_the_row_form_picks_a_control_for_the_column_type()
     test_unticking_a_station_hides_its_column_without_a_rebuild()
     test_the_trace_page_does_not_read_at_startup()
     test_the_log_page_starts_in_one_batch_and_keeps_the_last_rows()
+    test_tools_write_whole_table_writes_every_page()
+    test_search_table_page_builds_the_query_and_returns_the_row()
+    test_prefs_remember_the_last_directory()
+    test_node_key_identifies_each_tree_row()
     test_closing_a_shared_connection_rolls_back_the_transaction_not_the_session()
     test_the_last_page_and_the_geometry_are_remembered()
     print('ALL TESTS PASSED')

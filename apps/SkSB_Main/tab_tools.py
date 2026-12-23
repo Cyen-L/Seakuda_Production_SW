@@ -5,15 +5,22 @@ They sit apart from the Create page because neither one creates a single guided
 record: an import writes many rows from a folder of CSVs and an export only reads.
 Other file actions (a table export, a log export) belong on this page too.
 """
+import csv
+from datetime import datetime
+from pathlib import Path
+
 from PyQt5.QtCore import QDate, pyqtSignal
 from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDateEdit, QDialog,
                              QDialogButtonBox, QFileDialog, QFormLayout,
                              QInputDialog, QLabel, QMessageBox, QPushButton,
                              QVBoxLayout, QWidget)
 
-from database import fetch_ft_models, fetch_ft_test_types, fetch_work_orders
+from database import (fetch_ft_models, fetch_ft_test_types, fetch_table_data,
+                      fetch_work_orders, get_column_info, get_primary_keys,
+                      get_user_tables)
 from paths import APP_DIR
-from tab_data import default_operator
+from prefs import last_dir, remember_dir
+from tab_data import default_operator, format_cell
 import ft_export
 import pcba_import
 
@@ -179,15 +186,81 @@ class ToolsTab(QWidget):
         export_btn = QPushButton("Export FT results...")
         export_btn.clicked.connect(self.export_ft_results)
         layout.addWidget(export_btn)
+        table_btn = QPushButton("Export table...")
+        table_btn.setToolTip("Write every row of one table to a CSV file, page by page")
+        table_btn.clicked.connect(self.export_table)
+        layout.addWidget(table_btn)
         layout.addStretch()
         self.setLayout(layout)
+
+    def export_table(self):
+        """Every row of one table, all pages, in one CSV file."""
+        try:
+            tables = get_user_tables()
+        except Exception as exc:
+            QMessageBox.critical(self, "Error", str(exc))
+            return
+        if not tables:
+            QMessageBox.information(self, "Export table", "No user tables found.")
+            return
+        table, accepted = QInputDialog.getItem(
+            self, "Export table", "Table (every row, all pages):", tables, 0, False)
+        if not accepted or not table:
+            return
+        base = last_dir('export_csv') or str(APP_DIR)
+        default = str(Path(base) / f"{table}_all_{datetime.now():%Y%m%d_%H%M%S}.csv")
+        path, _selected = QFileDialog.getSaveFileName(
+            self, "Export table", default, "CSV files (*.csv)")
+        if not path:
+            return
+        try:
+            written = self._write_whole_table(table, path)
+        except Exception as exc:
+            self.log_signal.emit("Error", "Export failed", str(exc))
+            QMessageBox.critical(self, "Export failed", str(exc))
+            return
+        remember_dir('export_csv', str(Path(path).parent))
+        self.log_signal.emit("Export", "Success",
+                             f"Table '{table}', {written} row(s) -> {path}")
+        QMessageBox.information(
+            self, "Export table", f"Exported {written} row(s) of {table} to:\n{path}")
+
+    @staticmethod
+    def _write_whole_table(table, path, page_size=1000):
+        """Write each page of a table in primary key order until it runs out."""
+        columns = get_column_info(table)
+        kinds = {col['name']: col['kind'] for col in columns}
+        pk_cols = get_primary_keys(table)
+        total = 0
+        with Path(path).open('w', newline='', encoding='utf-8-sig') as handle:
+            writer = csv.writer(handle)
+            offset = 0
+            header_written = False
+            while True:
+                col_names, rows = fetch_table_data(table, limit=page_size, offset=offset,
+                                                   order_by=pk_cols)
+                if not header_written:
+                    writer.writerow(col_names)
+                    header_written = True
+                if not rows:
+                    break
+                for row in rows:
+                    writer.writerow([format_cell(value, kinds.get(col_names[index], 'scalar'))
+                                     for index, value in enumerate(row)])
+                total += len(rows)
+                offset += len(rows)
+                if len(rows) < page_size:
+                    break
+        return total
 
     def import_pcba_results(self):
         """Import the step logs the supplier sends back with the boards."""
         folder = QFileDialog.getExistingDirectory(
-            self, "Choose the folder holding the supplier's PCBA CSVs")
+            self, "Choose the folder holding the supplier's PCBA CSVs",
+            last_dir('import_pcba'))
         if not folder:
             return
+        remember_dir('import_pcba', folder)
         operator, accepted = QInputDialog.getText(
             self, "Import PCBA results",
             "Operator (written to item.registered_by and ft_result.employee_id):",
