@@ -5,6 +5,22 @@
 
 ---
 
+## 2026-12-23 16:01 — origin/main `eff989e..05dedc8`（7 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `05dedc8` | `apps/SkSB_Main/test_ft_export_dialog.py` 日期范围用例改成相对今天（`QDate.currentDate().addDays(1)`），不再随日历日期腐化 |
+| `0df50dc` | DB Manager 8 条优化全部落地：`DataTab` 表结构元数据缓存（`on_refresh_clicked` 才重读）、Log 页批量加载与单 logger、Work Order 勾选只 `setColumnHidden`、`database.py` 共享会话 `_ReusedConnection`（`close()` 只结束事务、`SELECT 1` 探活、`close_connection()` 在关窗调用）与 BOM 型号缓存、静默刷新保留当前页、`QSettings` 记窗口几何与上次 Tab、填表关重绘、Trace / Work Order 延后到首次切页加载；新增 `test_tab_behaviour.py` |
+| `89d3daa` | DB Manager 原始表从「每表一个 Tab」收成固定 5 个 Tab（Create / Trace / Work Order / Tables / Log），新增 `tab_tables.py`：下拉选表、组标题禁用、记住上次（`QSettings`）、`DataTab` 选中才创建；README_CN / README_ENG 目录说明补 Tables 页；新增 `test_tab_tables.py` |
+| `e4bff3b` | 新增 `User Manual/SkSB_FT.docx`（FT 操作员手册） |
+| `defe8a2` | 新增 `User Manual/SkSB_BC.docx`（BC 操作员手册） |
+| `8bd8a8b` | 新增 `User Manual/SkSB_FT_Engineer.docx`（FT 工程师手册） |
+| `43ef379` | 新增 `User Manual/SkSB_WD.docx`（WD 操作员手册） |
+
+验证：DB Manager 全部 10 个脚本（test_tab_data / test_trace / test_wizards / test_pcba_import / test_replace_component / test_ft_export / test_ft_export_dialog / test_tab_work_order / test_tab_tables / test_tab_behaviour）均 `ALL TESTS PASSED`；对生产库只读实测连接复用（`SELECT 1` 回 IDLE、第二次取到同一会话、`get_user_tables()` / `fetch_work_orders()` 正常）。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/variant.ini`、`apps/SkSB_FT/test_step/functional/902051/limits.csv`。
+
 ## 2026-12-23 14:08 — origin/main `7883012..ab6473b`（5 个提交）
 
 | 提交 | 内容 |
