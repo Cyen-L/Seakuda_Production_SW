@@ -1,49 +1,59 @@
 SkSB_FT - Seakuda Functional Test
 VERSION = 1.3.1
 
-Changelog（新的在上）
---------------------
+Changelog (newest on top)
+-------------------------
 1.3.1  2026-12-21
-  - 断库时也能开始测试：员工列表与成品 item 缓存在 data\employee.csv /
-    data\item.csv（启动时与每 5 分钟刷新），数据库不可达时从缓存解析员工与
-    扫描的序列号；结果仍走离线队列，恢复后自动上传。缓存里还没有该序列号时
-    提示先联网刷新一次缓存。设置台账检查改为后台，不再让启动卡 5 秒。
+  - A test can start with the database down: the employee list and product items
+    are cached in data\employee.csv / data\item.csv (refreshed at startup and every
+    5 minutes); when the database is unreachable the employee and the scanned
+    serial are resolved from the cache; results still go through the offline queue
+    and upload automatically once it is back. A serial not yet in the cache asks
+    for one online refresh first. The settings-ledger check moved to the
+    background, so startup no longer stalls 5 seconds.
 1.3.0  2026-12-21
-  - 工程师包回到 FT，但界面仍是独立的：build.bat eng / ft-eng 打出
-    Seakuda Functional Test - Eng（入口 main_eng.py），沿用原 BTS 的 7 页
-    （Connection / Configuration / Run / Status / Manual / History / Log）与
-    按钮输入（PyQt5），共用 FT 引擎与全部程序、完全不连库，结果落 result\
-    并追加 result\history.csv。
-  - runner 支持 Debug Mode 的 From Step（pause_from_step），逐步暂停对话框
-    按钮为 Next / Stop / Exit Debug Mode。
-  - BTS 恢复为独立工具（build.bat bts，Battery Testing Software），不再打
-    engineer 包、不再同步 FT 程序。
+  - The engineer package is back in FT, but keeps its own UI: build.bat eng / ft-eng
+    builds Seakuda Functional Test - Eng (entry main_eng.py), reusing the old BTS
+    7 pages (Connection / Configuration / Run / Status / Manual / History / Log) and
+    button input (PyQt5), sharing the FT engine and all programs, never touching
+    the database, results to result\ and appended to result\history.csv.
+  - runner supports Debug Mode's From Step (pause_from_step); the step pause dialog
+    buttons are Next / Stop / Exit Debug Mode.
+  - BTS is a standalone tool again (build.bat bts, Battery Testing Software); it no
+    longer builds the engineer package or syncs FT programs.
 1.2.0  2026-12-18
-  - 工程师包换回 BTS 的 GUI：build.bat eng 打出 "Seakuda BTS - Eng"（BTS 自带
-    Manual / Configuration / Debug Mode，完全不连库）。FT 不再有 engineer 模式，
-    Program / Manual 两页与 role 字段一并删除；variants.csv 只剩 Operator 行。
-  - config.ini 的 [eng] 改为 [bench]，只留 connection_check：false = 台架调试
-    （不拦设备、操作员记 BENCH、序列号免验、结果落 result\，完全不连库）；
-    出产线前必须改回 true。
-  - BTS 构建时把 FT 树里它能跑的程序同步成 profile（db/ops/sync_ft_programs.py），
-    台架与产线用同一张表；读不懂的 Action 跳过并在构建日志点名。目前同步 10 个，
-    functional-901155 / 902051 待 BTS 补齐对应 Action。
+  - The engineer package switched back to BTS's GUI: build.bat eng builds
+    "Seakuda BTS - Eng" (BTS has its own Manual / Configuration / Debug Mode, never
+    touches the database). FT no longer has an engineer mode: the Program / Manual
+    pages and the role field are gone, variants.csv has only Operator rows.
+  - config.ini's [eng] became [bench] with only connection_check: false = bench
+    debugging (no device gate, operator recorded as BENCH, serials unchecked,
+    results to result\, never touches the database); must be set back to true
+    before releasing to the line.
+  - At BTS build time the programs FT holds that BTS can run are synced as profiles
+    (db/ops/sync_ft_programs.py) so bench and line share one table; Actions it
+    cannot read are skipped and named in the build log. 10 synced so far;
+    functional-901155 / 902051 wait for BTS to gain the matching Actions.
 1.1.0  2026-12-09
-  - 发布包按程序拆开：一个 Operator 包只带一个型号的一个 test_type，文件夹名是
-    "Seakuda Functional Test - <TestType> - <Model> - Rev<N>"（例：
-    Seakuda Functional Test - PCBA - 905051 - Rev1），里面的 exe 仍叫
-    Seakuda Functional Test.exe；另有带全部程序、不连库的
-    Seakuda Functional Test - Eng 工程师包。清单在 apps/SkSB_FT/variants.csv，
-    build.bat ft / ft-eng 生成；revision 进了文件夹名，旧版本不会被覆盖。
-  - 程序身份从 config.ini 挪到构建：包里的 variant.ini 写 role / test_type /
-    model / revision；config.ini 只剩数据库、设备与 [ui]/[eng]。config.ini 里的
-    [test] 不再读取，出现即报错。
-  - revision 按程序各自发号，台账 station = ft-<test_type>-<model>；
-    ft_result 增加 program 列（pcba-905051），preflight 与 JOIN 跟着改。
-  - [debug] 整段删除：不连库由构建的 role 决定。FT-Eng 多出 Program（切程序）
-    与 Manual（手动点仪器：SCPI / 继电器 / MCP 寄存器 / BPS）两页，结果写
-    data\eng\，从不上传。
-  - 操作员包只发自己那一个程序目录 + test_step\limits.csv，改 variant.ini 也
-    换不到别的型号（别的表不在包里）。
+  - Releases split per program: one Operator package carries one model's one
+    test_type, folder name "Seakuda Functional Test - <TestType> - <Model> - Rev<N>"
+    (e.g. Seakuda Functional Test - PCBA - 905051 - Rev1), the exe inside is still
+    Seakuda Functional Test.exe; plus a Seakuda Functional Test - Eng engineer
+    package with every program, no database. Rows live in
+    apps/SkSB_FT/variants.csv, built by build.bat ft / ft-eng; the revision is in
+    the folder name, so old versions are not overwritten.
+  - Program identity moved from config.ini to the build: the package's variant.ini
+    holds role / test_type / model / revision; config.ini keeps only the database,
+    devices and [ui]/[eng]. [test] in config.ini is no longer read and fails if
+    present.
+  - Revisions numbered per program, ledger station = ft-<test_type>-<model>;
+    ft_result gains the program column (pcba-905051), preflight and JOINs follow.
+  - [debug] section removed: no-database mode is decided by the build's role.
+    FT-Eng gains Program (switch program) and Manual (drive instruments by hand:
+    SCPI / relays / MCP registers / BPS) pages; results go to data\eng\ and never
+    upload.
+  - An operator package ships only its own one program folder +
+    test_step\limits.csv; editing variant.ini cannot reach another model (the
+    other tables are not in the package).
 1.0.0  2026-11-06
-  - 开始记录版本；此前的改动见 git log -- apps/SkSB_FT。
+  - Started recording versions; earlier changes are in git log -- apps/SkSB_FT.

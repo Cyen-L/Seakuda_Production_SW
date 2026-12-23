@@ -1,7 +1,7 @@
 SkSB_BC - Seakuda BC Assembly
 VERSION = 1.0.0
 
-Changelog（新的在上）
---------------------
+Changelog (newest on top)
+-------------------------
 1.0.0  2026-11-06
-  - 开始记录版本；此前的改动见 git log -- apps/SkSB_BC。
+  - Started recording versions; earlier changes are in git log -- apps/SkSB_BC.

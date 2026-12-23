@@ -1,12 +1,12 @@
 SkSB_BS - Seakuda Battery Sorter
 VERSION = 1.2.0
 
-Changelog（新的在上）
---------------------
+Changelog (newest on top)
+-------------------------
 1.2.0  2026-12-23
-  - Connection 页显示期间每秒刷新一次 COM 口列表（2026-12-15），插拔仪器后不用
-    切页重开。
-  - 窗口标题、启动日志与 README 的版本号改为 V1.2。
+  - The Connection page refreshes the COM port list every second while it is shown
+    (2026-12-15), so a device plugged in or pulled out needs no page reopen.
+  - Window title, startup log and README now say V1.2.
 1.1.0  2026-11-06
-  - 沿用原 build.bat 里的 1.1（这版此前已按 1.1 打包发布过一半）；1.0 时期没有记录，
-    具体改动见 git log -- apps/SkSB_BS。
+  - Keeps the 1.1 from the old build.bat (that version had already been packaged
+    and half released); no records for the 1.0 period, see git log -- apps/SkSB_BS.

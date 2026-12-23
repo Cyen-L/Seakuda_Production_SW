@@ -1,14 +1,14 @@
 SkSB_HP - Seakuda HiPot Station
 VERSION = 1.1.0
 
-Changelog（新的在上）
---------------------
+Changelog (newest on top)
+-------------------------
 1.1.0  2026-12-15
-  - config.ini 的 [serial] 可按工站钉住序列号位数（model_prefix_length /
-    part_length / battery_length / product_length；0 或省略 = 跟 shared/serials.py
-    的共用规则）。
-  - 每次 PASS 另在 result\ 存一份 <序列号>-<yyMMddHHmmss>.csv 本地归档，无论入库
-    还是进上传队列都保留，永不删除。
-  - 窗口标题与 README 的版本号改为 V1.1。
+  - config.ini's [serial] can pin serial lengths per station (model_prefix_length /
+    part_length / battery_length / product_length; 0 or omitted = use the shared
+    rule in shared/serials.py).
+  - Every PASS is also archived locally as result\<serial>-<yyMMddHHmmss>.csv, kept
+    whether the database took it or it went to the upload queue, never removed.
+  - Window title and README now say V1.1.
 1.0.0  2026-11-06
-  - 开始记录版本；此前的改动见 git log -- apps/SkSB_HP。
+  - Started recording versions; earlier changes are in git log -- apps/SkSB_HP.

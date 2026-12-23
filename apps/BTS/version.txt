@@ -1,12 +1,14 @@
 BTS - Battery Testing Software
 VERSION = 1.1.0
 
-Changelog（新的在上）
---------------------
+Changelog (newest on top)
+-------------------------
 1.1.0  2026-12-21
-  - 加入 HEX2BYTE、MCP_READ_DSP、DSP_WRITE_SERIAL / DSP_READ_SERIAL 与原始字节
-    WRITE 路径（app/services/dsp_sn.py，MCP 读写走 read_bytes/write_bytes）。
-  - 保持独立工具定位：build.bat bts 打出 Battery Testing Software；工程师包已
-    回到 Seakuda Functional Test 的 engineer build（main_eng.py）。
+  - Added HEX2BYTE, MCP_READ_DSP, DSP_WRITE_SERIAL / DSP_READ_SERIAL and a raw-bytes
+    WRITE path (app/services/dsp_sn.py; MCP reads and writes go through
+    read_bytes/write_bytes).
+  - Stays a standalone tool: build.bat bts builds Battery Testing Software; the
+    engineer package is back in Seakuda Functional Test's engineer build
+    (main_eng.py).
 1.0.0  2026-11-06
-  - 开始记录版本；此前的改动见 git log -- apps/BTS。
+  - Started recording versions; earlier changes are in git log -- apps/BTS.
