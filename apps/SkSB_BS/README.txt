@@ -1,4 +1,4 @@
-AT526B BATTERY TESTER V1.0 - README
+AT526B BATTERY TESTER V1.1 - README
 =====================================
 
 PROJECT STRUCTURE (DETAILED)
@@ -37,7 +37,7 @@ PROJECT STRUCTURE (DETAILED)
 │                            # - Saves results through OfflineStore (item, bs_result)
 ├── tab_history.py           # "History" tab: displays past test results read from PostgreSQL
 │                            # - Table with columns: date, time, part_id, serial_number, employee_id, work_order_id,
-│                            #   voltage_upper/lower, resistance_upper/lower, voltage_range, resistance_range
+│                            #   voltage_range, resistance_range
 │                            # - Refresh button re-runs the query
 ├── tab_log.py               # "Log" tab: shows the activity log (up to 2000 entries)
 │                            # - Reads/writes data/activity_log.csv
@@ -146,15 +146,14 @@ This is the main tab for performing actual battery pack tests. The process is ce
 **UI Elements (Top – Test Information):**
 - Serial Number: Enter the unique serial number for the battery unit being tested.
 - Employee ID: Dropdown of employees with BS_Access=True and Active=True (fetched from the database).
-- Work Order ID: Dropdown of work orders that still accept units (status PENDING or PROCESSING, fetched from the database).
-- Part ID: Read‑only display of the product linked to the selected work order.
+- Work Order ID: Dropdown of work orders that still accept units (status PENDING or PROCESSING, fetched from the database). Each entry reads `<order> (<part> - <name>)`, e.g. `260005 (901050 - UPS)`, so the product the order builds is visible without a separate Part ID field. The first entry is blank until an order is chosen.
 - Current Time: Displays the system time (updates every second).
 
 **UI Elements (Bottom – Test Control):**
 - Start button: Begins the test sequence.
 - Stop button: Stops an ongoing test.
 - Live Readings: Voltage and Resistance displays (same as Measurement tab).
-- Big status label: Shows current test phase (e.g., "Cell 1/4 - Place battery", "Holding 2.3s", "Cell 1 PASS").
+- Big status label: Shows current test phase (e.g., "Cell 1/N - Place battery", "Cell 1 - Holding 2.3s", "Cell 1 - Remove battery"). Afterwards the label settles on "Cell X - Waiting for battery" until a cell is detected.
 - Scrollable area with vertical progress bars: One bar per cell in the battery pack. Each bar shows the cell number and its current status (gray = waiting, orange = testing, green = passed).
 
 **Complete Workflow (Step‑by‑Step):**
@@ -163,8 +162,7 @@ Step 1 – Ensure the device is connected (green status in Connection tab).
 
 Step 2 – Fill in the test information (top panel):
    - Select an employee from the dropdown.
-   - Select an ongoing work order (only orders whose status still accepts units appear).
-   - The Part ID field then shows the product linked to that work order.
+   - Select an ongoing work order (only orders whose status still accepts units appear). The product the order builds is shown in the dropdown label.
    - Enter the serial number of the battery unit.
 
 Step 3 – Click "Start".
@@ -187,7 +185,7 @@ Step 3 – Click "Start".
 
 Step 4 – The test proceeds cell by cell:
    - For each cell (total = cell_count from the battery model's spec in shared/data/battery_spec.json):
-       a) The status label says "Cell X/Y - Place battery" and the progress bar for that cell turns orange.
+       a) The status label briefly says "Cell X/Y - Place battery"; the progress bar for that cell starts gray (waiting) and turns orange once a valid reading is being held.
        b) The operator places the battery (or connects the test leads).
        c) The program waits until a valid reading appears (voltage > 0.5 V and resistance > 0.05 Ω, and not the "NO SIGNAL" overflow values).
        d) Once a valid reading is detected, the system starts measuring the hold time. It continuously checks if voltage and resistance stay within the model's limits (from the spec: voltage_upper_limit, voltage_lower_limit, resistance_upper_limit, resistance_lower_limit). On every reading it also checks the spread (max minus min) of the per-cell averages collected so far, counting the cell in progress as one more data point, against voltage_range_threshold and resistance_range_threshold.
@@ -241,8 +239,9 @@ ADDITIONAL NOTES FOR OPERATORS
   need to rebuild the executable. `main.py` refuses to start when `config.ini` is missing or invalid.
 - The local CSV files live in the `data` sub‑folder next to the executable: `employee.csv`,
   `product.csv`, `work_order.csv`, `model.csv`, `item.csv`, `bs_result.csv`
-  and `activity_log.csv`. The first seven are the offline cache and the upload queue; all seven
+  and `activity_log.csv`. The first six are the offline cache and the upload queue; those six
   must already exist before the application starts, because nothing recreates a missing one.
+  `activity_log.csv` is created automatically when the Log tab first writes.
 - The Record tab uses PostgreSQL for everything: employees, work order status, product parameters,
   battery registration in `item` and the final results in `bs_result`. When the database
   is unreachable the application keeps running: reads fall back to the cached CSVs and every finished
