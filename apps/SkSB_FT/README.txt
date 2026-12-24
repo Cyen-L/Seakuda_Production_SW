@@ -567,10 +567,13 @@ Word 55 is the firmware version, and it is also the frame check:
                        is 160-170, because a window taken mid-message still
                        decodes into 33 plausible numbers
 
-A stream whose version word is outside that range fails the step with the number
-it found, rather than reporting a shifted frame as a measurement. The station reads
-a two-frame window and cuts the frame out of it, so it does not matter where in the
-stream the read starts.
+A stream whose version word is outside that range fails the step rather than
+reporting a shifted frame as a measurement. The error says what the port actually
+sent: nothing at all (silent), text with a short preview (an LCD panel's FTDI port
+shares the UPS adapter ids), the repeated 112-byte frames' version word when the
+stream is frames this station does not know, or the byte count of anything else.
+The station reads a two-frame window and cuts the frame out of it, so it does not
+matter where in the stream the read starts.
 
 The frame a read returns is a fresh one. Clearing the port is not enough on its
 own: a frame the adapter had already latched keeps arriving after the clear, and on

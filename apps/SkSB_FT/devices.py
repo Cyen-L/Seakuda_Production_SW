@@ -174,6 +174,53 @@ def find_ups_packet(data: bytes):
     return None
 
 
+def _is_text_stream(data: bytes) -> bool:
+    """Whether almost every byte is printable, as a text board like the LCD sends."""
+    if not data:
+        return False
+    printable = sum(1 for byte in data if byte in (9, 10, 13) or 32 <= byte < 127)
+    return printable >= len(data) * 9 // 10
+
+
+def _repeated_ups_version(data: bytes) -> list:
+    """Version words a periodic 112-byte stream repeats, when this station knows none.
+
+    A UPS running a layout this station does not know still repeats its version
+    word at the same offset of every 112-byte frame. Two frames agreeing on that
+    word identify the firmware the port is actually streaming instead of leaving
+    only "not in range".
+    """
+    version_offset = UPS_PACKET_FIELDS.index("sw_version") * 2
+    versions = set()
+    for offset in range(len(data) - UPS_FRAME_WINDOW + 1):
+        first = struct.unpack_from("<h", data, offset + version_offset)[0]
+        second = struct.unpack_from(
+            "<h", data, offset + UPS_PACKET_SIZE + version_offset)[0]
+        if first == second and 0 < first < 10000:
+            versions.add(first)
+    return sorted(versions)
+
+
+def _ups_stream_error(sample: bytes, received: int) -> str:
+    """Why no UPS frame was found, from what the port actually sent."""
+    accepted = f"{UPS_SW_VERSION_MIN}..{UPS_SW_VERSION_MAX}"
+    if received == 0:
+        return (f"no UPS frame arrived; the port sent nothing at all "
+                f"(waiting for a 112-byte frame with version word {accepted})")
+    if _is_text_stream(sample):
+        preview = bytes(sample[:48]).decode("ascii", errors="replace") \
+            .replace("\r", "\\r").replace("\n", "\\n")
+        return (f"no UPS frame arrived; the port is streaming text, not a 112-byte "
+                f"frame with version word {accepted}: {preview!r}")
+    versions = _repeated_ups_version(sample)
+    if versions:
+        seen = ", ".join(str(version) for version in versions)
+        return (f"no UPS frame arrived; the port is streaming 112-byte frames whose "
+                f"version word is {seen}, expected {accepted}")
+    return (f"no UPS frame arrived after {received} byte(s); the port is streaming "
+            f"something whose version word is not {accepted}")
+
+
 # ----------------------------------------------------------------------
 # Backends
 # ----------------------------------------------------------------------
@@ -278,14 +325,23 @@ class SerialBackend:
         time.sleep(UPS_FRESH_WAIT_SEC)
 
         data = bytearray()
+        received = 0
+        # Three frame lengths cover two whole frames at any alignment, which is what
+        # the error needs to tell a frame this station refuses from silence or text.
+        sample = bytearray()
+        sample_limit = UPS_FRAME_WINDOW + UPS_PACKET_SIZE
         for _attempt in range(UPS_FRAME_ATTEMPTS):
             if should_abort and should_abort():
                 return None
 
             # A frame that straddles two reads is kept rather than purged, so a
             # slow stream is completed instead of being restarted each attempt.
-            data += self._conn.read(max(1, min(UPS_PACKET_SIZE,
+            chunk = self._conn.read(max(1, min(UPS_PACKET_SIZE,
                                                UPS_FRAME_WINDOW - len(data))))
+            received += len(chunk)
+            if len(sample) < sample_limit:
+                sample.extend(chunk[:sample_limit - len(sample)])
+            data += chunk
             packet = find_ups_packet(bytes(data))
             if packet is not None:
                 return packet[wanted]
@@ -295,9 +351,7 @@ class SerialBackend:
             if len(data) >= UPS_FRAME_WINDOW:
                 data.clear()
 
-        raise RuntimeError(
-            f"no UPS frame arrived; the port is streaming something whose version "
-            f"word is not {UPS_SW_VERSION_MIN}..{UPS_SW_VERSION_MAX}")
+        raise RuntimeError(_ups_stream_error(bytes(sample), received))
 
 
 class VisaBackend:

@@ -774,6 +774,13 @@ def _ups_message_with_soc(soc):
     return struct.pack(devices_module.UPS_PACKET_FORMAT, *values)
 
 
+def _ups_message_with_version(version):
+    """The captured message with its SW version word replaced."""
+    values = list(struct.unpack(devices_module.UPS_PACKET_FORMAT, UPS_SAMPLE_MESSAGE))
+    values[devices_module.UPS_PACKET_FIELDS.index("sw_version")] = version
+    return struct.pack(devices_module.UPS_PACKET_FORMAT, *values)
+
+
 def test_a_ups_message_decodes_with_the_firmware_scaling():
     """The 56-word layout: volts in centi-volts, temperatures in centi-degrees."""
     from devices import parse_ups_packet
@@ -890,6 +897,59 @@ def test_a_ups_port_that_never_streams_a_frame_is_an_error():
         assert "version word" in str(exc), exc
     else:
         raise AssertionError("a port that never sends a frame must raise")
+
+
+def test_a_silent_ups_port_says_nothing_arrived():
+    """A UPS that is off or not streaming must not read as a wrong firmware."""
+    from devices import SerialBackend
+
+    backend = SerialBackend("COM21")
+    backend._conn = _UpsStreamPort([b""] * devices_module.UPS_FRAME_ATTEMPTS)
+
+    try:
+        with _NoUpsSettle():
+            backend.read_ups_value("soc")
+    except RuntimeError as exc:
+        assert "sent nothing" in str(exc), exc
+    else:
+        raise AssertionError("a silent port must raise")
+
+
+def test_a_text_stream_on_the_ups_port_is_reported_as_text():
+    """The LCD's FTDI port shares the UPS adapter ids: its text must be named as text."""
+    from devices import SerialBackend
+
+    text = (b"3AC_V=230.1 MB_VBAT=46.3 MB_SOC=96 UPS_STATE=1.4\r\n" * 12)
+    backend = SerialBackend("COM21")
+    backend._conn = _UpsStreamPort([text] + [b""] * (devices_module.UPS_FRAME_ATTEMPTS - 1))
+
+    try:
+        with _NoUpsSettle():
+            backend.read_ups_value("soc")
+    except RuntimeError as exc:
+        assert "streaming text" in str(exc), exc
+    else:
+        raise AssertionError("a text stream must raise")
+
+
+def test_an_unknown_firmware_version_is_named_in_the_error():
+    """A UPS whose version word moved must say which version it is streaming."""
+    from devices import SerialBackend
+
+    backend = SerialBackend("COM21")
+    backend._conn = _UpsStreamPort(
+        [_ups_message_with_version(171) * 3]
+        + [b""] * (devices_module.UPS_FRAME_ATTEMPTS - 1))
+
+    try:
+        with _NoUpsSettle():
+            backend.read_ups_value("soc")
+    except RuntimeError as exc:
+        message = str(exc)
+        assert "version word is 171" in message, message
+        assert "expected 160..170" in message, message
+    else:
+        raise AssertionError("an unknown version word must raise")
 
 
 def test_a_frame_without_the_sw_01_62_version_word_is_refused():
