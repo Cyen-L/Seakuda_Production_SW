@@ -5,6 +5,16 @@
 
 ---
 
+## 2026-12-24 09:53 — origin/main `33785fa..ea0da4b`（1 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `ea0da4b` | 为 SkSB_BS 与 SkSB_PC 增加本地 `result/` 归档：BS 每次测试一个 `bs_result` 同列 CSV（per-cell 用 `\|` 拼一格）并追加一行到 `result/summary.csv`（含 PASS/FAIL 与标量统计），在线/离线都写、失败只报 Archive Failed 不挡入库；PC 每次 PASS 存整帧 raw + marked 两张 JPEG（文件名含串号、operator id、时间）并新增 `archive.py`；两站升号（BS 1.3.0 / PC 1.1.0，标题与 README 同步 V1.3 / V1.1）、README 补归档说明、`.gitignore` 忽略两个 `result/`；新增 `test_archive.py` 并扩充 `test_offline_store.py` |
+
+验证：BS `test_offline_store.py` / `test_session.py` / `test_test_session.py` 与 PC `test_archive.py` / `test_cell_tracker.py` / `test_detection_config.py` / `test_detector.py` 均 `ALL TESTS PASSED`，另做 PC `_save_pass` 归档与入库串联检查通过。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/variant.ini`、`apps/SkSB_FT/test_step/functional/902051/limits.csv`。
+
 ## 2026-12-23 17:10 — origin/main `b78dda1..1c479c3`（5 个提交）
 
 | 提交 | 内容 |
