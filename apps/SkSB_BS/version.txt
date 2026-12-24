@@ -1,8 +1,14 @@
 SkSB_BS - Seakuda Battery Sorter
-VERSION = 1.2.0
+VERSION = 1.3.0
 
 Changelog (newest on top)
 -------------------------
+1.3.0  2026-12-24
+  - Every finished test is also kept locally in result/: one CSV per test in the
+    bs_result columns, plus result/summary.csv with one row per test including
+    PASS/FAIL and the scalar statistics. The archive is written online and
+    offline and is never uploaded or deleted.
+  - Window title, startup log and README now say V1.3.
 1.2.0  2026-12-23
   - The Connection page refreshes the COM port list every second while it is shown
     (2026-12-15), so a device plugged in or pulled out needs no page reopen.

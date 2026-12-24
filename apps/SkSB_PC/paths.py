@@ -28,3 +28,8 @@ def app_dir():
 def data_dir():
     """Folder for the runtime files: logs, caches and the offline queue."""
     return app_dir() / "data"
+
+
+def result_dir():
+    """Folder for the local archive copy: raw and marked images per check, kept for good."""
+    return app_dir() / "result"

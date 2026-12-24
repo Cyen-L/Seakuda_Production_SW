@@ -1,7 +1,12 @@
 SkSB_PC - Seakuda Polarity Checker
-VERSION = 1.0.0
+VERSION = 1.1.0
 
 Changelog (newest on top)
 -------------------------
+1.1.0  2026-12-24
+  - Every completed pass is also archived locally in result/ as two full-frame
+    JPEGs, raw and marked, named by the serial number(s), operator id and time.
+    The archive is written online and offline and is never uploaded or deleted.
+  - Window title and README now say V1.1.
 1.0.0  2026-11-06
   - Started recording versions; earlier changes are in git log -- apps/SkSB_PC.

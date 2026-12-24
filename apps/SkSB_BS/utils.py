@@ -55,6 +55,12 @@ def config_path():
     return os.path.join(_app_base_dir(), 'config.ini')
 
 
+def result_dir():
+    """Folder for the local archive copy: one CSV per test plus summary.csv, kept for good."""
+
+    return os.path.join(_app_base_dir(), 'result')
+
+
 def load_db_config():
     """
     Read database settings from config.ini. Returns None if unavailable or invalid.

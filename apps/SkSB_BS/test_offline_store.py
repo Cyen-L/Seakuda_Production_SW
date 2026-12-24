@@ -6,6 +6,7 @@ stub and the CSV directory is redirected to a temporary folder.
 Run with:  python test_offline_store.py
 """
 
+import csv
 import os
 import shutil
 import sys
@@ -101,18 +102,22 @@ import offline_store as store_mod   # noqa: E402
 
 
 class _TempCsvDir:
-    """Context manager that redirects the CSV data folder into a temporary folder."""
+    """Context manager that redirects the CSV data and result folders into a temp folder."""
 
     def __enter__(self):
         self._dir = tempfile.mkdtemp()
         self._data_dir = os.path.join(self._dir, 'data')
+        self.result_dir = os.path.join(self._dir, 'result')
         os.makedirs(self._data_dir)
         self._original = store_mod.data_dir
+        self._original_result = store_mod.result_dir
         store_mod.data_dir = lambda: self._data_dir
+        store_mod.result_dir = lambda: self.result_dir
         return self._data_dir
 
     def __exit__(self, *exc_info):
         store_mod.data_dir = self._original
+        store_mod.result_dir = self._original_result
         shutil.rmtree(self._dir, ignore_errors=True)
 
 
@@ -584,6 +589,97 @@ def test_the_revision_reaches_the_row_and_the_queue():
         store_mod.revision = original
 
 
+def _read_result_csv(path):
+    with open(path, newline='', encoding='utf-8') as f:
+        return [dict(row) for row in csv.DictReader(f)]
+
+
+def test_an_offline_test_is_archived_with_a_summary_row():
+    """Every finished test keeps a per-test CSV and a summary row in result/."""
+    with _TempCsvDir() as tmp:
+        store = store_mod.OfflineStore(None)
+        assert store.save_test('E1', 'WO1', 'SN1', '2026-01-01 00:00:00',
+                               [3.30, 3.28], 3.30, 3.28, 3.29, 0.02,
+                               [0.015, 0.014], 0.015, 0.014, 0.0145, 0.001,
+                               final_result='PASS') == ('queue', None)
+
+        folder = os.path.join(os.path.dirname(tmp), 'result')
+        archive = os.path.join(folder, 'SN1-260101000000.csv')
+        assert os.path.exists(archive)
+        with open(archive, newline='', encoding='utf-8') as f:
+            reader = csv.DictReader(f)
+            assert reader.fieldnames == store_mod.BS_RESULT_HEADER
+            rows = list(reader)
+        assert len(rows) == 1
+        assert rows[0]['employee_id'] == 'E1' and rows[0]['battery_id'] == 'SN1'
+        assert rows[0]['produced_time'] == '2026-01-01 00:00:00'
+        assert rows[0]['voltage'] == '3.3|3.28' and rows[0]['resistance'] == '0.015|0.014'
+        assert rows[0]['voltage_range'] == '0.02' and rows[0]['resistance_mean'] == '0.0145'
+
+        summary = _read_result_csv(os.path.join(folder, 'summary.csv'))
+        assert len(summary) == 1
+        assert summary[0]['battery_id'] == 'SN1'
+        assert summary[0]['employee_id'] == 'E1'
+        assert summary[0]['work_order_id'] == 'WO1'
+        assert summary[0]['final_result'] == 'PASS'
+        assert summary[0]['voltage_mean'] == '3.29' and summary[0]['resistance_range'] == '0.001'
+
+
+def test_an_online_test_is_archived_and_a_repeat_gets_its_own_file():
+    """The archive is kept whether or not the database takes the row."""
+    with _TempCsvDir() as tmp:
+        store = store_mod.OfflineStore({'host': 'x'}, offline_backoff=0)
+        conn = _FakeConn()
+        _psycopg2_stub.connect = lambda **kwargs: conn
+        try:
+            for _ in range(2):
+                assert store.save_test('E1', 'WO1', 'SN1', '2026-01-01 00:00:00',
+                                       [3.30, 3.28], 3.30, 3.28, 3.29, 0.02,
+                                       [0.015, 0.014], 0.015, 0.014, 0.0145, 0.001,
+                                       final_result='FAIL') == ('db', None)
+        finally:
+            _psycopg2_stub.connect = _offline
+
+        folder = os.path.join(os.path.dirname(tmp), 'result')
+        assert os.path.exists(os.path.join(folder, 'SN1-260101000000.csv'))
+        assert os.path.exists(os.path.join(folder, 'SN1-260101000000_2.csv'))
+        summary = _read_result_csv(os.path.join(folder, 'summary.csv'))
+        assert [row['final_result'] for row in summary] == ['FAIL', 'FAIL']
+
+
+def test_an_archive_failure_is_reported_without_losing_the_result():
+    """A failed archive copy never blocks the database or the upload queue."""
+    original = store_mod.archive_result
+
+    def _broken(*args, **kwargs):
+        raise OSError('disk full')
+
+    store_mod.archive_result = _broken
+    try:
+        with _TempCsvDir():
+            store = store_mod.OfflineStore(None)
+            mode, detail = store.save_test('E1', 'WO1', 'SN1', '2026-01-01 00:00:00',
+                                           [3.30, 3.28], 3.30, 3.28, 3.29, 0.02,
+                                           [0.015, 0.014], 0.015, 0.014, 0.0145, 0.001,
+                                           final_result='PASS')
+            assert mode == 'queue'
+            assert 'local archive failed' in detail and 'disk full' in detail
+
+            online = store_mod.OfflineStore({'host': 'x'}, offline_backoff=0)
+            conn = _FakeConn()
+            _psycopg2_stub.connect = lambda **kwargs: conn
+            try:
+                mode, detail = online.save_test('E2', 'WO1', 'SN2', '2026-01-01 00:05:00',
+                                               [3.30, 3.28], 3.30, 3.28, 3.29, 0.02,
+                                               [0.015, 0.014], 0.015, 0.014, 0.0145, 0.001,
+                                               final_result='PASS')
+            finally:
+                _psycopg2_stub.connect = _offline
+            assert mode == 'db' and 'local archive failed' in detail
+    finally:
+        store_mod.archive_result = original
+
+
 if __name__ == '__main__':
     test_missing_files()
     test_a_scan_that_is_not_this_work_orders_battery_is_refused()
@@ -601,4 +697,7 @@ if __name__ == '__main__':
     test_a_permanently_stuck_row_is_reported_only_once()
     test_a_transient_upload_failure_is_not_reported()
     test_the_revision_reaches_the_row_and_the_queue()
+    test_an_offline_test_is_archived_with_a_summary_row()
+    test_an_online_test_is_archived_and_a_repeat_gets_its_own_file()
+    test_an_archive_failure_is_reported_without_losing_the_result()
     print('ALL TESTS PASSED')

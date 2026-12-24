@@ -9,6 +9,7 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
                              QGroupBox, QLabel, QLineEdit, QComboBox,
                              QPushButton, QMessageBox, QFrame, QSizePolicy)
 
+import archive
 import config
 import detector
 import tasks
@@ -656,6 +657,14 @@ class RunTab(QWidget):
             QMessageBox.warning(self, "Warning", message)
             return False
 
+        # The full-frame raw and marked images for the local result/ archive.
+        raw_frame = marked_frame = None
+        if self.camera_worker is not None:
+            try:
+                raw_frame, marked_frame = self.camera_worker.snapshot_images()
+            except Exception as e:
+                self.log_signal.emit("Error", "Snapshot failed", str(e))
+
         employee_id = self.run_employee_id
         check_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         self.run_active = False
@@ -664,25 +673,35 @@ class RunTab(QWidget):
         self.hold_timer.reset()
         self._set_busy(True)
         tasks.run_in_background(
-            lambda: self._save_pass(employee_id, serials, check_time, force, images),
+            lambda: self._save_pass(employee_id, serials, check_time, force, images,
+                                    raw_frame, marked_frame),
             self._pass_saved,
             self._pass_failed,
             self)
         return True
 
-    def _save_pass(self, employee_id, serials, check_time, force, images):
+    def _save_pass(self, employee_id, serials, check_time, force, images,
+                   raw_frame=None, marked_frame=None):
         """
-        Runs on a background thread: one pc_result row per serial number.
+        Runs on a background thread: the local result/ archive, then one pc_result
+        row per serial number.
 
         Returns the details the Log entry needs, so the slot does not have to
-        read anything back from a widget.
+        read anything back from a widget. A failed archive copy is reported but
+        never blocks the database (or offline queue) write.
         """
+        archive_error = None
+        try:
+            archive.archive_result(serials, employee_id, check_time,
+                                   raw_frame, marked_frame)
+        except Exception as e:
+            archive_error = f"local archive failed: {type(e).__name__}: {e}"
         for serial, image_bytes in zip(serials, images):
             self.store.save_result(employee_id, serial, check_time, force, image_bytes)
-        return serials, employee_id, check_time, force
+        return serials, employee_id, check_time, force, archive_error
 
     def _pass_saved(self, outcome):
-        serials, employee_id, check_time, force = outcome
+        serials, employee_id, check_time, force, archive_error = outcome
         self._set_busy(False)
         mode = "online" if self.store.online else "offline"
         forced = " FORCED" if force else ""
@@ -690,6 +709,8 @@ class RunTab(QWidget):
             "Pass saved",
             f"PASS{forced} ({mode}): serials={serials} Employee ID={employee_id} "
             f"Time={check_time} images={len(serials)}", "")
+        if archive_error:
+            self.log_signal.emit("Error", "Archive failed", archive_error)
         self.serial1_edit.clear()
         self.serial2_edit.clear()
         self.serial1_edit.setFocus()

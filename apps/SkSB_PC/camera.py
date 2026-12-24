@@ -25,8 +25,8 @@ class CameraWorker(QThread):
         self._method = method              # backend name from [detection] method
         self._frame_size = frame_size      # (width, height) to ask for, or None
         self._roi = roi                    # (x0, y0, x1, y1) fractions, or None
-        # (raw frame, per-pack details) of the last analysed frame, updated
-        # together so a crop always matches the status it was derived from.
+        # (raw frame, annotated frame, per-pack details) of the last analysed frame,
+        # updated together so a crop or image always matches the status it was derived from.
         self._latest_detection = None
         self._running = True
 
@@ -42,7 +42,7 @@ class CameraWorker(QThread):
         latest = self._latest_detection
         if latest is None:
             return []
-        frame, packs = latest
+        frame, _annotated, packs = latest
         return [encode_jpeg(crop_pack(frame, pack['bbox'])) for pack in packs]
 
     def snapshot_frame(self):
@@ -55,8 +55,20 @@ class CameraWorker(QThread):
         latest = self._latest_detection
         if latest is None:
             return None
-        frame, _ = latest
+        frame = latest[0]
         return encode_jpeg(frame)
+
+    def snapshot_images(self):
+        """
+        JPEG bytes of the most recent analysed frame, uncropped: (raw, marked) where
+        marked is the annotated frame the model drew (polarity symbols and red boxes).
+        Either entry is None when no frame has been analysed yet or encoding fails.
+        """
+        latest = self._latest_detection
+        if latest is None:
+            return None, None
+        frame, annotated, _packs = latest
+        return encode_jpeg(frame), encode_jpeg(annotated)
 
     def run(self):
         capture = cv2.VideoCapture(self._camera_index, cv2.CAP_DSHOW)
@@ -82,13 +94,13 @@ class CameraWorker(QThread):
                 frame = crop_roi(frame, self._roi)
 
                 if detector is None:
-                    self._latest_detection = (frame, [])
+                    self._latest_detection = (frame, frame, [])
                     self.frame_ready.emit(frame)
                     self.status_ready.emit("Detection unavailable", False, 0, 0, 0)
                     continue
 
                 result = detector.analyze(frame)
-                self._latest_detection = (frame, result.packs)
+                self._latest_detection = (frame, result.annotated, result.packs)
                 self.frame_ready.emit(result.annotated)
                 self.status_ready.emit(result.status, result.is_ok, len(result.packs),
                                        result.cell_count, result.bad_count)

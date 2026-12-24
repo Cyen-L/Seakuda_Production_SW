@@ -32,7 +32,7 @@ class MainWindow(QMainWindow):
 
         # Set the window title and fixed size for the main application window. The height
         # leaves room for every cell progress bar in the Record tab without scrolling.
-        self.setWindowTitle("AT526B Battery Tester V1.2")
+        self.setWindowTitle("AT526B Battery Tester V1.3")
         self.setFixedSize(1200, 900)
 
         # Offline-first data layer, shared by the Record tab and the sync timers.
@@ -89,7 +89,7 @@ class MainWindow(QMainWindow):
         self.queue_timer.start(self.QUEUE_FLUSH_MS)
 
         # Log the application start event
-        self.log_event("Application", "Started", "AT526B Battery Tester V1.2")
+        self.log_event("Application", "Started", "AT526B Battery Tester V1.3")
 
     def log_event(self, category, event, details=""):
         """

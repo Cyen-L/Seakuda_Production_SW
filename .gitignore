@@ -17,8 +17,10 @@ repomix-output.xml
 
 # Runtime data & logs (not source)
 apps/*/data/
-# A bench run (connection check off) is written here, not to ft_result
+# Local result archives (one file per test, kept on the workstation)
 apps/SkSB_FT/result/
+apps/SkSB_BS/result/
+apps/SkSB_PC/result/
 app.log
 activity_log.csv
 run_log.csv

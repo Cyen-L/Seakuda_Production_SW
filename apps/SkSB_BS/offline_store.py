@@ -9,6 +9,10 @@
 #
 # Reads use the database when reachable and fall back to the cache otherwise.
 # Writes go straight to the database when reachable, otherwise they are queued locally.
+#
+# Every finished test also keeps a local archive copy in result/: one CSV per test in
+# the bs_result table's columns, plus one appended row in summary.csv. Whether or not
+# the database takes the result, the archive is written and never uploaded or removed.
 
 import csv
 import os
@@ -18,7 +22,7 @@ import time
 
 import psycopg2
 
-from utils import config_path, data_dir, revision, serial_settings
+from utils import config_path, data_dir, result_dir, revision, serial_settings
 
 # The shared package lives at the monorepo root. Add it to sys.path so `shared.*` imports
 # work when running from source; build.bat passes the same folder via --paths so PyInstaller
@@ -80,6 +84,17 @@ BS_RESULT_HEADER = [
     'employee_id', 'battery_id', 'produced_time',
     'voltage', 'voltage_max', 'voltage_min', 'voltage_mean', 'voltage_range',
     'resistance', 'resistance_max', 'resistance_min', 'resistance_mean', 'resistance_range',
+    'revision_ver',
+]
+
+# The local archive copy in result/. Each test is one CSV in bs_result's columns (the
+# per-cell series packed into one field, same as the queue), and summary.csv collects
+# one scalar row per test, including the PASS/FAIL verdict the database has no column for.
+BS_SUMMARY_CSV = 'summary.csv'
+BS_SUMMARY_HEADER = [
+    'battery_id', 'employee_id', 'work_order_id', 'produced_time', 'final_result',
+    'voltage_max', 'voltage_min', 'voltage_mean', 'voltage_range',
+    'resistance_max', 'resistance_min', 'resistance_mean', 'resistance_range',
     'revision_ver',
 ]
 
@@ -177,9 +192,11 @@ def _read_csv(name, header):
         return []
 
 
-def _write_csv_atomic(name, header, rows):
+def _write_csv_atomic(name, header, rows, folder=None):
     """Rewrite a CSV through a temp file plus an atomic replace."""
-    path = _csv_path(name)
+    folder = folder or data_dir()
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, name)
     fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(path), suffix='.tmp')
     try:
         with os.fdopen(fd, 'w', newline='', encoding='utf-8') as f:
@@ -196,9 +213,11 @@ def _write_csv_atomic(name, header, rows):
         raise
 
 
-def _append_csv(name, header, row):
+def _append_csv(name, header, row, folder=None):
     """Append a single row, writing the header when the file is new."""
-    path = _csv_path(name)
+    folder = folder or data_dir()
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, name)
     is_new = not os.path.exists(path)
     with open(path, 'a', newline='', encoding='utf-8') as f:
         writer = csv.DictWriter(f, fieldnames=header)
@@ -247,6 +266,63 @@ def _parse_cells(text):
     values = [_to_float(value) for value in str(text).split(CELL_SEPARATOR)]
     values = [value for value in values if value is not None]
     return values or None
+
+
+def _file_part(value):
+    """A serial as a file name: without the characters Windows refuses."""
+    text = str(value).strip()
+    for char in '<>:"/\\|?*':
+        text = text.replace(char, '_')
+    return text or 'run'
+
+
+def _name_stamp(value):
+    """A test timestamp as a file name wants it: '261015140000' (year cut to two)."""
+    digits = ''.join(char for char in str(value) if char.isdigit())
+    return digits[2:] or 'unknown'
+
+
+def archive_result(employee_id, wo_id, serial_number, produced_time,
+                   v_cells, v_max, v_min, v_mean, v_range,
+                   r_cells, r_max, r_min, r_mean, r_range,
+                   revision_ver='', final_result=''):
+    """Write one test to result/: its own CSV plus one row appended to summary.csv.
+
+    The per-test file mirrors the bs_result table's columns, so it reads the same as
+    a row exported from the database. Returns the path written.
+    """
+    folder = result_dir()
+    os.makedirs(folder, exist_ok=True)
+    stem = f"{_file_part(serial_number)}-{_name_stamp(produced_time)}"
+    path = os.path.join(folder, f"{stem}.csv")
+    suffix = 1
+    while os.path.exists(path):
+        suffix += 1
+        path = os.path.join(folder, f"{stem}_{suffix}.csv")
+
+    _write_csv_atomic(os.path.basename(path), BS_RESULT_HEADER, [{
+        'employee_id': employee_id,
+        'battery_id': serial_number,
+        'produced_time': produced_time,
+        'voltage': _join_cells(v_cells), 'voltage_max': v_max, 'voltage_min': v_min,
+        'voltage_mean': v_mean, 'voltage_range': v_range,
+        'resistance': _join_cells(r_cells), 'resistance_max': r_max, 'resistance_min': r_min,
+        'resistance_mean': r_mean, 'resistance_range': r_range,
+        'revision_ver': revision_ver,
+    }], folder)
+    _append_csv(BS_SUMMARY_CSV, BS_SUMMARY_HEADER, {
+        'battery_id': serial_number,
+        'employee_id': employee_id,
+        'work_order_id': wo_id,
+        'produced_time': produced_time,
+        'final_result': final_result,
+        'voltage_max': v_max, 'voltage_min': v_min, 'voltage_mean': v_mean,
+        'voltage_range': v_range,
+        'resistance_max': r_max, 'resistance_min': r_min, 'resistance_mean': r_mean,
+        'resistance_range': r_range,
+        'revision_ver': revision_ver,
+    }, folder)
+    return path
 
 
 def _product_dict(product_id, values):
@@ -549,23 +625,35 @@ class OfflineStore:
     # -------------------------------- writes -------------------------------
     def save_test(self, employee_id, wo_id, serial_number, produced_time,
                   v_cells, v_max, v_min, v_mean, v_range,
-                  r_cells, r_max, r_min, r_mean, r_range):
+                  r_cells, r_max, r_min, r_mean, r_range, final_result=''):
         """
         Persist one completed test as a single transaction.
         v_cells / r_cells are the per-cell series (one value per cell).
 
         Returns (mode, detail):
           ('db', None)      the row is in the database
+          ('db', detail)    in the database, but the local archive copy failed
           ('queue', None)   buffered locally, the database was unreachable
           ('queue', detail) buffered locally, but the write failed for a permanent reason
                             (schema mismatch, constraint, permission) that a retry cannot
                             fix. The caller has to tell the operator; there is no point
                             waiting for the queue to drain on its own.
+
+        Whether online or offline, the test is also written to result/ as a local
+        archive copy (see archive_result).
         """
         detail = None
-        # Read once, so the row and its queued copy name the same revision even if
-        # config.ini is edited while the station sits on the offline path.
+        # Read once, so the row, its queued copy and its archived copy name the same
+        # revision even if config.ini is edited while the station sits on the offline path.
         revision_ver = revision()
+        archive_error = None
+        try:
+            archive_result(employee_id, wo_id, serial_number, produced_time,
+                           v_cells, v_max, v_min, v_mean, v_range,
+                           r_cells, r_max, r_min, r_mean, r_range,
+                           revision_ver, final_result)
+        except Exception as exc:
+            archive_error = f'local archive failed: {type(exc).__name__}: {exc}'
         conn = self.connect()
         if conn is not None:
             try:
@@ -574,7 +662,7 @@ class OfflineStore:
                 cur.execute('SELECT 1 FROM bs_result WHERE battery_id = %s', (serial_number,))
                 if cur.fetchone() is not None:
                     cur.close()
-                    return ('db', None)
+                    return ('db', archive_error)
                 # The battery is an item before its result means anything.
                 _ensure_item(cur, serial_number, wo_id, produced_time, employee_id)
                 cur.execute(
@@ -589,7 +677,7 @@ class OfflineStore:
                      r_cells, r_max, r_min, r_mean, r_range, revision_ver))
                 conn.commit()
                 cur.close()
-                return ('db', None)
+                return ('db', archive_error)
             except Exception as exc:
                 try:
                     conn.rollback()
@@ -605,6 +693,7 @@ class OfflineStore:
         self._queue_bs_result(employee_id, serial_number, produced_time,
                               v_cells, v_max, v_min, v_mean, v_range,
                               r_cells, r_max, r_min, r_mean, r_range, revision_ver)
+        detail = '; '.join(part for part in (detail, archive_error) if part) or None
         return ('queue', detail)
 
     def _queue_item(self, serial_number, wo_id, employee_id=None):

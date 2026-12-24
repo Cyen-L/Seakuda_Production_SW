@@ -21,7 +21,7 @@ class MainWindow(QMainWindow):
                             min(PREFERRED_SIZE[1], screen.height()))
 
         # Shown until the database probe reports the mode.
-        self.setWindowTitle("Seakuda Polarity Checker V1.0")
+        self.setWindowTitle("Seakuda Polarity Checker V1.1")
 
         # Online/offline data access
         self.store = DataStore(self)
@@ -54,7 +54,7 @@ class MainWindow(QMainWindow):
     def on_mode_changed(self, online):
         """Show the current mode and refresh the employee list."""
         state = "Online" if online else "Offline"
-        self.setWindowTitle(f"Seakuda Polarity Checker V1.0 - {state}")
+        self.setWindowTitle(f"Seakuda Polarity Checker V1.1 - {state}")
         self.log_tab.add_entry("Connection", f"{state} mode",
                                "Database reachable" if online else "Database unreachable")
         self.run_tab.load_employees()

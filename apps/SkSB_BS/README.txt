@@ -1,4 +1,4 @@
-AT526B BATTERY TESTER V1.2 - README
+AT526B BATTERY TESTER V1.3 - README
 =====================================
 
 PROJECT STRUCTURE (DETAILED)
@@ -202,6 +202,9 @@ Step 5 – Test completion:
    - The final result is PASS only if all cells passed AND the spread of the cell averages is within the battery model's thresholds (from the spec: voltage_range_threshold, resistance_range_threshold). Otherwise, the result is FAIL.
    - Because the spread is gated during the hold (step 4d), a unit whose cell averages drift too far apart can never be completed: the hold timer keeps resetting and no cell will pass. In that case press Stop to discard the unit — nothing is written to the database. Fix the pack (e.g. replace the outlier cell) and start the unit again.
    - The system then:
+       * Keeps a local archive copy in `result\` next to the executable: one CSV for this
+         test named `<battery_id>-<yyMMddHHmmss>.csv` in the `bs_result` columns, and one
+         appended row in `result\summary.csv` (including the PASS/FAIL verdict).
        * Registers the battery as an `item` (serial, model_id, work_order_id).
        * Inserts the test results into `bs_result` (Employee_ID, Battery_ID, Produced_Time, all voltage/resistance statistics).
        * Logs the event.
@@ -246,6 +249,14 @@ ADDITIONAL NOTES FOR OPERATORS
   battery registration in `item` and the final results in `bs_result`. When the database
   is unreachable the application keeps running: reads fall back to the cached CSVs and every finished
   test is buffered in the upload queue, then uploaded automatically once the connection returns.
+- Every finished test is also archived locally in the `result` folder next to the executable,
+  whether or not the database takes it: one CSV per test named `<battery_id>-<yyMMddHHmmss>.csv`
+  with the `bs_result` columns (the per-cell series packed into one field with `|`), plus
+  `result\summary.csv` holding one row per test with `battery_id`, `employee_id`,
+  `work_order_id`, `produced_time`, `final_result` (PASS/FAIL), the voltage/resistance
+  max/min/mean/range values and `revision_ver`. The archive is never uploaded or deleted.
+  If the database took the result but the archive copy could not be written, the operator
+  gets an **Archive Failed** warning naming the reason.
 - If the database refuses a result for a reason a retry cannot fix (a column that no longer
   exists, a constraint violation, a missing permission), the operator gets a **Save Failed**
   dialog naming the reason, and the Log tab records `Test result save failed`. The result is

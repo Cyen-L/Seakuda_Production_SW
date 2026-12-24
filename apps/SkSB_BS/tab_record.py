@@ -499,7 +499,8 @@ class RecordTab(QWidget):
         mode, detail = self.store.save_test(
             self.employee_id, self.work_order_id, self.serial_number, produced_time,
             self.session.voltage, voltage_max, voltage_min, voltage_mean, voltage_range,
-            self.session.resistance, resistance_max, resistance_min, resistance_mean, resistance_range
+            self.session.resistance, resistance_max, resistance_min, resistance_mean, resistance_range,
+            final_result=final_result
         )
 
         # Refresh the UI now that the result has been persisted.
@@ -516,7 +517,15 @@ class RecordTab(QWidget):
         summary = (f"Result: {final_result}; Part: {self.part_id}; Serial: {self.serial_number}; "
                    f"WO: {self.work_order_id}")
 
-        if detail is not None:
+        if mode == 'db' and detail is not None:
+            # The row is in the database, but the local archive copy failed.
+            self.activity_occurred.emit("Test result archive failed", f"{summary}; Error: {detail}")
+            QMessageBox.warning(
+                self, "Archive Failed",
+                "The result was saved to the database, but the local archive copy "
+                "could not be written:\n\n" + detail
+            )
+        elif detail is not None:
             # The row is buffered, but the write failed for a reason a retry cannot fix, so
             # waiting for the queue to drain would leave the result unsaved forever.
             self.activity_occurred.emit("Test result save failed", f"{summary}; Error: {detail}")

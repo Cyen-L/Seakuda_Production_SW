@@ -1,4 +1,4 @@
-SEAKUDA POLARITY CHECKER V1.0 - README
+SEAKUDA POLARITY CHECKER V1.1 - README
 ========================================
 
 WHAT THIS PROGRAM DOES
@@ -19,6 +19,7 @@ find exactly 28 cells; anything else is rejected as a count mismatch.
 PROJECT STRUCTURE (DETAILED)
 ----------------------------
 .
+├── archive.py              # Local archive copy in result/: raw and marked full-frame JPEGs per pass
 ├── camera.py               # CameraWorker thread: reads frames, runs the model, snapshots pack crops
 ├── config.ini              # Runtime settings (auto-generated with defaults; edit as needed)
 ├── config.py               # Loads config.ini, resolves the model path
@@ -308,6 +309,22 @@ A forced pass whose pack count does not match has no crop to store: it keeps the
 whole camera frame instead, so the image shows both packs and is not tied to one
 serial number.
 
+LOCAL RESULT ARCHIVE
+--------------------
+Every completed pass is also kept locally in the "result" folder next to the
+executable, whether the database takes the result or not (online or offline):
+
+   - Two full-frame JPEGs of the last analysed camera frame (after the [detection]
+     roi crop, so they cover the same area the model saw):
+        ..._raw.jpg     the raw camera frame
+        ..._marked.jpg  the annotated frame with polarity symbols and red boxes
+   - File name: <serial1>_<serial2>_<employee_id>_<yyMMddHHmmss>_raw.jpg and
+     ..._marked.jpg. With one serial number entered, the name carries just that
+     serial number. A repeat pass in the same second adds _2, _3 ... before the
+     kind suffix. A forced pass with no analysed frame has no image to write.
+   - The archive is never uploaded or removed. If it cannot be written, the Log
+     tab records "Archive failed" and the database/queue save still goes ahead.
+
 OFFLINE MODE
 ------------
 The application keeps working while the database is unreachable:
@@ -334,16 +351,17 @@ LOG TAB
 
 FILES CREATED AT RUNTIME
 ------------------------
-Everything below lives in the "data" folder next to the executable, so the
-program folder itself stays read-only:
+Everything below lives in the "data" and "result" folders next to the executable,
+so the program folder itself stays read-only:
 
    data\activity_log.csv    Activity log shown in the Log tab
    data\employee.csv        Cached employee list (id, name, access flags, active) for Offline mode
    data\pc_result.csv       Queue of records waiting to be uploaded
    data\offline_images\     Images belonging to the queued records
+   result\                  Local archive copy: raw and marked JPEGs for every pass
 
-A release folder does not ship the "data" folder; each workstation starts with
-an empty one.
+A release folder does not ship the "data" or "result" folder; each workstation
+starts with empty ones.
 
 ADDITIONAL NOTES FOR OPERATORS
 ------------------------------
