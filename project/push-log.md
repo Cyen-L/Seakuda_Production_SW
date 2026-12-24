@@ -5,6 +5,19 @@
 
 ---
 
+## 2026-12-24 11:23 — origin/main `7e99508..90ed173`（4 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `90ed173` | 为 WD / BC / FT / HP / DB Manager 手册补 9 张新截图并同步重排图号：BC 图 4 已装配提示、图 5 扫错组件拒绝（6 图）；FT 图 3 `Test step - confirm`、图 4 `Test step - input`（6 图，原 PCBA / Log 顺延为 5 / 6）；WD 图 5 `Product not resolved`、图 6 `Duplicate serial numbers`（7 图，Log→7）；HP 图 5 失败示例（6 图，Log→6）；DB Manager 图 7 `Insert Row` 对话框、图 9 Tools 页（11 图，Replace→8、Export Result→10、Log→11）；BC / FT / WD 封面与 Document Information 日期改为 24 December 2026 |
+| `8ff01f1` | 按评审清单修改 4 本手册：BS 升手册 Rev 1.1（封面 / 页脚 / §10 新增 1.1 行），正文 `AT526B Battery Tester V1.1`→`V1.3`，新增 §4.3 Local archive（`result/<serial>-<yyMMddHHmmss>.csv` + `result/summary.csv`、Archive Failed / `Test result archive failed`），§1 / §4 补归档说明，原 §4.3–4.5 顺延为 4.4–4.6，9 张截图裁掉旧 V1.1 标题栏；DB Manager §6.6 交叉引用 9.3→9.4、`Serial::`→`Serial`、§9.2 链式筛选措辞；BC `[labels]` 说明改为 4100xx 板显示 PCBA，并改回直引号；FT 封面注 application version 1.3.1、§2.3 补 bench 模式连接提示 |
+| `31124de` | 新增 `User Manual/SkSB_Main.docx`（Production DB Manager V1.1 手册，当时 22 页 / 11 章 / 13 表 / 9 图：Create / Trace / Work Order / Tables / Tools / Log 六页签、行表单 / 过滤 / 搜索 / 导出、Replace Component、FT 导入、结果导出） |
+| `80ee101` | 新增 `User Manual/SkSB_HP.docx`（Seakuda HiPot Station V1.1 操作员手册，当时 16 页 / 8 章 / 12 表 / 5 图：等待测试仪、就绪、Change the setup、PASS、Log） |
+
+验证：`check_pc_docx.py` 对最终五本改图手册均 `problems 0`（图号 1..N、图片 rels 完整、样式 / 编号可解析）；Word 只读校验 BC 15 页 / 290 段 / 9 表 / 6 图、FT 17 页 / 357 段 / 11 表 / 6 图、WD 17 页 / 352 段 / 9 表 / 7 图、HP 17 页 / 342 段 / 12 表 / 6 图、DB Manager 23 页 / 440 段 / 13 表 / 11 图，BS 17 页 / 239 段 / 8 表 / 9 图（Rev 1.1），页脚修订号分别为 BS Rev 1.1、其余 Rev 1.0；章节交叉引用全部可解析；无残留 WINWORD.exe。
+
+**没有推上去的（工作区里他本人的改动）**：无（推送后工作区干净）。
+
 ## 2026-12-24 09:53 — origin/main `33785fa..ea0da4b`（1 个提交）
 
 | 提交 | 内容 |
