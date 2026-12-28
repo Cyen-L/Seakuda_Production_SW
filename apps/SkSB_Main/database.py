@@ -280,8 +280,10 @@ def change_work_order(item_id, new_work_order_id, operator):
                                      f"{product_model_id}")
                 ids = [target['id'] for target in plan['targets']]
                 cur.execute(
-                    'SELECT id, serial, kind, work_order_id FROM item'
-                    ' WHERE id = ANY(%s::bigint[]) ORDER BY (id = %s) DESC, id FOR UPDATE',
+                    'SELECT i.id, i.serial, m.kind, i.work_order_id'
+                    ' FROM item i JOIN model m ON m.id = i.model_id'
+                    ' WHERE i.id = ANY(%s::bigint[])'
+                    ' ORDER BY (i.id = %s) DESC, i.id FOR UPDATE OF i',
                     (ids, item_id))
                 rows = cur.fetchall()
                 changed = [{'serial': row[1], 'kind': row[2], 'old_work_order': row[3]}
