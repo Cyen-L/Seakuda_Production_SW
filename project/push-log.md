@@ -5,6 +5,17 @@
 
 ---
 
+## 2026-12-28 16:25 — origin/main `272eaf0..17f0a77`（2 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `63c5e9f` | DB Manager 新增正式 **Change Work Order**：Work Order 页 `Change WO...` 按钮与 Tables→Item 右键入口；对话框 `change_work_order.py`（只列 `PROCESSING` 工单、Operator、只读预览）；`database.change_work_order` 单事务把成品与在装非 part 后代（电池/子装配）一起改工单，parts 与已拆件不动，已装组件单改被拒，成品校验目标工单型号，写 Log；新增 `test_work_order_change.py` 与对话框测试；README_CN/ENG 同步 |
+| `17f0a77` | 修复 Change Work Order 的 `column "kind" does not exist`：锁定目标行 SQL 改为 join `model` 取 `m.kind`（`FOR UPDATE OF i`） |
+
+验证：DB Manager 全部 11 个测试脚本 `ALL TESTS PASSED`；对生产库只读校验 `preview_work_order_change(905021021112610000301)`（2 个联动目标、3 个 part）、修复后的锁行查询与 `fetch_processing_work_orders()` 均通过，未写入数据。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/test_step/functional/905021/test_step.csv`、`final_first/905021/test_step.csv`、`final_second/905021/test_step.csv`，以及 `functional\905021\` 下未跟踪的 `animation.gif` / `animation.anicraft` / `LED0.png` / `LED1.png` / `LED3.png` / `Untitled-1.psd`。
+
 ## 2026-12-28 11:41 — origin/main `fb8817e..e43af39`（2 个提交）
 
 | 提交 | 内容 |
