@@ -5,6 +5,17 @@
 
 ---
 
+## 2026-12-28 11:41 — origin/main `fb8817e..e43af39`（2 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `e43af39` | FT `VISUAL_CHECK` 支持 GIF 与询问文字：`_VisualCheckDialog` 对 `.gif` 用 `QMovie` 循环播放（先读第一帧再 `setScaledSize`，播完自动重播，关闭即停），Command 逗号后可带询问文字替换固定的 `Please check the device.`；`VISUAL_CHECK_SUFFIXES` 加 `.gif`；README 补写法；`test_engine.py` / `test_prompts_ui.py` 新增 5 条用例 |
+| `e8382e4` | （12-24 本地已有、这次顺带推上去）FT `READ_UPS` 报错区分端口无响应 / 回的是文本 / 固件版本不明 |
+
+验证：主检出 `apps\SkSB_FT\tests` 全量 `unittest discover` 284 个通过（worktree 提交 `62d300b`，主检出 cherry-pick 为 `e43af39`）。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/test_step/functional/905021/test_step.csv`、`final_first/905021/test_step.csv`、`final_second/905021/test_step.csv`，以及 `functional\905021\` 下未跟踪的 `animation.gif` / `animation.anicraft` / `LED0.png` / `LED1.png` / `LED3.png` / `Untitled-1.psd`。
+
 ## 2026-12-24 11:23 — origin/main `7e99508..90ed173`（4 个提交）
 
 | 提交 | 内容 |
