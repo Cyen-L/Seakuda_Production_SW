@@ -152,6 +152,157 @@ def set_work_order_status(work_order_id, status):
         conn.close()
 
 
+ITEM_CHANGE_SELECT = """
+    SELECT i.id, i.serial, i.model_id, m.name, m.kind, i.work_order_id
+    FROM item i
+    JOIN model m ON m.id = i.model_id
+    WHERE i.id = %s
+"""
+
+ITEM_CHANGE_TREE = """
+    WITH RECURSIVE tree AS (
+        SELECT %s::bigint AS id, 0 AS depth
+        UNION ALL
+        SELECT c.component_item_id, t.depth + 1
+        FROM tree t
+        JOIN composition c ON c.parent_item_id = t.id AND c.removed_at IS NULL
+        WHERE t.depth < %s
+    )
+    SELECT i.id, i.serial, i.model_id, m.name, m.kind, i.work_order_id
+    FROM tree t
+    JOIN item i ON i.id = t.id
+    JOIN model m ON m.id = i.model_id
+    ORDER BY (i.id = %s) DESC, m.kind, i.serial
+"""
+
+
+def fetch_processing_work_orders():
+    """(id, product model id, product name, status) for the open work orders only.
+
+    The Change Work Order target list shows PROCESSING work orders only: a unit is
+    moved to a work order the line is actually running.
+    """
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT w.id, w.product_model_id, m.name, w.status
+            FROM work_order w
+            LEFT JOIN model m ON m.id = w.product_model_id
+            WHERE w.status = 'PROCESSING'
+            ORDER BY w.id
+        """)
+        return cur.fetchall()
+    finally:
+        conn.close()
+
+
+def _change_plan(cur, item_id, lock=False):
+    """The item and every live, non-part item under it, or a ValueError saying why not."""
+    cur.execute(ITEM_CHANGE_SELECT + (' FOR UPDATE OF i' if lock else ''), (item_id,))
+    row = cur.fetchone()
+    if row is None:
+        raise ValueError(f'item {item_id} does not exist')
+    item = {'id': row[0], 'serial': row[1], 'model_id': row[2], 'model_name': row[3],
+            'kind': row[4], 'work_order_id': row[5]}
+    if item['kind'] == 'part':
+        raise ValueError(f"{item['serial']} is a part: parts carry no work order")
+    cur.execute(
+        'SELECT pu.serial FROM composition co'
+        ' JOIN item pu ON pu.id = co.parent_item_id'
+        ' WHERE co.component_item_id = %s AND co.removed_at IS NULL LIMIT 1',
+        (item_id,))
+    parent = cur.fetchone()
+    if parent is not None:
+        raise ValueError(f"{item['serial']} is fitted in {parent[0]}; "
+                         f"change that unit's work order instead")
+    cur.execute(ITEM_CHANGE_TREE, (item_id, WORK_ORDER_DEPTH, item_id))
+    targets = []
+    seen = set()
+    parts_untouched = 0
+    for r in cur.fetchall():
+        if r[0] in seen:
+            continue
+        seen.add(r[0])
+        if r[4] == 'part':
+            parts_untouched += 1
+            continue
+        targets.append({'id': r[0], 'serial': r[1], 'model_id': r[2],
+                        'model_name': r[3], 'kind': r[4], 'work_order_id': r[5]})
+    return {'item': item, 'targets': targets, 'parts_untouched': parts_untouched}
+
+
+def preview_work_order_change(item_id):
+    """What a Change Work Order would touch, without writing anything."""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        plan = _change_plan(cur, item_id)
+        cur.close()
+        return plan
+    finally:
+        conn.close()
+
+
+def change_work_order(item_id, new_work_order_id, operator):
+    """Move a unit (and its fitted batteries/sub-assemblies) to another work order.
+
+    One transaction: the unit row, its live non-part descendants and the check on the
+    target work order all land together or not at all. Parts keep no work order,
+    removed components keep the work order they were fitted under, and a component
+    still fitted in a unit is refused here (move that unit instead).
+    """
+    operator = (operator or '').strip()
+    if not operator:
+        raise ValueError('an operator is required: it is written to the activity log')
+    conn = get_connection()
+    try:
+        with conn:                      # commits on success, rolls back on any error
+            with conn.cursor() as cur:
+                plan = _change_plan(cur, item_id, lock=True)
+                item = plan['item']
+                if item['work_order_id'] == new_work_order_id:
+                    raise ValueError(f"{item['serial']} is already in work order "
+                                     f"{new_work_order_id}")
+                cur.execute('SELECT product_model_id, status FROM work_order'
+                            ' WHERE id = %s FOR SHARE', (new_work_order_id,))
+                work_order = cur.fetchone()
+                if work_order is None:
+                    raise ValueError(f'work order {new_work_order_id} does not exist')
+                product_model_id, status = work_order
+                if status != 'PROCESSING':
+                    raise ValueError(f'work order {new_work_order_id} is {status}; '
+                                     f'only PROCESSING work orders can be chosen')
+                if (item['kind'] == 'product' and product_model_id
+                        and str(product_model_id) != str(item['model_id'])):
+                    raise ValueError(f"{item['serial']} is model {item['model_id']}, "
+                                     f"but work order {new_work_order_id} is for "
+                                     f"{product_model_id}")
+                ids = [target['id'] for target in plan['targets']]
+                cur.execute(
+                    'SELECT id, serial, kind, work_order_id FROM item'
+                    ' WHERE id = ANY(%s::bigint[]) ORDER BY (id = %s) DESC, id FOR UPDATE',
+                    (ids, item_id))
+                rows = cur.fetchall()
+                changed = [{'serial': row[1], 'kind': row[2], 'old_work_order': row[3]}
+                           for row in rows if row[3] != new_work_order_id]
+                update_ids = [row[0] for row in rows if row[3] != new_work_order_id]
+                if update_ids:
+                    cur.execute('UPDATE item SET work_order_id = %s'
+                                ' WHERE id = ANY(%s::bigint[])',
+                                (new_work_order_id, update_ids))
+                old_work_order = next(
+                    (row[3] for row in rows if row[0] == item_id),
+                    item['work_order_id'])
+        return {'item_id': item_id, 'serial': item['serial'],
+                'old_work_order': old_work_order,
+                'new_work_order': new_work_order_id,
+                'changed': changed, 'operator': operator,
+                'parts_untouched': plan['parts_untouched']}
+    finally:
+        conn.close()
+
+
 def get_user_tables():
     """Retrieve a list of user-defined tables in the database, excluding system tables."""
     conn = get_connection()

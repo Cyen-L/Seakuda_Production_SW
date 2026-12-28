@@ -19,7 +19,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from PyQt5.QtCore import QByteArray, QDate, QSettings, pyqtSignal
-from PyQt5.QtWidgets import QApplication, QMessageBox, QWidget
+from PyQt5.QtWidgets import QApplication, QMessageBox, QPlainTextEdit, QWidget
 
 import database
 import logger
@@ -587,6 +587,31 @@ def test_the_last_page_and_the_geometry_are_remembered():
         for name, value in originals.items():
             setattr(main_window, name, value)
         os.unlink(handle.name)
+
+
+def test_change_work_order_dialog_lists_only_other_work_orders():
+    from change_work_order import ChangeWorkOrderDialog
+
+    plan = {
+        'item': {'id': 1, 'serial': 'UNIT-1', 'model_id': 'M1', 'model_name': 'Unit',
+                 'kind': 'product', 'work_order_id': 'WO1'},
+        'targets': [
+            {'id': 1, 'serial': 'UNIT-1', 'model_id': 'M1', 'model_name': 'Unit',
+             'kind': 'product', 'work_order_id': 'WO1'},
+            {'id': 2, 'serial': 'BAT-1', 'model_id': 'B1', 'model_name': 'Battery',
+             'kind': 'battery', 'work_order_id': 'WO1'}],
+        'parts_untouched': 1,
+    }
+    work_orders = [('WO1', 'M1', 'Unit', 'PROCESSING'),
+                   ('WO2', 'M1', 'Unit', 'PROCESSING')]
+    dialog = ChangeWorkOrderDialog(plan, work_orders)
+    texts = [dialog.work_order_combo.itemText(i)
+             for i in range(dialog.work_order_combo.count())]
+    assert texts == ['WO2  Unit'], texts
+    assert dialog.work_order_combo.currentIndex() == -1
+    preview = dialog.findChildren(QPlainTextEdit)[0].toPlainText()
+    assert 'UNIT-1' in preview and 'BAT-1' in preview, preview
+    assert 'Parts (1)' in preview, preview
 
 
 if __name__ == '__main__':

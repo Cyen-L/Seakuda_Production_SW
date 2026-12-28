@@ -20,6 +20,7 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBo
 from PyQt5.QtCore import pyqtSignal
 
 import database
+from change_work_order import open_change_work_order_dialog
 from paths import APP_DIR
 from prefs import last_dir, remember_dir
 from tab_data import write_csv
@@ -164,6 +165,11 @@ class WorkOrderTab(QWidget):
         self.cancel_btn.setToolTip("Cancel this work order (it accepts no more units)")
         self.cancel_btn.clicked.connect(self.cancel_work_order)
         top.addWidget(self.cancel_btn)
+        self.change_wo_btn = QPushButton("Change WO...")
+        self.change_wo_btn.setToolTip(
+            "Move the selected unit (with its fitted batteries) to another PROCESSING work order")
+        self.change_wo_btn.clicked.connect(self.change_work_order)
+        top.addWidget(self.change_wo_btn)
         top.addStretch()
         top.addWidget(QLabel("Serial:"))
         self.serial_filter = QLineEdit()
@@ -327,6 +333,27 @@ class WorkOrderTab(QWidget):
         can_close = status == 'PROCESSING'
         self.complete_btn.setEnabled(can_close)
         self.cancel_btn.setEnabled(can_close)
+
+    def change_work_order(self):
+        """Move the selected serial (a unit, or a standalone battery) to another work order."""
+        selected = self.table.currentRow()
+        if selected < 0 or selected >= len(self.rows):
+            QMessageBox.information(self, "Change Work Order", "Select a row first.")
+            return
+        serial = self.rows[selected]['serial']
+        try:
+            item = database.fetch_item(serial)
+        except Exception as e:
+            self.log_signal.emit("Error", "Change WO failed", str(e))
+            QMessageBox.critical(self, "Change Work Order", str(e))
+            return
+        if item is None:
+            QMessageBox.warning(self, "Change Work Order",
+                                f"{serial} is not in the item table.")
+            return
+        summary = open_change_work_order_dialog(self, item[0], self.log_signal)
+        if summary:
+            self.refresh()
 
     def complete_work_order(self):
         self._close_work_order('COMPLETED')

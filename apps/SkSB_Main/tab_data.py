@@ -17,6 +17,7 @@ from database import (fetch_table_data, count_table_rows, get_column_info,
                       get_primary_keys, get_foreign_keys, fetch_fk_options,
                       insert_row, update_row, delete_row, replace_component,
                       composition_details, search_table_page, fetch_item)
+from change_work_order import open_change_work_order_dialog
 from paths import APP_DIR
 from prefs import last_dir, remember_dir
 
@@ -711,6 +712,8 @@ class DataTab(QWidget):
         copy_cell = menu.addAction("Copy cell")
         copy_row = menu.addAction("Copy row")
         trace_action = menu.addAction("Trace this serial")
+        change_wo_action = (menu.addAction("Change Work Order...")
+                            if self.table_name == 'item' else None)
         chosen = menu.exec_(self.table.viewport().mapToGlobal(pos))
         if chosen is copy_cell:
             item = self.table.item(row_index, index.column())
@@ -722,6 +725,18 @@ class DataTab(QWidget):
             QApplication.clipboard().setText('\t'.join(cells))
         elif chosen is trace_action:
             self._trace_serial_in_row(row_index)
+        elif change_wo_action is not None and chosen is change_wo_action:
+            self._change_work_order_for_row(row_index)
+
+    def _change_work_order_for_row(self, row_index):
+        """Open Change Work Order for this item row (right-click in the item table)."""
+        if 'id' not in self.col_names:
+            QMessageBox.warning(self, "Change Work Order", "This table has no id column.")
+            return
+        item_id = self.rows[row_index][self.col_names.index('id')]
+        summary = open_change_work_order_dialog(self, item_id, self.log_signal)
+        if summary:
+            self.refresh()
 
     def _trace_serial_in_row(self, row_index):
         """Open Trace for the first serial-like value in this row that is an item."""
