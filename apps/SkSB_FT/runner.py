@@ -28,8 +28,9 @@ import paths
 import usb_ids
 from models import StepResult, TestRun, TestStep
 
-# Images a VISUAL_CHECK step may name, in the order they are looked for.
-VISUAL_CHECK_SUFFIXES = (".png", ".jpg", ".jpeg", ".bmp")
+# Images a VISUAL_CHECK step may name, in the order they are looked for. A GIF
+# loops in the dialog instead of holding its first frame.
+VISUAL_CHECK_SUFFIXES = (".png", ".jpg", ".jpeg", ".bmp", ".gif")
 
 # The GIF a WAIT_UPS step may loop in a hint while it polls for its field.
 WAIT_UPS_GIF_SUFFIXES = (".gif",)
@@ -98,8 +99,11 @@ class OperatorPrompter:
         """The text the operator typed, or None when they cancelled."""
         raise NotImplementedError
 
-    def visual_check(self, image_path):
-        """True when the operator passed the picture, False when they failed it."""
+    def visual_check(self, image_path, prompt_text=None):
+        """True when the operator passed the picture, False when they failed it.
+
+        prompt_text replaces the standard sentence when the step gives one.
+        """
         raise NotImplementedError
 
     def button_check(self, images, durations):
@@ -132,7 +136,7 @@ class NoPrompter(OperatorPrompter):
     def input_text(self, prompt):
         raise Exception("INPUT needs the Run page to ask the operator")
 
-    def visual_check(self, image_path):
+    def visual_check(self, image_path, prompt_text=None):
         raise Exception("VISUAL_CHECK needs the Run page to show the image")
 
     def button_check(self, images, durations):
@@ -2991,14 +2995,20 @@ class TestRunner:
         result.response = raw
         self._apply_evaluation(result, self._evaluate_step(step, raw, limits))
 
+    @staticmethod
+    def _parse_visual_check_command(command: str):
+        """Split 'image[,prompt text]' - the text is the rest of the Command."""
+        image_name, _, prompt_text = (command or "").partition(",")
+        return image_name.strip(), prompt_text.strip() or None
+
     def _run_visual_check_step(self, step, result, limits=None):
         """Show the picture the Command names and take the operator's verdict."""
-        image_name = (step.command or "").strip()
+        image_name, prompt_text = self._parse_visual_check_command(step.command)
         if not image_name:
             raise Exception("VISUAL_CHECK requires an image name in the Command column")
 
         image_path = self._find_program_image(image_name)
-        passed = self._prompter.visual_check(image_path)
+        passed = self._prompter.visual_check(image_path, prompt_text=prompt_text)
         result.response = image_path.name
         result.metadata['visual_check'] = {'image': str(image_path),
                                            'passed': bool(passed)}

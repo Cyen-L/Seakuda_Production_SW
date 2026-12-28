@@ -20,9 +20,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
     from PyQt5.QtCore import QEvent, Qt
     from PyQt5.QtGui import QKeyEvent, QMovie
-    from PyQt5.QtWidgets import QApplication, QDialog, QPushButton
+    from PyQt5.QtWidgets import QApplication, QDialog, QLabel, QPushButton
 
-    from ui.prompts import Prompter, _ButtonCheckDialog, _GifHintDialog
+    from ui.prompts import (Prompter, _ButtonCheckDialog, _GifHintDialog,
+                            _VisualCheckDialog)
     QT_AVAILABLE = True
 except Exception:                                   # pragma: no cover - no Qt here
     QT_AVAILABLE = False
@@ -137,6 +138,37 @@ class PrompterDialogTests(unittest.TestCase):
         dialog.dismiss()
         self.app.processEvents()
         self.assertFalse(dialog.isVisible(), "dismiss() did not close the GIF hint")
+
+    def test_a_gif_visual_check_loops_and_takes_a_custom_prompt(self):
+        folder = tempfile.mkdtemp(prefix="sksb_ft_visual_")
+        gif_path = os.path.join(folder, "plug_in.gif")
+        with open(gif_path, "wb") as handle:
+            handle.write(ONE_PIXEL_GIF)
+
+        dialog = _VisualCheckDialog(gif_path, "Please plug in the charger.")
+        dialog.show()
+        self.app.processEvents()
+        texts = [label.text() for label in dialog.findChildren(QLabel)]
+        self.assertIn("Please plug in the charger.", texts)
+        self.assertTrue(dialog._movie.isValid(), "the GIF did not open")
+        self.assertEqual(dialog._movie.state(), QMovie.Running)
+        dialog._movie.stop()
+        dialog._movie.finished.emit()
+        self.app.processEvents()
+        self.assertEqual(dialog._movie.state(), QMovie.Running,
+                         "a GIF that ends must start over")
+
+        buttons = {button.text(): button for button in dialog.findChildren(QPushButton)}
+        self.assertEqual(set(buttons), {"Pass", "Fail"})
+        buttons["Pass"].click()
+        self.app.processEvents()
+        self.assertEqual(dialog.result(), QDialog.Accepted)
+
+    def test_a_visual_check_without_prompt_text_keeps_the_standard_sentence(self):
+        folder = os.path.join(APP_DIR, "test_step", "functional", "902051")
+        dialog = _VisualCheckDialog(os.path.join(folder, "red.png"))
+        texts = [label.text() for label in dialog.findChildren(QLabel)]
+        self.assertIn("Please check the device.", texts)
 
     def test_the_prompter_is_idle_again_after_a_gif_hint(self):
         folder = tempfile.mkdtemp(prefix="sksb_ft_gif_")

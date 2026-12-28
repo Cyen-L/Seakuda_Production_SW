@@ -226,8 +226,8 @@ class FakePrompter:
         self.messages.append(("input", prompt))
         return self.input_answer
 
-    def visual_check(self, image_path):
-        self.messages.append(("visual_check", str(image_path)))
+    def visual_check(self, image_path, prompt_text=None):
+        self.messages.append(("visual_check", str(image_path), prompt_text))
         return self.visual_answer
 
     def button_check(self, images, durations):
@@ -827,7 +827,7 @@ class OperatorStepTests(unittest.TestCase):
 
     def _visual_program(self, command="LCD_Polarity", image_name="LCD_Polarity.png"):
         steps_path, limits_path = write_program(
-            [f"1,1,,VISUAL_CHECK,{command},,,STOP,,0,1,LCD,Look at it"])
+            [f'1,1,,VISUAL_CHECK,"{command}",,,STOP,,0,1,LCD,Look at it'])
         image_folder = os.path.join(os.path.dirname(steps_path), "program")
         os.makedirs(image_folder, exist_ok=True)
         if image_name:
@@ -840,6 +840,24 @@ class OperatorStepTests(unittest.TestCase):
         run = run_program_file(steps_path, FakeManager(), limits_path, prompter=prompter)
         self.assertEqual(run.results[0].result, "PASS")
         self.assertTrue(prompter.messages[0][1].endswith("LCD_Polarity.png"))
+        self.assertIsNone(prompter.messages[0][2], "no prompt text given")
+
+    def test_visual_check_takes_the_text_after_the_image_name(self):
+        steps_path, limits_path = self._visual_program(
+            command="LCD_Polarity,Please plug in the charger")
+        prompter = FakePrompter(visual_check=True)
+        run = run_program_file(steps_path, FakeManager(), limits_path, prompter=prompter)
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertTrue(prompter.messages[0][1].endswith("LCD_Polarity.png"))
+        self.assertEqual(prompter.messages[0][2], "Please plug in the charger")
+
+    def test_visual_check_finds_a_gif_beside_the_step_table(self):
+        steps_path, limits_path = self._visual_program(
+            command="plug_in", image_name="plug_in.gif")
+        prompter = FakePrompter(visual_check=True)
+        run = run_program_file(steps_path, FakeManager(), limits_path, prompter=prompter)
+        self.assertEqual(run.results[0].result, "PASS")
+        self.assertTrue(prompter.messages[0][1].endswith("plug_in.gif"))
 
     def test_visual_check_fails_when_the_operator_fails_it(self):
         steps_path, limits_path = self._visual_program()

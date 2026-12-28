@@ -236,10 +236,14 @@ the station, for as long as it takes - none of them has a timeout:
                 PassCriteria exactly like an instrument reading, so
                 PassCriteria can name a limit (Gap_mm) or an interval
                 (>=12,<13). Cancel fails the step.
-  VISUAL_CHECK  Command is the name of a picture, without the extension. The
+  VISUAL_CHECK  Command is the name of a picture, without the extension, and
+                may carry after a comma the sentence to ask the operator. The
                 picture and two buttons, Pass and Fail, are shown until one is
-                pressed. Closing the dialog with Esc or the window's X counts as
-                Fail, so the run can never continue without a verdict.
+                pressed. A GIF loops while the operator decides; any other
+                picture stands still. Without a sentence of its own the dialog
+                says "Please check the device." Closing the dialog with Esc or
+                the window's X counts as Fail, so the run can never continue
+                without a verdict.
 
 A VISUAL_CHECK picture is looked up beside its step table. A model folder keeps the
 table and its pictures together, which is the tidy way to do it:
@@ -252,10 +256,19 @@ A table that sits on its own gets a folder of pictures named after it instead
 
     test_step\functional\905021.csv              the step table
     test_step\functional\905021\red.png          shown by 'VISUAL_CHECK,red'
+    test_step\functional\905021\plug_in.gif      shown by 'VISUAL_CHECK,plug_in'
 
-The name is tried as given first, then with .png / .jpg / .jpeg / .bmp. A picture
-that is not there fails the step and says which folders were searched - it is never
-skipped.
+The name is tried as given first, then with .png / .jpg / .jpeg / .bmp / .gif. A
+picture that is not there fails the step and says which folders were searched - it
+is never skipped.
+
+The asking sentence goes in the Command column after the picture name. A comma in
+the Command column splits CSV fields, so a Command that carries a sentence has to
+be quoted:
+
+    VISUAL_CHECK,"plug_in,Please plug in the charger."
+
+That sentence replaces "Please check the device." above the picture.
 
 TOGGLE switches a relay on the RLB board named by the Device column: '3,ON',
 '3,OFF', or 'all,OFF'. An RLB on a COM port is a Modbus RTU board (CH343 USB-serial,

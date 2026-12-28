@@ -132,8 +132,9 @@ class Prompter(QObject):
         value = self._wait("input", prompt=prompt)
         return None if value is None else str(value)
 
-    def visual_check(self, image_path):
-        return bool(self._wait("visual_check", image_path=image_path))
+    def visual_check(self, image_path, prompt_text=None):
+        return bool(self._wait("visual_check", image_path=image_path,
+                               prompt_text=prompt_text))
 
     def button_check(self, images, durations):
         """Put the pointer hint up and return its handle; the runner closes it.
@@ -264,7 +265,8 @@ class Prompter(QObject):
             return dialog, lambda code: dialog.text() if code == QDialog.Accepted else None
 
         if request.kind == "visual_check":
-            dialog = _VisualCheckDialog(payload["image_path"], parent)
+            dialog = _VisualCheckDialog(payload["image_path"],
+                                        payload.get("prompt_text"), parent)
             return dialog, lambda code: code == QDialog.Accepted
 
         if request.kind == "pause":
@@ -399,27 +401,60 @@ def _fit_to_screen(pixmap):
     return pixmap
 
 
+def _open_gif_movie(gif_path):
+    """A QMovie sized to its share of the screen; invalid when the GIF cannot open."""
+    movie = QMovie(str(gif_path))
+    if not movie.isValid():
+        return movie
+    # The frame size is only known once the first frame is read; setting a
+    # scaled size before that invalidates the movie.
+    movie.jumpToFrame(0)
+    area = QApplication.primaryScreen().availableGeometry()
+    limit = area.size() * IMAGE_SCREEN_SHARE
+    size = movie.frameRect().size()
+    if size.isValid():
+        if size.width() > limit.width() or size.height() > limit.height():
+            size = size.scaled(limit, Qt.KeepAspectRatio)
+        movie.setScaledSize(size)
+    return movie
+
+
 class _VisualCheckDialog(_QuestionDialog):
     """The picture and the operator's verdict - Pass or Fail, nothing else.
 
-    No caption and no file path: the sentence is always the same, and the picture is
-    the whole message. The two verdicts are the only way out, and they fill the
+    No caption and no file path: the sentence is the standard one unless the step
+    gave its own, and the picture is the whole message. A GIF loops while the
+    operator decides. The two verdicts are the only way out, and they fill the
     dialog's width so neither is easier to hit by accident than the other.
     """
 
-    def __init__(self, image_path, parent=None):
+    def __init__(self, image_path, prompt_text=None, parent=None):
         super().__init__("Visual check", parent)
-        prompt = self.add_message(VISUAL_CHECK_PROMPT)
+        prompt = self.add_message(prompt_text or VISUAL_CHECK_PROMPT)
         prompt.setAlignment(Qt.AlignCenter)
 
+        self._movie = None
+        self._looping = False
         picture = QLabel()
         picture.setAlignment(Qt.AlignCenter)
-        pixmap = QPixmap(str(image_path))
-        if pixmap.isNull():
-            self.add_message("The picture could not be opened.")
+        if str(image_path).lower().endswith(".gif"):
+            self._movie = _open_gif_movie(image_path)
+            if not self._movie.isValid():
+                self.add_message("The picture could not be opened.")
+            else:
+                self._looping = True
+                self._movie.finished.connect(self._restart_movie)
+                picture.setMovie(self._movie)
+                self._layout.addWidget(picture)
+                self._movie.start()
+                self.finished.connect(self._stop_movie)
         else:
-            picture.setPixmap(_fit_to_screen(pixmap))
-            self._layout.addWidget(picture)
+            pixmap = QPixmap(str(image_path))
+            if pixmap.isNull():
+                self.add_message("The picture could not be opened.")
+            else:
+                picture.setPixmap(_fit_to_screen(pixmap))
+                self._layout.addWidget(picture)
 
         self.add_buttons(
             ("Fail", FAIL_BUTTON_STYLE, self.reject),
@@ -427,6 +462,16 @@ class _VisualCheckDialog(_QuestionDialog):
             fill=True,
             font_points=_VERDICT_FONT_POINTS,
         )
+
+    def _restart_movie(self):
+        """A GIF with no loop count of its own would end at its last frame."""
+        if self._looping and self._movie.isValid():
+            self._movie.start()
+
+    def _stop_movie(self):
+        self._looping = False
+        if self._movie is not None and self._movie.isValid():
+            self._movie.stop()
 
 
 class _HintDialog(_QuestionDialog):
@@ -496,23 +541,13 @@ class _GifHintDialog(_HintDialog):
 
         self._picture = QLabel()
         self._picture.setAlignment(Qt.AlignCenter)
-        self._movie = QMovie(str(gif_path))
+        self._movie = _open_gif_movie(gif_path)
         self._looping = False
         if not self._movie.isValid():
             self._picture.setText("The picture could not be opened.")
             self._layout.addWidget(self._picture)
             return
 
-        # The frame size is only known once the first frame is read; setting a
-        # scaled size before that invalidates the movie.
-        self._movie.jumpToFrame(0)
-        area = QApplication.primaryScreen().availableGeometry()
-        limit = area.size() * IMAGE_SCREEN_SHARE
-        size = self._movie.frameRect().size()
-        if size.isValid():
-            if size.width() > limit.width() or size.height() > limit.height():
-                size = size.scaled(limit, Qt.KeepAspectRatio)
-            self._movie.setScaledSize(size)
         self._looping = True
         self._movie.finished.connect(self._restart_movie)
         self._picture.setMovie(self._movie)
