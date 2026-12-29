@@ -5,6 +5,16 @@
 
 ---
 
+## 2026-12-29 14:06 — origin/main `e739e33..98cedfb`（1 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `98cedfb` | `README_CN.md` / `README_ENG.md` 补两处缺口：导语与 §1 目录树加 `User Manual/`（8 本 `SkSB_*.docx`，注明 `SkSB_Main.docx` 即 Production DB Manager 手册）；§2 的 `SkSB_Main` 详细条目加 **Change Work Order** 与 **Delete Linked Unit** 两个 `+` 子条目（入口、`PROCESSING` 目标工单、拒绝条件、删除范围与二次确认、Log 事件） |
+
+验证：只改两份 README 文本（+25 / −2 行），已核对 `User Manual/` 目录内实际 8 本 docx（BC / BS / FT / FT_Engineer / HP / Main / PC / WD）；无代码改动，不涉及测试。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/test_step/functional/905021/test_step.csv`、`final_first/905021/test_step.csv`、`final_second/905021/test_step.csv`，以及 `functional\905021\` 下未跟踪的 `animation.gif` / `animation.anicraft` / `LED0.png` / `LED1.png` / `LED3.png` / `Untitled-1.psd`。
+
 ## 2026-12-29 14:02 — origin/main `228fcea..6781b32`（4 个提交）
 
 | 提交 | 内容 |
