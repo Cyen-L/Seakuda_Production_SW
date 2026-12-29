@@ -64,6 +64,7 @@ class TestResultPayloadMapper:
 
     @staticmethod
     def build_summary_payload(test_run: TestRun, details_file: str = "") -> TestRunSummaryPayload:
+        """Map a TestRun into the run-level persistence payload."""
         run_status = test_run.metadata.get("RunStatus", "PASS" if test_run.overall_result else "FAIL")
         return TestRunSummaryPayload(
             run_id=test_run.run_id,
@@ -80,6 +81,7 @@ class TestResultPayloadMapper:
 
     @staticmethod
     def build_step_payloads(test_run: TestRun) -> list[TestRunStepPayload]:
+        """Map every StepResult of a run into a step-level persistence payload."""
         payloads: list[TestRunStepPayload] = []
         for step_result in test_run.results:
             payloads.append(

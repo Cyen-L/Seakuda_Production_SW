@@ -42,6 +42,8 @@ class ExportResultDialog(QDialog):
     """
 
     def __init__(self, work_orders, parent=None):
+        """Lay out the station ticks and the filter chain (work order -> product -> test
+        type -> optional date range) for the list of work orders fetch_work_orders gave."""
         super().__init__(parent)
         self.setWindowTitle("Export Result")
         self.setMinimumWidth(460)
@@ -128,6 +130,7 @@ class ExportResultDialog(QDialog):
             combo.blockSignals(previous)
 
     def _selected_stations(self):
+        """The ticked stations, in the export's fixed order (BS, WD, PC, FT, HP)."""
         return tuple(station for station in ft_export.STATION_ORDER
                      if self.station_ticks[station].isChecked())
 
@@ -215,6 +218,7 @@ class ToolsTab(QWidget):
     log_signal = pyqtSignal(str, str, str)
 
     def __init__(self, parent=None):
+        """Lay out the three file buttons: import FT results, export results, export a table."""
         super().__init__(parent)
         layout = QVBoxLayout()
         layout.addWidget(QLabel("File actions. An import writes many records from a "

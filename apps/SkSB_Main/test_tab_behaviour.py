@@ -38,7 +38,13 @@ CALLS = {}
 
 
 def counting(name, value):
+    """A stand-in query function that bumps CALLS[name] on every call and returns value.
+
+    For the paging fetch (name 'fetch') it answers one synthetic row per requested
+    offset instead, so a page turn can be observed.
+    """
     def call(*args, **kwargs):
+        """Count the call and return the canned value (or one page of fake rows)."""
         CALLS[name] = CALLS.get(name, 0) + 1
         if name == 'fetch':
             offset = kwargs.get('offset', 0)
@@ -55,10 +61,13 @@ def patch(module, name, replacement):
 
 
 def restore(module, name, value):
+    """Put back an attribute patched earlier with patch()."""
     setattr(module, name, value)
 
 
 def test_page_turn_does_not_reread_the_table_shape():
+    """A page turn re-reads only the row count and the page; a quiet refresh keeps the
+    page; the operator's Refresh re-reads the shape and goes back to page one."""
     CALLS.clear()
     restorers = [
         (tab_data, 'get_column_info', patch(tab_data, 'get_column_info', counting(
@@ -104,41 +113,54 @@ class StubFileDialog:
 
     @staticmethod
     def getSaveFileName(*args, **kwargs):
+        """Return the pre-set path as the operator's choice, with no filter name."""
         return StubFileDialog.path, ''
 
 
 class QuietMessageBox:
+    """QMessageBox stand-in: modal boxes do nothing but still answer question()."""
+
     Yes = QMessageBox.Yes
     No = QMessageBox.No
     question_answer = QMessageBox.Yes
 
     @staticmethod
     def information(*args, **kwargs):
+        """Swallow the information box."""
         pass
 
     @staticmethod
     def critical(*args, **kwargs):
+        """Swallow the critical box."""
         pass
 
     @staticmethod
     def warning(*args, **kwargs):
+        """Swallow the warning box."""
         pass
 
     @staticmethod
     def question(*args, **kwargs):
+        """Answer the yes/no question with whatever the test set."""
         return QuietMessageBox.question_answer
 
 
 class StubInputDialog:
+    """QInputDialog stand-in whose answer the test sets in `choice`."""
+
     choice = ('', True)
 
     @staticmethod
     def getItem(*args, **kwargs):
+        """Return the canned (value, accepted) pair."""
         return StubInputDialog.choice
 
 
 def test_the_page_filter_hides_non_matching_rows_and_the_export_follows_it():
+    """The filter hides rows, the Export CSV writes only visible rows, and the details
+    pane plus double-click edit follow the selected row."""
     def fetch(table_name, limit=1000, offset=0, order_by=()):
+        """Three canned rows; any offset returns them (only one page is tested)."""
         CALLS['fetch'] = CALLS.get('fetch', 0) + 1
         return ['id', 'name'], [('1', 'alpha'), ('2', 'beta'), ('3', 'ALPHA')]
 
@@ -204,7 +226,9 @@ def test_the_page_filter_hides_non_matching_rows_and_the_export_follows_it():
 
 
 def test_search_all_opens_the_page_holding_the_match():
+    """Search all jumps to the page with the match and selects the matching row."""
     def fetch(table_name, limit=1000, offset=0, order_by=()):
+        """Page 1 holds no match; the second page holds row id 1002."""
         if offset == 0:
             return ['id', 'name'], [(1, 'alpha')]
         return ['id', 'name'], [(1001, 'x'), (1002, 'needle')]
@@ -242,6 +266,7 @@ def test_search_all_opens_the_page_holding_the_match():
 
 
 def test_the_log_page_can_be_filtered():
+    """The Log page filters by category dropdown and by a case-insensitive text match."""
     tmp = Path(tempfile.mkdtemp()) / 'activity_log.csv'
     with tmp.open('w', newline='', encoding='utf-8') as handle:
         writer = csv.writer(handle)
@@ -270,7 +295,10 @@ def test_the_log_page_can_be_filtered():
 
 
 def test_the_row_form_picks_a_control_for_the_column_type():
+    """Boolean/date/timestamp columns get their own widgets; an untouched timestamp
+    keeps its exact stored text and an emptied date becomes NULL."""
     def column(name, data_type, nullable=True):
+        """A get_column_info-shaped entry carrying the SQL data_type."""
         return {'name': name, 'kind': 'scalar', 'data_type': data_type,
                 'nullable': nullable, 'has_default': False, 'identity': False}
 
@@ -297,6 +325,7 @@ def test_the_row_form_picks_a_control_for_the_column_type():
 
 
 def station_row(serial):
+    """One fake fetch_work_order_serials row with the given serial and no station data."""
     row = dict.fromkeys(database.WORK_ORDER_SERIAL_KEYS)
     row.update(serial=serial, model_id='M1', model_name='Model', kind='product',
                registered_at=None)
@@ -304,6 +333,8 @@ def station_row(serial):
 
 
 def test_unticking_a_station_hides_its_column_without_a_rebuild():
+    """Unticking a station hides its column and the export follows the ticks, without
+    re-reading the serials; closing a work order disables both status buttons."""
     CALLS.clear()
     original_orders = patch(tab_work_order.database, 'fetch_work_orders',
                             counting('orders', [('WO1', 'M1', 'Model', 'PROCESSING')]))
@@ -377,6 +408,7 @@ def test_unticking_a_station_hides_its_column_without_a_rebuild():
 
 
 def test_the_trace_page_does_not_read_at_startup():
+    """Building the Trace page runs no query; the work orders are read on refresh()."""
     CALLS.clear()
     original = patch(tab_trace.database, 'fetch_work_orders',
                      counting('orders', [('WO1', 'M1', 'Model', 'PROCESSING')]))
@@ -390,6 +422,7 @@ def test_the_trace_page_does_not_read_at_startup():
 
 
 def test_the_log_page_starts_in_one_batch_and_keeps_the_last_rows():
+    """Only the last MAX_ENTRIES rows are loaded, and adding one drops the oldest."""
     tmp = Path(tempfile.mkdtemp()) / 'activity_log.csv'
     with tmp.open('w', newline='', encoding='utf-8') as f:
         writer = __import__('csv').writer(f)
@@ -419,26 +452,32 @@ class FakeConnection:
     """Enough of a psycopg2 connection to see what close() does to it."""
 
     def __init__(self, status):
+        """Fake the info.transaction_status attribute and counters for closed/rollback."""
         self.info = type('Info', (), {'transaction_status': status})()
         self.closed = 0
         self.rolled_back = 0
 
     def rollback(self):
+        """Count how often the wrapper rolled back."""
         self.rolled_back += 1
 
 
 class FakeExtensions:
+    """The transaction-status constants psycopg2.extensions would expose."""
+
     TRANSACTION_STATUS_IDLE = 0
     TRANSACTION_STATUS_INTRANS = 2
 
 
 def test_tools_write_whole_table_writes_every_page():
+    """_write_whole_table pages until a short/empty page and writes one header."""
     pages = {
         0: (['id', 'name'], [(1, 'a'), (2, 'b')]),
         2: (['id', 'name'], [(3, 'c')]),
     }
 
     def fetch(table_name, limit=1000, offset=0, order_by=()):
+        """Serve the canned page for the offset, empty afterwards."""
         return pages.get(offset, (['id', 'name'], []))
 
     restorers = [
@@ -461,27 +500,38 @@ def test_tools_write_whole_table_writes_every_page():
 
 
 def test_search_table_page_builds_the_query_and_returns_the_row():
+    """search_table_page escapes LIKE wildcards, ignores binary columns and returns the row number."""
     class FakeCursor:
+        """Captures the SQL and params and answers with one (pk, rn) row."""
+
         def __init__(self):
+            """Start with no statement captured."""
             self.sql = ''
             self.params = None
 
         def execute(self, sql, params=None):
+            """Remember the statement and keep this cursor as the last instance."""
             self.sql = sql
             self.params = params
             FakeCursor.instance = self
 
         def fetchone(self):
+            """The canned (id, row_number) result."""
             return (7, 42)
 
         def close(self):
+            """No-op: the fake cursor/connection holds no resource to release."""
             pass
 
     class FakeConn:
+        """Minimal connection handing out a FakeCursor."""
+
         def cursor(self):
+            """A fresh FakeCursor."""
             return FakeCursor()
 
         def close(self):
+            """No-op: the fake cursor/connection holds no resource to release."""
             pass
 
     original = patch(database, 'get_connection', lambda: FakeConn())
@@ -499,6 +549,7 @@ def test_search_table_page_builds_the_query_and_returns_the_row():
 
 
 def test_prefs_remember_the_last_directory():
+    """last_dir is empty until remember_dir has stored a path for that key."""
     handle = tempfile.NamedTemporaryFile(suffix='.ini', delete=False)
     handle.close()
     original = prefs.settings
@@ -513,6 +564,7 @@ def test_prefs_remember_the_last_directory():
 
 
 def test_node_key_identifies_each_tree_row():
+    """Every node kind yields a hashable key that survives a tree refresh."""
     assert node_key(work_order_node('WO1', 'M1', 'Model', 'PROCESSING')) == (
         'work_order', 'WO1')
     assert node_key(item_node(5, 'S1', 'M1', 'Model', 'product', '')) == ('item', 5)
@@ -524,6 +576,7 @@ def test_node_key_identifies_each_tree_row():
 
 
 def test_closing_a_shared_connection_rolls_back_the_transaction_not_the_session():
+    """close() on the reused connection rolls back only when a transaction is open."""
     idle = FakeConnection(FakeExtensions.TRANSACTION_STATUS_IDLE)
     database._ReusedConnection(idle).close()
     assert idle.rolled_back == 0 and idle.closed == 0
@@ -534,6 +587,8 @@ def test_closing_a_shared_connection_rolls_back_the_transaction_not_the_session(
 
 
 def test_the_last_page_and_the_geometry_are_remembered():
+    """The window opens on the remembered tab (which refreshes), tabs sit in the fixed
+    order, errors reach the status bar, and closeEvent saves the current tab."""
     handle = tempfile.NamedTemporaryFile(suffix='.ini', delete=False)
     handle.close()
     settings = QSettings(handle.name, QSettings.IniFormat)
@@ -541,23 +596,30 @@ def test_the_last_page_and_the_geometry_are_remembered():
     settings.setValue(main_window.GEOMETRY_KEY, QByteArray(b'geometry'))
 
     class Stub(QWidget):
+        """Stand-in for every tab page: tracks refreshes and stubs the geometry calls."""
+
         log_signal = pyqtSignal(str, str, str)
         trace_requested = pyqtSignal(str)
 
         def __init__(self, *args, **kwargs):
+            """A fresh page with a zero refresh count."""
             super().__init__()
             self.refreshed = 0
 
         def add_entry(self, *args):
+            """Swallow a Log tab entry."""
             pass
 
         def refresh(self, *args, **kwargs):
+            """Count one reload of the page."""
             self.refreshed += 1
 
         def saveGeometry(self):
+            """The canned geometry the window would persist."""
             return QByteArray(b'geometry')
 
         def restoreGeometry(self, geometry):
+            """Pretend to apply a saved geometry."""
             return True
 
     originals = {name: getattr(main_window, name) for name in (
@@ -590,6 +652,8 @@ def test_the_last_page_and_the_geometry_are_remembered():
 
 
 def test_change_work_order_dialog_lists_only_other_work_orders():
+    """The dialog hides the current work order from the target list, starts unselected,
+    and previews the rows that would move."""
     from change_work_order import ChangeWorkOrderDialog
 
     plan = {
@@ -615,6 +679,7 @@ def test_change_work_order_dialog_lists_only_other_work_orders():
 
 
 def test_delete_linked_unit_dialog_shows_components_and_test_counts():
+    """The preview lists the components, history rows and only the non-zero station counts."""
     from delete_linked_unit import DeleteLinkedUnitDialog
     from PyQt5.QtWidgets import QLabel
 

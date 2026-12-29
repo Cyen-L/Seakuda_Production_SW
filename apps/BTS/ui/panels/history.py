@@ -13,7 +13,7 @@ class HistoryPanel:
     '''Panel to display history of connected devices and their data'''
     
     def __init__(self, parent, app):
-
+        """Build the history table, subscribe to test completion and load existing history."""
         # Initialize the HistoryPanel with a reference to the parent widget and the Application for accessing state and services
         self.app = app
         self.tab = ttk.Frame(parent)

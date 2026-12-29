@@ -13,6 +13,8 @@ ARDUINO_VID = 0x2341
 
 @dataclass(frozen=True)
 class DeviceParam:
+    """One parameter of a device type: form label, default and optional choices."""
+
     key: str
     label: str
     default: object
@@ -20,10 +22,12 @@ class DeviceParam:
 
     @property
     def is_bool(self) -> bool:
+        """True when the form should show a check box instead of a text field."""
         return isinstance(self.default, bool)
 
     @property
     def is_choice(self) -> bool:
+        """True when the value is one of a fixed list, so the form shows a combo."""
         return bool(self.choices)
 
     def parse(self, text: str):
@@ -39,6 +43,12 @@ class DeviceParam:
 
 @dataclass(frozen=True)
 class DeviceType:
+    """What the New Connection dialog needs to know about one kind of device.
+
+    `needs_port` is False for devices found by other means: the MCP board is on the
+    PC's I2C bridge and BPS channels are selected by CAN channel name.
+    """
+
     code: str
     label: str
     needs_port: bool

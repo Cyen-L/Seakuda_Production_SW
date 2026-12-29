@@ -13,6 +13,9 @@ from offline_store import OfflineStore
 
 
 class DataStore(QObject):
+    """Qt-facing data layer: tracks Online/Offline mode, drives the cache refresh and
+    queue flush timers, and runs every OfflineStore call on a background thread."""
+
     mode_changed = pyqtSignal(bool)          # True = online
     alert = pyqtSignal(str, str, str)        # category, event, details (permanent failures)
 
@@ -21,6 +24,7 @@ class DataStore(QObject):
     QUEUE_FLUSH_MS = 60_000
 
     def __init__(self, parent=None):
+        """Create the offline store and the cache/queue timers (started by start())."""
         super().__init__(parent)
         self.store = OfflineStore(load_config())
         self._online = None
@@ -33,6 +37,7 @@ class DataStore(QObject):
 
     @property
     def online(self):
+        """True once the last background database call reached the server."""
         return bool(self._online)
 
     def start(self):
@@ -62,6 +67,7 @@ class DataStore(QObject):
             self.alert.emit("Database", "Upload rejected", detail)
 
     def _set_mode(self, online):
+        """Emit mode_changed only when the reachability state actually flipped."""
         if online != self._online:
             self._online = online
             self.mode_changed.emit(online)

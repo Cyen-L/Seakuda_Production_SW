@@ -61,6 +61,7 @@ VOLTAGE_RE = re.compile(r"Voltage\s*:\s*([\d.]+)\s*V")
 
 
 def find_cli():
+    """The STM32_Programmer_CLI path installed on this PC, or '' when there is none."""
     for path in CLI_CANDIDATES:
         if os.path.isfile(path):
             return path
@@ -81,6 +82,7 @@ def _resolve(path_text):
 
 
 def _warn_low_voltage(text):
+    """Print a warning when the CLI reported a target voltage below MIN_VOLTAGE."""
     for match in VOLTAGE_RE.finditer(text):
         volts = float(match.group(1))
         if volts < MIN_VOLTAGE:
@@ -90,6 +92,7 @@ def _warn_low_voltage(text):
 
 
 def main(argv):
+    """Flash the image through the external loader at 0x90000000 and verify; returns the exit code."""
     image = _resolve((argv[0].strip() if argv else "") or DEFAULT_IMAGE)
     if not image.is_file():
         print(f"image not found: {image}")

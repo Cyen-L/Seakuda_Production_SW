@@ -19,12 +19,16 @@ class LogTab(QWidget):
     MAX_ENTRIES = 2000
 
     def __init__(self):
+        """Build the page, then fill the table with whatever the log holds."""
         super().__init__()
+        # The ActivityLogger is created lazily: the widget can be built (and shown by
+        # a test) without the logger module being importable yet.
         self._logger = None
         self.init_ui()
         self.load_entries()
 
     def init_ui(self):
+        """Create the Clear button and the read-only log table."""
         layout = QVBoxLayout()
 
         button_row = QHBoxLayout()
@@ -51,6 +55,7 @@ class LogTab(QWidget):
         self.setLayout(layout)
 
     def _get_logger(self):
+        """The shared ActivityLogger, created on first use."""
         if self._logger is None:
             from logger import ActivityLogger
             self._logger = ActivityLogger()
@@ -84,6 +89,7 @@ class LogTab(QWidget):
         self.table.scrollToBottom()
 
     def _add_entry_to_table(self, entry):
+        """Append one entry, keeping the table bounded to MAX_ENTRIES."""
         row = self.table.rowCount()
         self.table.insertRow(row)
         self._set_row(row, entry)
@@ -93,6 +99,7 @@ class LogTab(QWidget):
         self.table.scrollToBottom()
 
     def _set_row(self, row, entry):
+        """Drop one tuple of CSV values into `row`, timestamp centred."""
         for column, value in enumerate(entry):
             item = QTableWidgetItem(str(value))
             if column == 0:

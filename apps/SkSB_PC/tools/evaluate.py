@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 def parse_args(argv=None):
+    """Parse the command-line options; the confidence default is the station's own."""
     from detector_yolo import CONF_THRESHOLD
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -41,6 +42,7 @@ def parse_args(argv=None):
 
 
 def load_data(path):
+    """Resolve the validation images folder from a YOLO data.yaml."""
     import yaml
     with open(path, encoding='utf-8') as f:
         data = yaml.safe_load(f)
@@ -49,6 +51,7 @@ def load_data(path):
 
 
 def read_labels(path, width, height):
+    """Read one YOLO label file as (cls, x1, y1, x2, y2) boxes in pixel coordinates."""
     boxes = []
     if not path.exists():
         return boxes
@@ -63,6 +66,7 @@ def read_labels(path, width, height):
 
 
 def iou(a, b):
+    """Intersection over union of two (x1, y1, x2, y2) boxes."""
     ax1, ay1, ax2, ay2 = a
     bx1, by1, bx2, by2 = b
     ix = max(0.0, min(ax2, bx2) - max(ax1, bx1))
@@ -74,6 +78,7 @@ def iou(a, b):
 
 
 def main(argv=None):
+    """Score the model on the validation set through the station's own verdict logic."""
     args = parse_args(argv)
     from ultralytics import YOLO
 

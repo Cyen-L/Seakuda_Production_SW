@@ -44,6 +44,7 @@ class ConnectionMonitor(QThread):
     failed = pyqtSignal(str)
 
     def __init__(self, manager, tokens_provider, pause_check, interval, parent=None):
+        """`tokens_provider` gives the device names to probe, `pause_check` says when not to."""
         super().__init__(parent)
         self._manager = manager
         self._tokens_provider = tokens_provider
@@ -52,7 +53,10 @@ class ConnectionMonitor(QThread):
         self._stop_event = threading.Event()
 
     def run(self):
+        """QThread entry point: probe the devices, emit the result, sleep, repeat."""
         while not self._stop_event.is_set():
+            # While a run is active the runner owns the instruments, so probing is
+            # skipped entirely rather than competing with the step in progress.
             if not self._pause_check():
                 try:
                     results = self._manager.check(self._tokens_provider())
@@ -64,6 +68,7 @@ class ConnectionMonitor(QThread):
             self._stop_event.wait(self._interval)
 
     def stop(self):
+        """Ask the thread to leave its loop and wait for it to finish."""
         self._stop_event.set()
         # A pass can be in the middle of its interval: give that interval plus a
         # second before giving up on the thread.
@@ -88,6 +93,11 @@ class Station(QObject):
     unit_resolved = pyqtSignal(object, str)   # (item row or None, message)
 
     def __init__(self, parent=None):
+        """Read the station switches, build the device manager and the runner.
+
+        Nothing is loaded or started here: the window calls start() once every signal
+        has a listener, so the first log lines and program load are not lost.
+        """
         super().__init__(parent)
         self.steps = []
         self.limits = {}
@@ -227,6 +237,7 @@ class Station(QObject):
                                 self._cache_failed, parent=self)
 
     def _cache_synced(self, _outcome):
+        """A successful refresh clears the remembered failure so the next one is logged again."""
         self._last_cache_error = None
 
     def _cache_failed(self, error):
@@ -248,6 +259,7 @@ class Station(QObject):
             return
 
         def work():
+            """Background half: ask the ledger, turning a failure into its message."""
             try:
                 return database.check_settings_ledger(self.program, config.revision())
             except Exception as exc:
@@ -256,10 +268,12 @@ class Station(QObject):
         tasks.run_in_background(work, self._ledger_checked, parent=self)
 
     def _ledger_checked(self, message):
+        """Log the ledger answer when it is a complaint; None means the settings match."""
         if message:
             self.log_entry.emit("Revision", "Settings do not match the ledger", message)
 
     def _flushed(self, outcome):
+        """Result of offline.flush(): (uploaded count, last error or None)."""
         uploaded, error = outcome
         if uploaded:
             self._last_flush_error = None
@@ -420,14 +434,17 @@ class Station(QObject):
         self.log_entry.emit(category, text, "")
 
     def _device_log(self, message, level="INFO"):
+        """DeviceManager's log hook: its '[Tag] text' lines land in the Log tab."""
         self.log_entry_for(message, level)
 
     def _runner_log(self, message, level="INFO"):
+        """TestRunner's log hook: its '[Tag] text' lines land in the Log tab."""
         self.log_entry_for(message, level)
 
     # -- run lifecycle --------------------------------------------------
 
     def is_run_active(self) -> bool:
+        """True while a test run is in progress (the health check pauses then)."""
         return self._run_active.is_set()
 
     def start_run(self, employee_id, product_serial, item, work_order, product_id):
@@ -480,11 +497,13 @@ class Station(QObject):
         return True
 
     def stop_run(self):
+        """Ask the runner to abandon the active run; a no-op when nothing is running."""
         if not self.is_run_active():
             return
         self.runner.stop()
 
     def _on_progress(self, completed, total):
+        """Turn the runner's step count into a 0..100 percentage for the progress bar."""
         percent = 100 if total <= 0 else min(100, int(completed / total * 100))
         self.progress.emit(percent)
 
@@ -543,10 +562,12 @@ class Station(QObject):
             return
 
         def work():
+            """Background half: insert the ft_result/ft_detail pair; returns the new id."""
             return database.save_run(employee_id, item_id, self.test_type,
                                      produced_time, passed, details)
 
         def failed(error):
+            """The insert was refused: queue the run on disk instead of losing it."""
             reason = str(error)
             if archive_error:
                 reason += f" (result archive failed: {archive_error})"
@@ -607,6 +628,7 @@ class Station(QObject):
         return rows
 
     def _saved(self, ft_result_id):
+        """database.save_run() succeeded: the new ft_result id is reported to the page."""
         self.run_saved.emit(True, f"saved as ft_result #{ft_result_id}")
 
     def _queue_unwritten_run(self, error, reason, employee_id, item_id, produced_time,
@@ -652,6 +674,7 @@ class Station(QObject):
     # -- database queries -----------------------------------------------
 
     def refresh_employees(self):
+        """Load the operator list in the background and hand it to the Run page."""
         tasks.run_in_background(database.fetch_employees, self.employees_ready.emit,
                                 self._employees_failed, parent=self)
 
@@ -670,6 +693,7 @@ class Station(QObject):
             return
 
         def work():
+            """Background half: look the scanned serial up (falls back to the cache)."""
             item = database.fetch_item(serial)
             return item
 
@@ -691,6 +715,7 @@ class Station(QObject):
              'work_order_id': ''}, "")
 
     def _unit_ok(self, item):
+        """database.fetch_item() answered: check the unit belongs to this program and report it."""
         if item is None:
             self.unit_resolved.emit(None, "serial not found in the database")
             return
@@ -706,6 +731,7 @@ class Station(QObject):
             "")
 
     def _query_failed(self, error):
+        """The serial lookup failed (database down and no cache entry): say so in the Log."""
         message = str(error)
         self.log_entry.emit("Database Error", message, "")
         self.unit_resolved.emit(None, message)

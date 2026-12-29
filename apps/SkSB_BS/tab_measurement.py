@@ -1,3 +1,4 @@
+"""The Measurement tab: live voltage/resistance readings, threshold checking and a 1-minute trend chart."""
 # Import libraries
 import numpy as np
 from collections import deque
@@ -16,6 +17,7 @@ class MeasurementTab(QWidget):
     """
 
     def __init__(self):
+        """Start disconnected, with empty history and a reset hold timer."""
         super().__init__()
 
         # Initialize the serial connection status and measurement values

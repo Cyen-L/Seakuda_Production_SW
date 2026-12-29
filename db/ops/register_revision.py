@@ -43,6 +43,7 @@ sys.path.insert(0, ROOT)
 
 from shared import release  # noqa: E402
 
+# Station code -> application folder, so the script can find each app's version.txt.
 APP_NAMES = {
     'bs': 'SkSB_BS',
     'pc': 'SkSB_PC',
@@ -53,6 +54,7 @@ APP_NAMES = {
 }
 DEFAULT_DB_CONFIG = os.path.join(ROOT, 'apps', 'SkSB_Main', 'config.ini')
 VERSION_RE = re.compile(r'^\d+\.\d+\.\d+$')
+# Dollar-quote tag wrapping the --changes text, so quotes in it need no escaping.
 VALUE_QUOTE = '$chg$'
 
 
@@ -121,6 +123,7 @@ def check_variant(station, config_path):
 def git_state():
     """(short HEAD, porcelain output) for the repository this script lives in."""
     def git(*args):
+        """Run a git subcommand against the repository root and capture its output."""
         return subprocess.run(['git', '-C', ROOT, *args],
                               capture_output=True, text=True)
 
@@ -150,6 +153,7 @@ def db_settings(config_path):
 
 
 def insert_sql(station, ver, released_at, git_ref, sha256, app_version, changes):
+    """The idempotent INSERT statement for one revision ledger row."""
     sha = f"'{sha256}'" if sha256 else 'NULL'
     return (
         'INSERT INTO public.revision\n'
@@ -187,6 +191,7 @@ def apply_statement(statement, connection):
 
 
 def main():
+    """Build the ledger row from the release folder and, with --apply, insert it."""
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('station',

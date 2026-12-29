@@ -16,6 +16,13 @@ class ChangeWorkOrderDialog(QDialog):
     """Show what will change, then ask for the target work order and the operator."""
 
     def __init__(self, plan, work_orders, parent=None):
+        """Build the form from a database.preview_work_order_change plan.
+
+        plan: the unit and the rows that would move. work_orders: the PROCESSING
+        work orders it may be moved to; the unit's current one is left out of the
+        dropdown because moving a unit to where it already is changes nothing.
+        self.summary is filled by accept() once the change has been written.
+        """
         super().__init__(parent)
         self.plan = plan
         self.summary = None
@@ -68,6 +75,11 @@ class ChangeWorkOrderDialog(QDialog):
         self.setLayout(layout)
 
     def accept(self):
+        """Validate the form, perform the change and close; the dialog stays open on error.
+
+        The write happens here rather than after exec_() so a refusal from the database
+        (closed work order, model mismatch) is shown in the same dialog for correction.
+        """
         work_order = self.work_order_combo.currentData()
         if work_order is None:
             QMessageBox.warning(self, "Change Work Order", "Select a new work order.")

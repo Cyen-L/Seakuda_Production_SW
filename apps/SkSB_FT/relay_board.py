@@ -16,6 +16,7 @@ class RelayBoard:
 
     def __init__(self, port, slaveaddress=1, channels=8, baudrate=9600,
                  read_timeout=0.2):
+        """Open the board's serial port; the port stays open between calls."""
         self.board = Instrument(port=port, slaveaddress=slaveaddress,
                                 close_port_after_each_call=False, debug=False)
         self.board.serial.baudrate = baudrate
@@ -23,29 +24,36 @@ class RelayBoard:
         self.channels = int(channels)
 
     def check_channel(self, channel):
+        """The channel number as an int, refusing anything outside the board's range."""
         channel = int(channel)
         if not 1 <= channel <= self.channels:
             raise ValueError(f"relay channel must be 1..{self.channels}, got {channel}")
         return channel
 
     def open_relay(self, channel):
+        """Open one channel (COM to NO, LED on)."""
         channel = self.check_channel(channel)
+        # Function code 6 = write single register; 0x0100 is the board's "open" value.
         self.board.write_register(channel, value=0x0100, functioncode=6)
 
     def close_relay(self, channel):
+        """Close one channel (COM to NC)."""
         channel = self.check_channel(channel)
         self.board.write_register(channel, value=0x0200, functioncode=6)
 
     def set_relay(self, channel, state):
+        """Open the channel when `state` is true, otherwise close it."""
         if state:
             self.open_relay(channel)
         else:
             self.close_relay(channel)
 
     def open_all(self):
+        """Open every channel at once (register 0 is the broadcast address)."""
         self.board.write_register(0, value=0x0700, functioncode=6)
 
     def close_all(self):
+        """Close every channel at once (register 0 is the broadcast address)."""
         self.board.write_register(0, value=0x0800, functioncode=6)
 
     def read_relay(self, channel):
@@ -54,6 +62,7 @@ class RelayBoard:
         return 1 == self.board.read_register(channel)
 
     def close(self):
+        """Release the serial port; a failure here is ignored (already closed)."""
         try:
             self.board.serial.close()
         except Exception:

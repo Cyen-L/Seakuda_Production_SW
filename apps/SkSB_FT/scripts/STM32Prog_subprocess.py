@@ -35,6 +35,7 @@ def _resolve(path_text):
 
 
 def main(argv):
+    """Flash a bin at the given (or default) address with ST's CLI; returns the exit code."""
     if not argv:
         print("usage: STM32Prog_subprocess,<bin>[,<address>]")
         return 2

@@ -87,6 +87,7 @@ TRANSIENT_ERRORS = tuple(
 
 
 def _csv_path(name):
+    """Full path of one of the station's local CSV files under data/."""
     return str(paths.data_dir() / name)
 
 
@@ -195,6 +196,7 @@ def _header_matches(path, header):
 
 
 def _to_int(value, default=0):
+    """An int from a CSV field (accepting '9.0' too); `default` when blank or not a number."""
     try:
         return int(float(value))
     except (TypeError, ValueError):
@@ -202,6 +204,7 @@ def _to_int(value, default=0):
 
 
 def _to_float(value, default=None):
+    """A float from a CSV field; `default` (usually None) when blank or not a number."""
     try:
         return float(value)
     except (TypeError, ValueError):
@@ -227,6 +230,8 @@ class OfflineStore:
     """Offline-first access layer: PostgreSQL when reachable, local CSVs otherwise."""
 
     def __init__(self, db_config, offline_backoff=OFFLINE_BACKOFF):
+        """db_config: the [database] settings ({} keeps the store permanently offline);
+        offline_backoff: seconds to skip further connects after one fails."""
         self.db_config = db_config or {}
         self.offline_backoff = offline_backoff
         self._offline_until = 0.0
@@ -256,6 +261,7 @@ class OfflineStore:
 
     # ------------------------------ connection ------------------------------
     def _kwargs(self):
+        """psycopg2 connect arguments, with the session timezone set to the station's."""
         cfg = self.db_config
         return dict(host=cfg['host'], port=int(cfg['port']), dbname=cfg['dbname'],
                     user=cfg['user'], password=cfg['password'],
@@ -307,16 +313,19 @@ class OfflineStore:
             conn.close()
 
     def _sync_employees(self, cur):
+        """Rewrite employee.csv with the whole employee table (the offline cache)."""
         cur.execute('SELECT ' + ', '.join(EMPLOYEE_HEADER) + ' FROM employee')
         rows = [dict(zip(EMPLOYEE_HEADER, row)) for row in cur.fetchall()]
         _write_csv_atomic(EMPLOYEE_CSV, EMPLOYEE_HEADER, rows)
 
     def _sync_models(self, cur):
+        """Rewrite model.csv with the whole model table (the offline cache)."""
         cur.execute('SELECT ' + ', '.join(MODEL_HEADER) + ' FROM model')
         rows = [dict(zip(MODEL_HEADER, row)) for row in cur.fetchall()]
         _write_csv_atomic(MODEL_CSV, MODEL_HEADER, rows)
 
     def _sync_product_items(self, cur):
+        """Rewrite product_item.csv with every finished-product serial for the offline check."""
         # Only the finished products: those are what this station scans.
         cur.execute('SELECT i.serial FROM item i JOIN model m ON m.id = i.model_id'
                     ' WHERE m.kind = %s', (KIND_PRODUCT,))
@@ -463,6 +472,8 @@ class OfflineStore:
 
     def _queue_result(self, employee_id, product_serial, produced_time, passed, steps,
                       revision_ver=''):
+        """Append a pass to hp_result.csv and each of its runs to hp_detail.csv so the
+        upload queue can replay them once the database is reachable again."""
         _append_csv(HP_RESULT_CSV, HP_RESULT_HEADER, {
             'employee_id': employee_id or '',
             'product_serial': product_serial,
@@ -501,6 +512,7 @@ class OfflineStore:
             conn.close()
 
     def _flush_results(self, conn):
+        """Upload queued hp_result headers; uploaded rows leave the CSV, failed rows stay."""
         rows = _read_csv(HP_RESULT_CSV, HP_RESULT_HEADER)
         if not rows:
             return
@@ -531,6 +543,8 @@ class OfflineStore:
             _write_csv_atomic(HP_RESULT_CSV, HP_RESULT_HEADER, pending)
 
     def _flush_details(self, conn):
+        """Upload queued hp_detail rows after their header exists (looked up by
+        product_serial + produced_time); rows whose header is still missing stay queued."""
         rows = _read_csv(HP_DETAIL_CSV, HP_DETAIL_HEADER)
         if not rows:
             return

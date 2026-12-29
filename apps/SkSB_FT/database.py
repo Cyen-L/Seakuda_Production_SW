@@ -47,10 +47,18 @@ _CACHE_LOCK = threading.RLock()
 
 
 def _cache_path(name):
+    """Full path of one cache CSV under the application's data/ folder."""
     return paths.data_dir() / name
 
 
 def _write_cache(name, header, rows):
+    """Replace one cache CSV with `rows`, writing atomically.
+
+    The rows go to a temporary file that is swapped in with os.replace, so a
+    station that loses power mid-write still has the previous cache rather than a
+    truncated one. _CACHE_LOCK keeps the health-check thread and the GUI thread
+    from interleaving a read with the swap.
+    """
     with _CACHE_LOCK:
         folder = paths.data_dir()
         os.makedirs(folder, exist_ok=True)
@@ -64,6 +72,7 @@ def _write_cache(name, header, rows):
                                      for key in header})
             os.replace(tmp_path, str(_cache_path(name)))
         except Exception:
+            # Leave no stray .tmp behind; the old cache is still in place.
             try:
                 os.remove(tmp_path)
             except OSError:
@@ -72,6 +81,7 @@ def _write_cache(name, header, rows):
 
 
 def _read_cache(name):
+    """Every row of a cache CSV as dicts; an absent or broken file reads as empty."""
     with _CACHE_LOCK:
         try:
             with open(_cache_path(name), 'r', newline='', encoding='utf-8') as handle:
@@ -106,6 +116,11 @@ def sync_cache():
 
 
 def _cached_item(serial, cause):
+    """The item row for `serial` from the local cache, or an error naming `cause`.
+
+    Only reached when the database link is down; the result has the same shape as
+    fetch_item()'s row so the caller cannot tell the two answers apart.
+    """
     rows = _read_cache(ITEM_CACHE)
     if not rows:
         raise RuntimeError(

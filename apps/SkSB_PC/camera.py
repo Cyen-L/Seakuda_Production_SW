@@ -31,6 +31,7 @@ class CameraWorker(QThread):
         self._running = True
 
     def stop(self):
+        """Ask the loop to leave after the current frame (called from the GUI thread)."""
         self._running = False
 
     def snapshot_pack_crops(self):
@@ -71,6 +72,7 @@ class CameraWorker(QThread):
         return encode_jpeg(frame), encode_jpeg(annotated)
 
     def run(self):
+        """Open the camera, load the detector, then analyse and emit every frame."""
         capture = cv2.VideoCapture(self._camera_index, cv2.CAP_DSHOW)
         if not capture.isOpened():
             self.error.emit(f"Cannot open camera {self._camera_index}")
@@ -108,6 +110,7 @@ class CameraWorker(QThread):
             capture.release()
 
     def _load_detector(self):
+        """Build the configured backend, or emit the error and return None on failure."""
         try:
             self.status_ready.emit(f"Loading detection ({self._method}) ...", False, 0, 0, 0)
             return create_detector(self._method)

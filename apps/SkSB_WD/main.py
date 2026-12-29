@@ -16,6 +16,7 @@ from main_window import MainWindow
 
 
 def main():
+    """Create the Qt application and show the welding data tool window."""
     app = QApplication(sys.argv)
     app.setStyle('Fusion')
     win = MainWindow()

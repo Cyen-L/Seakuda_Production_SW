@@ -1,3 +1,4 @@
+"""The History tab: a read-only table of recent bs_result rows read straight from PostgreSQL."""
 # Import libraries
 import psycopg2
 from psycopg2.extras import RealDictCursor
@@ -14,6 +15,7 @@ class HistoryTab(QWidget):
     """
 
     def __init__(self):
+        """Build the table and load the current rows from the database."""
         super().__init__()
 
         # Database configuration (loaded from config.ini next to the application)

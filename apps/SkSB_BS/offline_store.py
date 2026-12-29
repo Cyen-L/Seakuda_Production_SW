@@ -1,3 +1,4 @@
+"""Offline-first data layer for the BS station: PostgreSQL when reachable, local CSVs otherwise."""
 # Offline-first data layer: local CSV cache plus an upload queue, backed by PostgreSQL.
 #
 # Five CSVs live in the data/ folder next to config.ini:
@@ -175,6 +176,7 @@ TRANSIENT_ERRORS = tuple(
 
 
 def _csv_path(name):
+    """Absolute path of one local CSV in the data/ folder."""
     return os.path.join(data_dir(), name)
 
 
@@ -227,6 +229,7 @@ def _append_csv(name, header, row, folder=None):
 
 
 def _to_int(value, default=0):
+    """Parse a CSV field as an int, falling back to `default` when it is blank or garbage."""
     try:
         return int(float(value))
     except (TypeError, ValueError):
@@ -234,6 +237,7 @@ def _to_int(value, default=0):
 
 
 def _to_float(value, default=None):
+    """Parse a CSV field as a float, falling back to `default` when it is blank or garbage."""
     try:
         return float(value)
     except (TypeError, ValueError):
@@ -354,6 +358,7 @@ class OfflineStore:
     """Offline-first access layer: PostgreSQL when reachable, local CSVs otherwise."""
 
     def __init__(self, db_config, offline_backoff=OFFLINE_BACKOFF):
+        """Keep the connection settings and start as reachable, with nothing alerted yet."""
         self.db_config = db_config
         self.offline_backoff = offline_backoff
         self._offline_until = 0.0
@@ -448,21 +453,25 @@ class OfflineStore:
             conn.close()
 
     def _sync_employees(self, cur):
+        """Rewrite employee.csv from the employee table."""
         cur.execute('SELECT ' + ', '.join(EMPLOYEE_HEADER) + ' FROM employee')
         rows = [dict(zip(EMPLOYEE_HEADER, row)) for row in cur.fetchall()]
         _write_csv_atomic(EMPLOYEE_CSV, EMPLOYEE_HEADER, rows)
 
     def _sync_products(self, cur):
+        """Rewrite product.csv from the product-to-battery lookup."""
         cur.execute(PRODUCT_SELECT)
         rows = [dict(zip(PRODUCT_HEADER, row)) for row in cur.fetchall()]
         _write_csv_atomic(PRODUCT_CSV, PRODUCT_HEADER, rows)
 
     def _sync_work_orders(self, cur):
+        """Rewrite work_order.csv from the work_order table."""
         cur.execute(WORK_ORDER_SELECT)
         rows = [dict(zip(WORK_ORDER_HEADER, row)) for row in cur.fetchall()]
         _write_csv_atomic(WORK_ORDER_CSV, WORK_ORDER_HEADER, rows)
 
     def _sync_models(self, cur):
+        """Rewrite model.csv, the catalogue scanned serials are checked against."""
         cur.execute('SELECT ' + ', '.join(MODEL_HEADER) + ' FROM model')
         rows = [dict(zip(MODEL_HEADER, row)) for row in cur.fetchall()]
         _write_csv_atomic(MODEL_CSV, MODEL_HEADER, rows)
@@ -697,6 +706,7 @@ class OfflineStore:
         return ('queue', detail)
 
     def _queue_item(self, serial_number, wo_id, employee_id=None):
+        """Append the battery registration to the upload queue."""
         _append_csv(ITEM_CSV, ITEM_HEADER,
                     {'work_order_id': wo_id, 'serial': serial_number,
                      'registered_by': employee_id or ''})
@@ -704,6 +714,7 @@ class OfflineStore:
     def _queue_bs_result(self, employee_id, serial_number, produced_time,
                          v_cells, v_max, v_min, v_mean, v_range,
                          r_cells, r_max, r_min, r_mean, r_range, revision_ver=''):
+        """Append one finished test to the upload queue."""
         # voltage / resistance carry the per-cell series, packed into one field each.
         _append_csv(BS_RESULT_CSV, BS_RESULT_HEADER, {
             'employee_id': employee_id,
@@ -734,6 +745,7 @@ class OfflineStore:
             conn.close()
 
     def _flush_items(self, conn):
+        """Upload queued battery registrations; rows that fail stay queued for the next retry."""
         rows = _read_csv(ITEM_CSV, ITEM_HEADER)
         if not rows:
             return
@@ -756,6 +768,7 @@ class OfflineStore:
             _write_csv_atomic(ITEM_CSV, ITEM_HEADER, pending)
 
     def _flush_bs_results(self, conn):
+        """Upload queued test results; rows that fail stay queued for the next retry."""
         rows = _read_csv(BS_RESULT_CSV, BS_RESULT_HEADER)
         if not rows:
             return

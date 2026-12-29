@@ -1,3 +1,9 @@
+"""The operator window: the Run and Log tabs plus the Station behind them.
+
+MainWindow builds the Station (which owns the test run, the devices and the
+health check), wires the Run tab to it, and keeps the title bar showing which
+program and release this copy is.
+"""
 # main_window.py
 from PyQt5.QtWidgets import QApplication, QMainWindow, QTabWidget
 
@@ -14,7 +20,10 @@ PREFERRED_SIZE = (1200, 800)
 
 
 class MainWindow(QMainWindow):
+    """The station window: builds the tabs, starts the station, tracks the title."""
+
     def __init__(self):
+        """Create the Station and both tabs, connect them and start the health check."""
         super().__init__()
         screen = QApplication.primaryScreen().availableGeometry()
         self.setMinimumSize(min(PREFERRED_SIZE[0], screen.width()),
@@ -46,6 +55,7 @@ class MainWindow(QMainWindow):
         self.station.program_ready.connect(lambda _payload: self._refresh_title())
 
     def _refresh_title(self):
+        """Rewrite the window title from the current offline flag, program and revision."""
         # A station that never uploads keeps its results on this PC, and the program it
         # runs is part of the build this window is - the title has to say both, because
         # from the Run page alone two releases look the same.

@@ -1,4 +1,10 @@
 # database.py
+"""PostgreSQL access for the polarity checker.
+
+Opens short-lived connections to production_db for employee lookup, serial-number and work
+order validation, and writing pc_result / pc_image rows. All station timestamps are written
+in the station's local timezone so they line up with the other stations' results.
+"""
 import psycopg2
 
 from config import load_config

@@ -252,6 +252,8 @@ class FakePrompter:
 
 
 class FakeManager:
+    """A DeviceManager stand-in: one MCP (or fake DSP) plus named instruments."""
+
     def __init__(self, mcp=None, instruments=None, types=None):
         self.mcp = mcp or FakeMCP()
         self.instruments = instruments or {}
@@ -325,6 +327,8 @@ def run_program_file(steps_path, manager, limits_path=None, metadata=None,
 
 
 class LoaderTests(unittest.TestCase):
+    """Refusals and ordering rules loader.load_program applies to a step table."""
+
     def test_unsupported_action_is_refused_before_execution(self):
         steps_path, _ = write_program(["1,1,PSU1,LAUNCH_MISSILE,go,,,STOP,,0,1,,"])
         with self.assertRaises(loader.ProgramError) as caught:
@@ -389,6 +393,8 @@ class LoaderTests(unittest.TestCase):
 
 
 class RunnerTests(unittest.TestCase):
+    """Step execution through TestRunner: limits, dependencies, FINAL steps, query."""
+
     def test_named_limit_decides_pass_and_fail(self):
         manager = FakeManager(mcp=FakeMCP(registers={(0x08, 0x14): 3600}))
         run = run_program(
@@ -403,6 +409,8 @@ class RunnerTests(unittest.TestCase):
         """The first reading is discarded; the one after the settle time is judged."""
 
         class SequencedMCP(FakeMCP):
+            """Returns one queued register value per read, in order."""
+
             def __init__(self, values):
                 super().__init__()
                 self.values = list(values)
@@ -525,6 +533,7 @@ class WriteOtpTests(unittest.TestCase):
     """WRITE_OTP runs the OTP check (0x00A0) and then the OTP write (0x00A1)."""
 
     def _registers(self, status=0x80):
+        """Register set for a chip whose OTP length is the 3-byte minimum and status is `status`."""
         # 0x61 counts the 4-byte overhead, so 7 is the 3-byte minimum of data.
         return {(0x08, 0x61): 7, (0x08, 0x40): status}
 
@@ -550,6 +559,8 @@ class WriteOtpTests(unittest.TestCase):
 
     def test_a_chip_that_never_finishes_times_out(self):
         class BusyMCP(FakeMCP):
+            """A chip whose subcommand register never leaves the busy value 0xAA."""
+
             def read_register(self, unit, register, length, reg_bytes=1, byte_order='little'):
                 if register in (0x3E, 0x3F):
                     return 0xAA
@@ -753,6 +764,8 @@ class DspSerialNumberTests(unittest.TestCase):
 
 
 class DspSerialNumberProtocolTests(unittest.TestCase):
+    """The pure helpers of the DSP serial-number protocol (CRC and text check)."""
+
     def test_crc8_matches_the_standard_check_value(self):
         self.assertEqual(dsp_sn.crc8(b"123456789"), 0xF4)
 
@@ -826,6 +839,7 @@ class OperatorStepTests(unittest.TestCase):
         self.assertIn("cancelled", run.results[0].info)
 
     def _visual_program(self, command="LCD_Polarity", image_name="LCD_Polarity.png"):
+        """A one-step VISUAL_CHECK program with the picture in the program's own folder."""
         steps_path, limits_path = write_program(
             [f'1,1,,VISUAL_CHECK,"{command}",,,STOP,,0,1,LCD,Look at it'])
         image_folder = os.path.join(os.path.dirname(steps_path), "program")
@@ -1213,6 +1227,7 @@ class WaitUpsGifHintTests(unittest.TestCase):
     """WAIT_UPS can loop a GIF beside its step table while it polls the UPS field."""
 
     def program(self, command, gif="wait_soc"):
+        """A one-step WAIT_UPS program; `gif` names the GIF to place beside it."""
         steps_path, limits_path = write_program(
             [f'1,1,UPS,WAIT_UPS,"{command}",SOC:%,,RUN,SOC,0.1,1,Waited,Wait'],
             limits_rows=["SOC,10,100"])
@@ -1221,6 +1236,7 @@ class WaitUpsGifHintTests(unittest.TestCase):
         return steps_path, limits_path
 
     def run_program(self, steps_path, limits_path, prompter):
+        """Run the program against a fake UPS with `prompter` as the operator stand-in."""
         return run_program_file(
             steps_path, FakeManager(instruments={"UPS": FakeInstrument()}),
             limits_path, prompter=prompter)
@@ -1275,12 +1291,17 @@ class LcdQueryTests(unittest.TestCase):
     """LCD_QUERY reads one field out of the frame the LCD_DATA board repeats."""
 
     def frame(self, vac="230.5", time_display="12"):
-        """A whole frame: the reader cuts on its first line and its last one."""
+        """A whole frame: the reader cuts on its first line and its last one.
+
+        The VAC_RMS and TIME_DISPLAY fields are the given values; the 32 fields in
+        between are filler.
+        """
         fields = [f"FIELD{index}=0" for index in range(1, 33)]
         return "\r\n".join([f"VAC_RMS={vac}"] + fields + [f"TIME_DISPLAY={time_display}"])
 
     def run_query(self, command, chunks, criteria="", limits_rows=None,
                   device="LCD_DATA", types=None):
+        """Run one LCD_QUERY step against a fake LCD and return (run, fake device)."""
         lcd = FakeInstrument(chunks=chunks)
         manager = FakeManager(
             instruments={device: lcd},
@@ -1303,6 +1324,7 @@ class LcdQueryTests(unittest.TestCase):
 
     def test_a_repeating_key_value_stream_without_markers_is_framed(self):
         def block(value):
+            """One repetition of the repeating key=value frame with the value under test."""
             return "\r\n".join([
                 "3AC_V=230.0", "MB_VBAT=48.1", f"USB-PD_Pmeas={value}",
                 "USB-PD_Pavail=20.0", "TIME=12", "Ptotal_AC+USB-PD=15.3"])
@@ -1406,6 +1428,7 @@ class SerialQueryTests(unittest.TestCase):
 
     def run_step(self, command, lines, criteria="", limits_rows=None,
                  device="LCD", stale="", action="SERIAL_QUERY"):
+        """Run one SERIAL_QUERY (or CHECK_OUTPUT) step and return (run, StreamBoard)."""
         board = StreamBoard(lines, stale=stale)
         manager = FakeManager(instruments={device: board})
         run = run_program(
@@ -1485,11 +1508,13 @@ class LcdQueryCalTests(unittest.TestCase):
     """LCD_QUERY_CAL averages one field over several frames, dropping the tails."""
 
     def frame(self, vac):
+        """One LCD_DATA frame whose VAC_RMS field carries `vac`."""
         fields = [f"FIELD{index}=0" for index in range(1, 33)]
         return "\r\n".join([f"VAC_RMS={vac}"] + fields + ["TIME_DISPLAY=12"])
 
     def run_cal(self, command, readings, criteria="", limits_rows=None,
                 device="LCD_DATA", types=None):
+        """Run LCD_QUERY_CAL over one frame per reading and return (run, fake LCD)."""
         lcd = FakeInstrument(chunks=[self.frame(value) for value in readings])
         manager = FakeManager(
             instruments={device: lcd},
@@ -1600,6 +1625,11 @@ class WaitDeviceTests(unittest.TestCase):
     """WAIT_DEVICE polls the serial port list for a USB id, then connects the device."""
 
     def manager_with(self, ports=(), connected=False, connect_ok=True):
+        """A FakeManager whose port list is served one item per lookup.
+
+        With `connected` the token is already there; `connect_ok` decides whether a
+        device that appears is taken up. The call counters are what the tests assert.
+        """
         manager = FakeManager()
         manager.ports = list(ports)
         manager.connected = connected
@@ -1754,6 +1784,7 @@ class DeferredTokenTests(unittest.TestCase):
     """A device the program waits for with WAIT_DEVICE is left out of the start gate."""
 
     def tokens_for(self, rows):
+        """Load `rows` and return (device_tokens, deferred_tokens) for the table."""
         steps_path, _limits = write_program(rows)
         steps, _loaded, _missing = loader.load_program(steps_path, None)
         return loader.device_tokens(steps), loader.deferred_tokens(steps)
@@ -1821,6 +1852,7 @@ class ScriptingTests(unittest.TestCase):
     """SCRIPTING: a Python file in scripts/ runs on the runner thread."""
 
     def setUp(self):
+        # app_dir points at a temp folder so the step only ever finds scripts/ there.
         self._temp = tempfile.TemporaryDirectory(prefix="sksb_ft_scripts_")
         self.root = Path(self._temp.name)
         self._app_dir = paths.app_dir
@@ -1832,9 +1864,11 @@ class ScriptingTests(unittest.TestCase):
         self._temp.cleanup()
 
     def write_script(self, name, body):
+        """Write scripts/<name>.py holding `body`."""
         (self.root / "scripts" / f"{name}.py").write_text(body, encoding="utf-8")
 
     def run_script(self, command, metadata=None):
+        """Run one SCRIPTING step whose Command is `command` and return the TestRun."""
         return run_program([f'1,1,,SCRIPTING,"{command}",,,STOP,,0,1,Flash,Run it'],
                            FakeManager(), metadata=metadata)
 
@@ -1897,6 +1931,8 @@ class ScriptingTests(unittest.TestCase):
 
 
 class LimitModelTests(unittest.TestCase):
+    """Parsing a limits expression and resolving a named limit."""
+
     def test_interval_expression(self):
         from models import parse_interval
         self.assertEqual(parse_interval(">=40&<=58"), (40.0, 58.0))

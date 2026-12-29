@@ -35,6 +35,7 @@ class DataStore(QObject):
 
     @property
     def online(self):
+        """True while the database is treated as reachable."""
         return self._online
 
     def start(self):
@@ -47,6 +48,7 @@ class DataStore(QObject):
         tasks.wait_for_tasks(self)
 
     def _probed(self, reachable):
+        """Initial database probe result: always report it, even if offline was the default."""
         self._set_mode(reachable, force=True)
 
     def _set_mode(self, online, force=False):
@@ -74,6 +76,7 @@ class DataStore(QObject):
             tasks.run_in_background(database.ping, self._found, parent=self)
 
     def _found(self, reachable):
+        """Retry probe result: switch back to online as soon as the database answers."""
         if reachable:
             self._set_mode(True)
 
@@ -178,6 +181,7 @@ class DataStore(QObject):
             return True
 
     def unit_passed(self, battery_id):
+        """True when the serial already has a pc_result row (online) or a queued one (offline)."""
         if not self._online:
             return offline.has_passed(battery_id)
         try:

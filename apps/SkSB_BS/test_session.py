@@ -57,6 +57,7 @@ class TestSession:
     """
 
     def __init__(self, product):
+        """Start a session before its first cell, reading the limits from the product row."""
 
         # The product row loaded from the database: limits, duration, range thresholds.
         self.product = product

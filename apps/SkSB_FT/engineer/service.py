@@ -95,9 +95,16 @@ class EngineerService(QObject):
     history_changed = pyqtSignal()
 
     def __init__(self, window_getter=None, parent=None):
+        """Set up the device manager and prompter, then list the programs found.
+
+        `window_getter` is handed to the prompter so its dialogs have a parent.
+        """
         super().__init__(parent)
         self.root_dir = paths.app_dir()
+        # _lock guards the program/run state shared with the runner thread; it is
+        # re-entrant because the properties below are called from inside the lock.
         self._lock = threading.RLock()
+        # _log_lock only serialises appends to engineer.log.
         self._log_lock = threading.Lock()
         self._programs = {}
         self._current_name = None
@@ -128,6 +135,11 @@ class EngineerService(QObject):
     # -- logging --------------------------------------------------------
 
     def log(self, message, level="INFO", popup=False):
+        """Show the line in the Log page, append it to engineer.log, maybe pop it up.
+
+        A failed write to the log file is ignored on purpose: logging must never be
+        what stops a station from running.
+        """
         line = f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')} [{level}] {message}"
         self.log_message.emit(line, level)
         try:
@@ -142,9 +154,11 @@ class EngineerService(QObject):
             self.popup_message.emit(level, message)
 
     def _device_log(self, message, level="INFO"):
+        """Log callback the DeviceManager reports through."""
         self.log(message, level)
 
     def _runner_log(self, message, level="INFO"):
+        """Log callback the TestRunner reports through."""
         self.log(message, level)
 
     # -- programs -------------------------------------------------------
@@ -201,10 +215,12 @@ class EngineerService(QObject):
         return self.list_programs()
 
     def list_programs(self):
+        """The names found by the last refresh_programs, sorted case-insensitively."""
         with self._lock:
             return sorted(self._programs, key=lambda name: name.lower())
 
     def preview_program(self, name):
+        """Load a program's step table and limits without making it the current one."""
         info = self._programs.get(name)
         if info is None:
             raise ValueError(f"program '{name}' is not in this package")
@@ -213,6 +229,11 @@ class EngineerService(QObject):
         return {'steps': steps, 'limits': limits, 'missing_limits': missing}
 
     def load_program(self, name):
+        """Make `name` the current program: steps, limits, devices and deferred tokens.
+
+        The device bindings from config.ini are re-read here so a station can be
+        restarted after editing them without reloading the window.
+        """
         preview = self.preview_program(name)
         steps = preview['steps']
         limits = preview['limits']
@@ -244,28 +265,39 @@ class EngineerService(QObject):
 
     @property
     def current_program(self):
+        """The name of the loaded program, or None when none is loaded."""
         with self._lock:
             return self._current_name
 
     @property
     def current_program_info(self):
+        """A copy of the loaded program's name/paths record, or None."""
         with self._lock:
             return dict(self._current_info) if self._current_info else None
 
     def steps_snapshot(self):
+        """A copy of the loaded steps, safe to iterate outside the lock."""
         with self._lock:
             return list(self._steps)
 
     def limits_snapshot(self):
+        """A copy of the loaded limits, safe to iterate outside the lock."""
         with self._lock:
             return dict(self._limits)
 
     # -- devices --------------------------------------------------------
 
     def available_ports(self):
+        """The last port scan: port name -> identification info."""
         return dict(self.manager.available_ports)
 
     def connected_devices(self):
+        """Every connected device with its port, parameters and USB info.
+
+        The details come from what was recorded at connect time when there is any;
+        otherwise they are read back off the adapter so a device connected another
+        way still shows something useful. The MCP board is included when enabled.
+        """
         result = {}
         with self._lock:
             meta = {name: dict(value) for name, value in self._device_meta.items()}
@@ -306,9 +338,11 @@ class EngineerService(QObject):
         return result
 
     def get_adapter(self, name):
+        """The live connection object for one device (manual control pages)."""
         return self.manager.get_adapter(name)
 
     def refresh_ports_async(self):
+        """Scan the ports off the GUI thread; the busy flag drops a double click."""
         if self._ports_busy:
             return
         self._ports_busy = True
@@ -316,14 +350,21 @@ class EngineerService(QObject):
                                 self._ports_failed, parent=self)
 
     def _ports_refreshed(self, _ports):
+        """Background scan finished: clear the busy flag and tell the Connection page."""
         self._ports_busy = False
         self.ports_changed.emit()
 
     def _ports_failed(self, error):
+        """Background scan raised: clear the busy flag and log the error."""
         self._ports_busy = False
         self.log(f"[ConnectionPanel] Refresh ports failed: error={error}", "ERROR")
 
     def next_device_name(self, device_type, params=None):
+        """The next free name for a device type: PSU1, PSU2, RLB8-1, ...
+
+        MCP is a single on-board chip, so it never carries a number. RLB names carry
+        the channel count because the relay box with 8 channels has its own series.
+        """
         if device_type == "MCP":
             return "MCP"
         params = params or {}
@@ -346,6 +387,11 @@ class EngineerService(QObject):
         return f"{prefix}{max(numbers) + 1 if numbers else 1}"
 
     def connect_device(self, device_name, device_type, port, params):
+        """Connect one device and remember how it was reached; emits devices_changed.
+
+        The metadata is kept as soon as the connect succeeds; a failed attempt
+        removes the entry again so the device table never shows a dead device.
+        """
         device_type = (device_type or '').upper()
         params = dict(params or {})
         self._device_meta[device_name] = {
@@ -385,6 +431,7 @@ class EngineerService(QObject):
         return ok
 
     def disconnect_device(self, device_name):
+        """Drop one device whether or not the manager's close raises, then repaint."""
         try:
             self.manager.disconnect_device(device_name)
         except Exception as exc:
@@ -394,6 +441,7 @@ class EngineerService(QObject):
         self.devices_changed.emit()
 
     def auto_connect_async(self):
+        """Connect every device the loaded program names, off the GUI thread."""
         if self._auto_connect_busy:
             return
         self._auto_connect_busy = True
@@ -403,6 +451,12 @@ class EngineerService(QObject):
                                 parent=self)
 
     def _auto_connect_work(self, tokens):
+        """The worker behind auto_connect_async; returns the names it connected.
+
+        With a program loaded only its own device tokens are brought up, through the
+        manager's check(); with no program every identifiable port is connected,
+        followed by the MCP board and any BPS channels that answer a probe.
+        """
         self.manager.refresh_ports()
         if tokens:
             results = self.manager.check(tokens)
@@ -442,6 +496,7 @@ class EngineerService(QObject):
         return connected
 
     def _auto_connected(self, connected):
+        """Auto connect finished: log what came up and repaint both tables."""
         self._auto_connect_busy = False
         summary = ", ".join(str(name) for name in connected)
         self.log(f"[ConnectionPanel] Auto connect completed: "
@@ -450,6 +505,7 @@ class EngineerService(QObject):
         self.devices_changed.emit()
 
     def _auto_connect_failed(self, error):
+        """Auto connect raised: clear the busy flag so the button works again."""
         self._auto_connect_busy = False
         self.log(f"[ConnectionPanel] Auto connect failed: error={error}", "ERROR")
         self.devices_changed.emit()
@@ -457,9 +513,15 @@ class EngineerService(QObject):
     # -- MCP helpers (Status and Manual pages) --------------------------
 
     def is_mcp_connected(self):
+        """True when the MCP2221 board is connected, so I2C can be used."""
         return bool(self.manager.mcp.is_connected())
 
     def read_mcp(self, unit, register, length=1, reg_bytes=1, byte_order='little'):
+        """Read an I2C register through the MCP board; None when unavailable.
+
+        The value is masked to `length` bytes because some bridges return the full
+        register width regardless of what was asked for.
+        """
         adapter = self.manager.get_adapter("MCP")
         if adapter is None:
             return None
@@ -470,6 +532,7 @@ class EngineerService(QObject):
         return value & ((1 << (8 * length)) - 1)
 
     def write_mcp(self, unit, register, data, reg_bytes=1, byte_order='little'):
+        """Write an I2C register through the MCP board; False when unavailable."""
         adapter = self.manager.get_adapter("MCP")
         if adapter is None:
             return False
@@ -480,10 +543,17 @@ class EngineerService(QObject):
     # -- run ------------------------------------------------------------
 
     def is_run_active(self):
+        """True while a test run is in progress (the Status page stops polling then)."""
         with self._lock:
             return self._run_active
 
     def start_run(self, metadata, selection=None, debug=False, debug_start_step=1):
+        """Start a run of the loaded program, optionally a selective or debug run.
+
+        `selection` is a printer-style expression such as "4-8,11-12"; `debug` pauses
+        after every step from `debug_start_step` on. Returns False, with the reason
+        logged, when there is nothing valid to run.
+        """
         with self._lock:
             if self._run_active:
                 return False
@@ -543,20 +613,28 @@ class EngineerService(QObject):
         return True
 
     def stop_run(self):
+        """Ask the running runner to stop; safe to call when nothing is running."""
         runner = getattr(self, 'runner', None)
         if runner is not None:
             runner.stop()
 
     def _on_step_thread(self, step_result):
+        """Runner callback (runner thread): relay the step to the GUI via the signal."""
         self.step_completed.emit(step_result)
 
     def _on_progress_thread(self, completed, total):
+        """Runner callback (runner thread): turn step counts into a clamped percentage."""
         percent = 100 if total <= 0 else min(100, int(completed * 100 / total))
         with self._lock:
             self._progress = percent
         self.progress_changed.emit(percent)
 
     def _on_finished_thread(self, test_run):
+        """Runner callback (runner thread): save the run, then clear the active state.
+
+        The run is always marked finished and announced, even when saving it fails:
+        the operator must not be left with buttons that never come back.
+        """
         try:
             path = self._save_run(test_run)
             if path:
@@ -572,6 +650,7 @@ class EngineerService(QObject):
         self.history_changed.emit()
 
     def _save_run(self, test_run):
+        """Write the run's CSV through the offline writer and add its history row."""
         metadata = test_run.metadata
         serial = str(metadata.get('ProductSerial') or '').strip()
         produced_time = metadata.get('StartingTimestamp') or test_run.start_time
@@ -581,6 +660,7 @@ class EngineerService(QObject):
         return path
 
     def _append_history(self, test_run, file_name):
+        """Append one row to history.csv, writing the header only on a new file."""
         folder = paths.result_dir()
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / HISTORY_FILE
@@ -602,6 +682,7 @@ class EngineerService(QObject):
             writer.writerow(row)
 
     def load_history(self):
+        """The rows of history.csv as dicts; an absent or unreadable file is empty."""
         path = paths.result_dir() / HISTORY_FILE
         if not path.is_file():
             return []
@@ -614,6 +695,11 @@ class EngineerService(QObject):
     # -- shutdown -------------------------------------------------------
 
     def shutdown(self):
+        """Close down once: prompter, runner, background tasks, then the devices.
+
+        Each step is guarded on its own so one failure does not leave the rest
+        running; a second call (closeEvent after an explicit shutdown) does nothing.
+        """
         if self._shutdown_done:
             return
         self._shutdown_done = True

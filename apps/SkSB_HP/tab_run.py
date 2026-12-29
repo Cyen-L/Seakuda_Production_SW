@@ -51,6 +51,9 @@ def _format_measured(kind, value):
 
 
 class RunTab(QWidget):
+    """Operator screen: pick the employee, scan a product serial, run the station's
+    HiPot program and show each step's reading and verdict."""
+
     log_signal = pyqtSignal(str, str, str)   # category, event, details
 
     # How often the tester is looked at, in milliseconds. A pass owns the port while
@@ -58,6 +61,7 @@ class RunTab(QWidget):
     INSTRUMENT_POLL_MS = 5_000
 
     def __init__(self, store):
+        """Wire the shared data store and set every per-pass field to its idle default."""
         super().__init__()
         self.store = store
         self.serials = None        # built from shared/serials.py once the catalogue is loaded
@@ -79,6 +83,7 @@ class RunTab(QWidget):
 
     # ------------------------------ UI ------------------------------
     def init_ui(self):
+        """Build the widgets, load the station recipe and start watching for the tester."""
         root = QVBoxLayout()
 
         # Top: who is running the station, and what it is testing.
@@ -190,10 +195,12 @@ class RunTab(QWidget):
         self._fill_runs()
 
     def load_employees(self):
+        """Fetch the hp_access employees in the background and fill the combo."""
         tasks.run_in_background(self.store.fetch_employees,
                                 self._employees_loaded, self._load_failed, parent=self)
 
     def _employees_loaded(self, rows):
+        """Populate the employee combo from the fetched (id, name) rows."""
         self.employee_combo.clear()
         for emp_id, name in rows:
             self.employee_combo.addItem(name or emp_id, emp_id)
@@ -207,11 +214,17 @@ class RunTab(QWidget):
                                 self._catalogs_loaded, self._load_failed, parent=self)
 
     def _catalogs_loaded(self, catalogs):
+        """Keep the model catalogue and build the serial rules the scan check needs.
+
+        `serials` stays None when no rule lengths came back, which makes on_start refuse
+        to test until the catalogues have loaded once.
+        """
         self.known = catalogs['models']
         prefix_length, lengths = catalogs['serial_rules']
         self.serials = SerialRules(prefix_length, lengths) if lengths else None
 
     def _load_failed(self, error):
+        """Report a background catalogue/employee load that raised."""
         QMessageBox.critical(self, "Error", str(error))
         self.log_signal.emit("Error", "Load failed", str(error))
 
@@ -273,6 +286,12 @@ class RunTab(QWidget):
 
     # ------------------------------ the pass ------------------------------
     def on_start(self):
+        """Validate the form and the scanned serial, then begin a pass.
+
+        Every precondition (employee, revision, tester port, loaded recipe, scan rules)
+        is checked here and reported through _warn rather than left to fail later; the
+        pass only starts once the scanned serial has also passed the format check.
+        """
         if self.thread is not None:
             return
         if self._checking:
@@ -346,6 +365,8 @@ class RunTab(QWidget):
         self._warn(f"could not check the serial: {error}")
 
     def _serial_checked(self, exists):
+        """The product-exists lookup returned: start the tester thread only when the
+        serial is known to have been built, otherwise reset to idle with a reason."""
         if exists is None:
             # Offline, and the product cache has not been filled yet.
             self._set_running(False)
@@ -384,6 +405,7 @@ class RunTab(QWidget):
             self.log_signal.emit("Connection", "Tester online", message)
 
     def _on_step_started(self, kind):
+        """A run began: show its kind and how long the verdict wait is bounded by."""
         # The wait for a verdict is bounded by result_timeout, and on a tester that
         # never judges the run that wait is the whole of it - so say how long it is.
         self.status_label.setText(
@@ -402,6 +424,7 @@ class RunTab(QWidget):
         self.status_label.setText("The tester did not report a verdict - see the Log")
 
     def _on_step_finished(self, outcome):
+        """A run ended: fill its row with the reading and verdict, and log it."""
         row = len(self.results)          # runs report in order; row N is the Nth run
         if row >= self.steps_table.rowCount():
             self.steps_table.setRowCount(row + 1)
@@ -424,6 +447,7 @@ class RunTab(QWidget):
             self.thread.resume()
 
     def _on_error(self, message):
+        """The tester thread failed (port error, refused command): show ERROR and log it."""
         self.log_signal.emit("Error", "Test failed", message)
         self._set_running(False)
         self.result_label.setText("ERROR")
@@ -432,6 +456,8 @@ class RunTab(QWidget):
         self._warn(message)
 
     def _on_test_finished(self, results):
+        """The pass ended: either discard an aborted pass, or derive the overall verdict,
+        display it and hand the pass to the store (database or local queue)."""
         if self._aborted:
             self.result_label.setText("STOPPED")
             self.result_label.setStyleSheet(_RESULT_STYLE[None])
@@ -439,6 +465,8 @@ class RunTab(QWidget):
             self.log_signal.emit("Test", "Stopped", self.product_serial or "")
             return
 
+        # A pass is only a pass when every configured run reported one (a run that
+        # failed or stopped early leaves the list shorter) and all of them passed.
         passed = len(results) == len(self.runs) and all(step.passed for step in results)
         self.result_label.setText("PASS" if passed else "FAIL")
         self.result_label.setStyleSheet(_RESULT_STYLE[passed])
@@ -452,6 +480,8 @@ class RunTab(QWidget):
             self._saved, self._submit_failed, parent=self)
 
     def _saved(self, result):
+        """The store write returned (mode, detail): show where the pass went, and warn
+        about any non-fatal detail (local archive or permanent-queue problem)."""
         mode, detail = result
         if mode == 'db':
             self.status_label.setText("Saved to the database")
@@ -473,12 +503,14 @@ class RunTab(QWidget):
                     f"{detail}")
 
     def _submit_failed(self, error):
+        """The save call itself raised: log and report it, leaving the verdict on screen."""
         self.log_signal.emit("Error", "Save failed", str(error))
         QMessageBox.critical(self, "Save failed",
                              f"the result could not be written: {error}")
         self._warn(f"could not save: {error}")
 
     def on_stop(self):
+        """Ask a running pass to abort: the thread is flagged and nothing is saved."""
         if self.thread is not None:
             self._aborted = True
             self.thread.stop()
@@ -496,6 +528,8 @@ class RunTab(QWidget):
 
     # ------------------------------ helpers ------------------------------
     def _set_running(self, running):
+        """Switch the form between idle and running: enable Stop or Start, and claim or
+        release the serial port for the pass."""
         # The pass owns the port from the moment Start is accepted, not from the
         # moment the worker thread opens it: the serial check in between is a database
         # round trip, and a poll landing in it would open the port behind the pass.
@@ -517,9 +551,11 @@ class RunTab(QWidget):
             self._set_cell(row, 3, "")
 
     def _set_cell(self, row, col, value):
+        """Put one read-only cell into the steps table."""
         self.steps_table.setItem(row, col, QTableWidgetItem(str(value)))
 
     def _reset_pass(self):
+        """Clear a refused/aborted pass so the screen is back to IDLE for the next scan."""
         self.product_serial = None
         self.results = []
         self._fill_runs()
@@ -530,11 +566,13 @@ class RunTab(QWidget):
         self.serial_edit.setFocus()
 
     def _warn(self, message):
+        """Reject an action: show the reason in the status line, log it, refocus the scan box."""
         self.status_label.setText(message)
         self.log_signal.emit("Warning", "Rejected", message)
         self.serial_edit.setFocus()
 
     def shutdown(self):
+        """Stop watching the tester, abort a running pass and wait for background tasks."""
         self.instrument_timer.stop()
         if self.thread is not None:
             self.thread.stop()

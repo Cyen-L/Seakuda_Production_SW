@@ -230,6 +230,7 @@ class SerialBackend:
 
     def __init__(self, port, baud=9600, timeout=0.2, encoding='utf-8',
                  terminator='\n'):
+        """Remember the port settings; nothing is opened until open()."""
         self.port = port
         self.baud = baud
         self.timeout = timeout
@@ -240,6 +241,7 @@ class SerialBackend:
         self._conn = None
 
     def open(self):
+        """Open the serial port 8-N-1 with the configured baud and read timeout."""
         # 8-N-1 is what every device on this rig speaks, and what pyserial defaults
         # to; it is written out so the setting is visible rather than assumed.
         self._conn = serial.Serial(port=self.port, baudrate=self.baud,
@@ -247,6 +249,7 @@ class SerialBackend:
                                    stopbits=serial.STOPBITS_ONE, timeout=self.timeout)
 
     def close(self):
+        """Close the port and forget the handle, whatever the driver says."""
         # The handle is dropped before the close is attempted: a port whose USB device
         # was yanked can throw out of close(), and a backend that kept the handle would
         # report itself open for the rest of the session - a USB-serial instrument left
@@ -262,6 +265,7 @@ class SerialBackend:
 
     @property
     def is_open(self):
+        """True while the serial port is open."""
         return bool(self._conn and self._conn.is_open)
 
     def check_alive(self):
@@ -271,6 +275,7 @@ class SerialBackend:
         self._conn.in_waiting
 
     def write(self, data: str):
+        """Send one text line, ending with the terminator the board expects."""
         self._conn.write((data + self.terminator).encode(self.encoding, errors='replace'))
 
     def write_bytes(self, data: bytes):
@@ -282,6 +287,7 @@ class SerialBackend:
         self._conn.write(bytes(data))
 
     def read(self, n=256) -> str:
+        """Read one line (up to `n` bytes) and return it without the terminator."""
         return self._conn.readline(n).decode(self.encoding, errors='replace').strip()
 
     def read_available(self) -> str:
@@ -368,6 +374,7 @@ class VisaBackend:
     PROBE_TIMEOUT_MS = 1000
 
     def __init__(self, resource_name, resource_manager=None):
+        """Remember the VISA resource; the session is opened by open()."""
         self.resource = resource_name
         self._conn = None
         # One ResourceManager for the whole application: building a new one per
@@ -376,6 +383,7 @@ class VisaBackend:
         self._timeout_ms = self.TIMEOUT_MS
 
     def open(self):
+        """Open the VISA resource with the measurement timeout."""
         if pyvisa is None:
             raise RuntimeError("pyvisa is not installed; VISA instruments are unavailable")
         if self._rm is None:
@@ -390,6 +398,7 @@ class VisaBackend:
             self._conn.timeout = self._timeout_ms
 
     def close(self):
+        """Close the VISA session and forget it, whatever the driver says."""
         # Same rule as the serial backend: the session is forgotten first, so a close
         # that throws cannot leave this backend claiming to be open.
         connection, self._conn = self._conn, None
@@ -402,9 +411,11 @@ class VisaBackend:
 
     @property
     def is_open(self):
+        """True while the VISA session is open."""
         return self._conn is not None
 
     def write(self, data: str):
+        """Send one text command (the instrument's own terminator ends it)."""
         self._conn.write(data)
 
     def write_bytes(self, data: bytes):
@@ -412,6 +423,7 @@ class VisaBackend:
         self._conn.write_raw(bytes(data))
 
     def read(self, _=None) -> str:
+        """Read the instrument's answer, waiting up to the session timeout."""
         return self._conn.read().strip()
 
     def reset_input_buffer(self):
@@ -425,6 +437,7 @@ class DeviceAdapter:
 
     def __init__(self, device_slot, manufacturer, model, serial_number, baud=9600,
                  timeout=1.0, log_fn=None, identify=True, terminator='\n'):
+        """Hold the instrument's identification; no port is open until open()."""
         self.device_slot = device_slot
         self.manufacturer = manufacturer
         self.model = model
@@ -445,6 +458,7 @@ class DeviceAdapter:
     # -- lifecycle ------------------------------------------------------
 
     def open(self, port: str, resource_manager=None):
+        """Open `port` on the backend its name implies, then ask the instrument who it is."""
         with self.lock:
             if self._backend and self._backend.is_open:
                 self.close()
@@ -466,6 +480,7 @@ class DeviceAdapter:
             self._query_device_info()
 
     def close(self):
+        """Close the backend and forget the port."""
         with self.lock:
             if self._backend:
                 try:
@@ -493,6 +508,7 @@ class DeviceAdapter:
     # -- I/O ------------------------------------------------------------
 
     def write(self, data: str):
+        """Send one text command to the instrument."""
         with self.lock:
             if not self._backend:
                 raise RuntimeError(f"[{self.device_slot}] Device is not connected")
@@ -510,6 +526,7 @@ class DeviceAdapter:
             write_bytes(bytes(data))
 
     def read(self, n=256) -> str:
+        """Read one answer line; an empty string when the device is not connected."""
         with self.lock:
             if self._backend:
                 return self._backend.read(n)
@@ -538,6 +555,10 @@ class DeviceAdapter:
             reset()
 
     def query(self, data: str, delay=0.1) -> str:
+        """Write a command and read its answer, with the buffer cleared first.
+
+        `delay` is how long the instrument is given to produce its first byte.
+        """
         # One query is one exchange, so the lock is held across the write and the read.
         # Two callers that only lock each half can put two *IDN? down one session and
         # split the single reply between them - the one that finds the input empty then
@@ -559,6 +580,7 @@ class DeviceAdapter:
             return self.read()
 
     def read_ups_value(self, field_name: str, should_abort=None):
+        """Read one field out of the UPS packet stream (serial backend only)."""
         with self.lock:
             if not self._backend:
                 raise RuntimeError(f"[{self.device_slot}] Device is not connected")
@@ -571,6 +593,7 @@ class DeviceAdapter:
 
     @property
     def is_connected(self) -> bool:
+        """True while the backend's port or session is open."""
         return bool(self._backend and self._backend.is_open)
 
     def probe(self):
@@ -671,6 +694,7 @@ class USBRelay8Adapter:
     verify_readback = True
 
     def __init__(self, device_slot: str, log_fn=None, channels: int = 8, port=None):
+        """Bind to a board serial; the HID handle is opened per step."""
         self.device_slot = device_slot
         self._log = log_fn or (lambda _message: None)
         self._channels = int(channels)
@@ -680,6 +704,7 @@ class USBRelay8Adapter:
     # -- lifecycle ------------------------------------------------------
 
     def open(self, port=None):
+        """Open the board with the programmed serial (`port` when given)."""
         if port:
             self.port = port
         serial = normalize_usb_relay_serial(self.port)
@@ -693,6 +718,7 @@ class USBRelay8Adapter:
         self._log(f"[{self.device_slot}] USB relay connected (serial={serial})")
 
     def close(self):
+        """Release the HID handle; dispose_resources is what actually frees the board."""
         if self._relay is not None:
             try:
                 import usb.util
@@ -704,6 +730,7 @@ class USBRelay8Adapter:
 
     @property
     def is_connected(self) -> bool:
+        """True while a HID handle is held (the board is only open mid-step)."""
         return self._relay is not None
 
     def probe(self):
@@ -723,6 +750,7 @@ class USBRelay8Adapter:
     # -- relays ---------------------------------------------------------
 
     def _check_channel(self, channel: int) -> int:
+        """The channel number as an int, refusing anything outside the board's range."""
         channel = int(channel)
         if not 1 <= channel <= self._channels:
             raise ValueError(
@@ -731,6 +759,7 @@ class USBRelay8Adapter:
         return channel
 
     def set_channel(self, channel: int, on: bool):
+        """Switch one channel on or off (1-based channel number)."""
         if self._relay is None:
             raise RuntimeError(f"[{self.device_slot}] USB relay is not connected")
         channel = self._check_channel(channel)
@@ -738,6 +767,7 @@ class USBRelay8Adapter:
         self._log(f"[{self.device_slot}] Relay {channel} {'on' if on else 'off'}")
 
     def read_channel(self, channel: int) -> bool:
+        """Read one channel's state back from the board's real bitmask."""
         if self._relay is None:
             raise RuntimeError(f"[{self.device_slot}] USB relay is not connected")
         channel = self._check_channel(channel)
@@ -746,6 +776,7 @@ class USBRelay8Adapter:
         return state
 
     def set_all(self, on: bool):
+        """Switch every channel with one all-channels frame."""
         if self._relay is None:
             raise RuntimeError(f"[{self.device_slot}] USB relay is not connected")
         # The board takes a single all-channels frame, so this switches every relay
@@ -777,6 +808,7 @@ class ModbusRelayAdapter:
 
     def __init__(self, device_slot: str, log_fn=None, channels: int = 8,
                  slave: int = 1, baudrate: int = 9600, read_timeout: float = 0.2):
+        """Remember the Modbus settings; the serial port is opened by open()."""
         self.device_slot = device_slot
         self._log = log_fn or (lambda _message: None)
         self._channels = int(channels)
@@ -789,6 +821,7 @@ class ModbusRelayAdapter:
     # -- lifecycle ------------------------------------------------------
 
     def open(self, port=None):
+        """Open the serial port and prove the board answers at its slave address."""
         if port:
             self.port = port
         board = RelayBoard(self.port, slaveaddress=self._slave,
@@ -805,6 +838,7 @@ class ModbusRelayAdapter:
         self._log(f"[{self.device_slot}] Modbus relay connected on {self.port}")
 
     def close(self):
+        """Close the relay board's serial port and forget the board handle."""
         if self._board is not None:
             self._board.close()
             self._board = None
@@ -812,6 +846,7 @@ class ModbusRelayAdapter:
 
     @property
     def is_connected(self) -> bool:
+        """True while the board's serial port is held open."""
         return self._board is not None
 
     def probe(self):
@@ -827,12 +862,14 @@ class ModbusRelayAdapter:
     # -- relays ---------------------------------------------------------
 
     def set_channel(self, channel: int, on: bool):
+        """Switch one channel on or off (1-based channel number)."""
         if self._board is None:
             raise RuntimeError(f"[{self.device_slot}] relay board is not connected")
         self._board.set_relay(channel, bool(on))
         self._log(f"[{self.device_slot}] Relay {channel} {'on' if on else 'off'}")
 
     def read_channel(self, channel: int) -> bool:
+        """Read back one channel's state from the board's coil register."""
         if self._board is None:
             raise RuntimeError(f"[{self.device_slot}] relay board is not connected")
         state = self._board.read_relay(channel)
@@ -840,6 +877,7 @@ class ModbusRelayAdapter:
         return state
 
     def set_all(self, on: bool):
+        """Switch every channel at once with the board's all-on / all-off command."""
         if self._board is None:
             raise RuntimeError(f"[{self.device_slot}] relay board is not connected")
         if on:
@@ -860,6 +898,7 @@ class MCPService:
     CONNECT_COOLDOWN_SEC = 3.0
 
     def __init__(self, log_fn=None):
+        """Start disabled; enable() is what makes the bridge wanted."""
         self.log = log_fn or (lambda _message, _level="INFO": None)
         self.mcp = None
         self.mcp_slaves = {}
@@ -872,18 +911,22 @@ class MCPService:
     # -- state ----------------------------------------------------------
 
     def is_enabled(self) -> bool:
+        """True when the current program uses the bridge at all."""
         with self._lock:
             return self._enabled
 
     def is_connected(self) -> bool:
+        """True when the bridge is wanted and its device handle is open."""
         with self._lock:
             return self._enabled and self.mcp is not None
 
     def get_status(self) -> str:
+        """The human-readable status text ('Disconnected', 'Scanning', ...)."""
         with self._lock:
             return self._status
 
     def _set_status(self, status: str):
+        """Record the status text when it changed (lock held by the caller's path)."""
         with self._lock:
             if self._status == status:
                 return
@@ -892,18 +935,26 @@ class MCPService:
     # -- lifecycle ------------------------------------------------------
 
     def enable(self, i2c_speed: int = 100000):
+        """Mark the bridge as needed and remember the I2C clock to open it with."""
         with self._lock:
             self._enabled = True
             self._i2c_speed = int(i2c_speed)
         self._set_status("Scanning")
 
     def disable(self):
+        """Forget the bridge: close its slaves and its handle, and stay off until enabled."""
         with self._lock:
             self._enabled = False
             self._reset_connection()
         self._set_status("Disconnected")
 
     def connect(self, force: bool = False) -> bool:
+        """Open the MCP2221, retrying a few times; a failure backs off for a cool-down.
+
+        `force` skips the cool-down, for the paths that want to try right now (a
+        health check, a new run). A failed open sets _next_connect_attempt_at so the
+        periodic check does not hammer a board that is not plugged in.
+        """
         with self._lock:
             if not self._enabled:
                 return False
@@ -977,6 +1028,7 @@ class MCPService:
             return False
 
     def _ensure_connected(self) -> bool:
+        """Connect on demand (respecting the cool-down) for a register operation."""
         if not self.is_enabled():
             return False
         return self.is_connected() or self.connect(force=False)
@@ -996,6 +1048,7 @@ class MCPService:
     # -- register access ------------------------------------------------
 
     def _get_or_create_slave(self, unit: int, reg_bytes: int = 1, reg_byteorder: str = "little"):
+        """The cached I2C_Slave handle for (address, register width, byte order), opening it once."""
         reg_bytes = int(reg_bytes)
         if reg_bytes <= 0:
             raise ValueError("reg_bytes must be greater than zero")
@@ -1038,6 +1091,7 @@ class MCPService:
         return True
 
     def close_all_slaves(self):
+        """Close and forget every cached I2C target handle."""
         with self._lock:
             for key, slave in list(self.mcp_slaves.items()):
                 try:
@@ -1200,4 +1254,5 @@ class MCPService:
         return None
 
     def shutdown(self):
+        """Station shutdown hook: release the bridge and leave it disabled."""
         self.disable()

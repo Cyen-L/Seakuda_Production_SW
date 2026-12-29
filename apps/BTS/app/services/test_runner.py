@@ -28,6 +28,8 @@ from domain.step_result import StepResult
 from domain.limit import Limit
 
 class TestRunnerService:
+    """Execute the enabled test steps on a background worker thread and record results."""
+
     WAIT_POLL_INTERVAL_SEC = 1.0
 
     # MCP_READ_DSP throws its first reading away and judges the second one, taken
@@ -142,6 +144,7 @@ class TestRunnerService:
     }
 
     def __init__(self, state: AppState, event_bus: EventBus, device_manager: DeviceManager, history_service: HistoryService, scripts_dir: str = "", ui_invoke=None):
+        """Wire the runner to its services; ui_invoke posts callbacks to the UI thread."""
         self.state = state
         self.event_bus = event_bus
         self.device_manager = device_manager
@@ -152,6 +155,7 @@ class TestRunnerService:
         self._worker_thread: threading.Thread | None = None
     
     def start(self, test_run: TestRun):
+        """Start the background worker for a run; returns False if a run is already active."""
         # Start a single background worker for the current test run.
         with self._thread_lock:
             if self.state.is_run_active() or (self._worker_thread and self._worker_thread.is_alive()):
@@ -169,6 +173,7 @@ class TestRunnerService:
         return True
     
     def stop(self, wait: bool = False, timeout: float = 5.0):
+        """Request a cooperative abort of the current run and optionally wait for the worker."""
         # Request cooperative stop; worker checks abort flag between steps.
         self.event_bus.emit(EventBus.LOG_MESSAGE, f"[TestRunnerService] Stop requested: wait={wait}, timeout={timeout}", "WARNING")
         self.state.request_run_abort()
@@ -179,6 +184,12 @@ class TestRunnerService:
                 worker.join(timeout=timeout)
     
     def _run_test(self, test_run: TestRun):
+        """Worker body: run main steps, then FINAL steps, save history and emit completion.
+
+        Steps whose OnFail is FINAL run after the main loop regardless of outcome;
+        a failing required_pass_steps dependency marks the dependent step FAIL
+        without executing it.
+        """
         # Execute all enabled steps and publish step/test lifecycle events.
         limits = self.state.get_limits_copy()
         total_enabled_steps = sum(1 for step in test_run.steps if step.enabled)
@@ -383,12 +394,21 @@ class TestRunnerService:
         return result
 
     def _run_sleep_step(self, step: TestStep, result: StepResult, limits=None):
+        """Pause for the number of seconds given in the Command column."""
         delay = float(step.command or "0")
         time.sleep(delay)
         result.result = "N/A"
         result.info = f"Waited {delay} second(s)"
 
     def _run_mcp_step(self, step: TestStep, result: StepResult, limits):
+        """Handle MCP_READ / MCP_READ_DSP / MCP_WRITE steps.
+
+        Accepts the current command form (reg,value,byte_order with the target
+        address in Device='MCP:0x..') and the legacy form that carries the
+        address as the first command token. MCP_WRITE can write a literal value,
+        a single numeric step reference, or a byte-payload reference (one
+        register per byte, starting at reg).
+        """
         action = step.action.upper()
         device_name = step.device
         cmd = step.command or ""
@@ -607,6 +627,7 @@ class TestRunnerService:
         self.event_bus.emit(EventBus.LOG_MESSAGE, f"[TestRunnerService] MCP_WRITE_SUB 0x{sub:04X}", "INFO")
 
     def _run_read_ups_step(self, step: TestStep, result: StepResult, limits):
+        """Read one field from the UPS over its serial protocol and evaluate PassCriteria."""
         resolved_device_name = self.device_manager.resolve_step_device_name(step.device)
         if resolved_device_name != "UPS":
             raise Exception("READ_UPS is only available for Device='UPS'")
@@ -628,6 +649,7 @@ class TestRunnerService:
             self._apply_evaluation(result, eval_data)
 
     def _run_wait_ups_step(self, step: TestStep, result: StepResult, limits):
+        """Poll a UPS field until PassCriteria passes or the command timeout expires."""
         resolved_device_name = self.device_manager.resolve_step_device_name(step.device)
         if resolved_device_name != "UPS":
             raise Exception("WAIT_UPS is only available for Device='UPS'")
@@ -649,6 +671,11 @@ class TestRunnerService:
             "WAIT_UPS",
         )
     def _run_acc_mea_step(self, step: TestStep, result: StepResult, limits):
+        """Query an instrument repeatedly until the relative standard deviation meets diff%.
+
+        Each round collects n fresh samples; the round mean is then evaluated
+        against PassCriteria and reported together with the RSD.
+        """
         device_name = step.device
         cmd = step.command or ""
 
@@ -724,6 +751,12 @@ class TestRunnerService:
             raise Exception(f"ACC_MEASURE non-numeric response: '{response}'")
 
     def _run_instrument_step(self, step: TestStep, result: StepResult, limits):
+        """Handle READ / QUERY / WRITE / WAIT against a serial or VISA instrument.
+
+        WRITE sends a byte payload when the command is a '[n]' reference to a
+        prior byte-producing step, otherwise the literal text. WAIT polls the
+        query until PassCriteria matches or times out.
+        """
         action = step.action.upper()
         device_name = step.device
         cmd = step.command or ""
@@ -762,6 +795,7 @@ class TestRunnerService:
             self._apply_evaluation(result, eval_data)
 
     def _apply_evaluation(self, result: StepResult, eval_data: dict):
+        """Copy a step.evaluate() verdict, info and measurements onto the StepResult."""
         result.result = eval_data['result']
         result.info = eval_data['info']
         measurements = eval_data.get('measurements', [])
@@ -782,6 +816,7 @@ class TestRunnerService:
             result.metadata['all_measurements'] = []
 
     def _run_calculate_step(self, step: TestStep, result: StepResult, limits: dict[str, Limit]):
+        """Evaluate a CALCULATE expression after substituting [step] measurement references."""
         expression = (step.command or "").strip()
         if not expression:
             raise Exception("CALCULATE requires a math expression")
@@ -813,6 +848,7 @@ class TestRunnerService:
         result.metadata['source_measurements'] = source_measurements
 
     def _run_to_byte_step(self, step: TestStep, result: StepResult, limits=None):
+        """Encode an integer into a byte payload ('data,length,byteorder,signed') for WRITE."""
         command = (step.command or "").strip()
         if not command:
             raise Exception("TO_BYTE requires command format 'data,length,byteorder,signed'")
@@ -868,6 +904,7 @@ class TestRunnerService:
         }
 
     def _run_pack_float_step(self, step: TestStep, result: StepResult, limits=None):
+        """Pack a float into IEEE bytes ('format,data') using struct format f/<f/>f/=f/!f."""
         command = (step.command or "").strip()
         if not command:
             raise Exception("PACK_FLOAT requires command format 'format,data'")
@@ -905,6 +942,7 @@ class TestRunnerService:
         }
 
     def _run_compare_step(self, step: TestStep, result: StepResult, limits=None):
+        """Compare two prior measurements ('[left]op[right]') with an optional tolerance."""
         command = (step.command or "").strip()
         if not command:
             raise Exception("COMPARE requires a comparison expression")
@@ -958,6 +996,7 @@ class TestRunnerService:
         }
 
     def _run_toggle_step(self, step: TestStep, result: StepResult, limits=None):
+        """Switch one relay channel or all channels on a RelayBox ('channel,ON/OFF' or 'all,ON/OFF')."""
         resolved_device_name = self.device_manager.resolve_step_device_name(step.device)
         if "RLB" not in resolved_device_name:
             raise Exception("TOGGLE is only available for Device='RLB'")
@@ -998,6 +1037,7 @@ class TestRunnerService:
                 adapter.close()
 
     def _run_scripting_step(self, step: TestStep, result: StepResult, limits=None):
+        """Execute scripts/<name>.py in-process with access to device_manager, state and args."""
         script_name, args = self._parse_scripting_command(step.command)
         script_path = os.path.join(self.scripts_dir, f"{script_name}.py")
         if not os.path.isfile(script_path):
@@ -1187,6 +1227,7 @@ class TestRunnerService:
         done = threading.Event()
 
         def _show():
+            """Run the Tk dialog on the UI thread and record its result or error."""
             try:
                 from tkinter import simpledialog
                 holder["value"] = simpledialog.askstring("Test Step Input", prompt_text)
@@ -1213,7 +1254,9 @@ class TestRunnerService:
             result.info = "Operator cancelled"
 
     def _substitute_confirm_references(self, message: str) -> str:
+        """Replace [step] references in a CONFIRM message with their values; unresolvable refs stay as-is."""
         def replace(match):
+            """Resolve one [step] / [step:index] token for display, falling back to the raw text."""
             ref = match.group(0)
             try:
                 value, _ = expr.resolve_measurement_reference(self.state, ref)
@@ -1231,6 +1274,7 @@ class TestRunnerService:
         done = threading.Event()
 
         def _show():
+            """Run the Tk dialog on the UI thread and record its result or error."""
             try:
                 from tkinter import messagebox
                 holder["value"] = messagebox.askokcancel("Test Step Confirm", message)
@@ -1270,6 +1314,7 @@ class TestRunnerService:
         done = threading.Event()
 
         def _show():
+            """Run the Tk dialog on the UI thread and record its result or error."""
             try:
                 from ui.widgets.debug_pause_dialog import DebugPauseDialog
                 holder["value"] = DebugPauseDialog(message).result
@@ -1285,6 +1330,7 @@ class TestRunnerService:
         return holder.get("value") or "next"
 
     def _run_bps_write_step(self, step: TestStep, result: StepResult, limits=None):
+        """Open the BPS on its CAN channel, send one write command, then close it."""
         cmd_code, value, data_bytes = self._parse_bps_write_command(step.command)
         adapter = self._get_bps_adapter(step.device)
         adapter.open()
@@ -1298,6 +1344,7 @@ class TestRunnerService:
         result.info = f"BPS write cmd=0x{cmd_code:04X} value={value} bytes={data_bytes}"
 
     def _run_bps_read_step(self, step: TestStep, result: StepResult, limits=None):
+        """Open the BPS on its CAN channel, read one command value, then close it."""
         cmd_code, data_bytes = self._parse_bps_read_command(step.command)
         adapter = self._get_bps_adapter(step.device)
         adapter.open()
@@ -1336,6 +1383,7 @@ class TestRunnerService:
             result.info = f"{step.command} = {value}"
 
     def _get_info_value(self, field_name):
+        """Return a run metadata field (ProductID, WorkOrder, ...) or the loaded config name."""
         key = re.sub(r'[^a-z0-9]', '', (field_name or "").strip().lower())
         with self.state.locked():
             current_run = self.state.run.current_run
@@ -1477,10 +1525,12 @@ class TestRunnerService:
             return
 
         def write_reg(reg: int, data: int):
+            """Write one byte to the given register; raise when the adapter reports failure."""
             if not adapter.write_register(addr, reg, data):
                 raise Exception(f"CAL_BOARD_OFFSET write failed at reg={reg:#x}")
 
         def read_reg(reg: int, length: int) -> int:
+            """Read the given register value; raise when the chip returns no value."""
             val = adapter.read_register(addr, reg, length)
             if val is None:
                 raise Exception(f"CAL_BOARD_OFFSET read failed at reg={reg:#x}")
@@ -1566,10 +1616,12 @@ class TestRunnerService:
     def _cal_fg_board_offset(self, step: TestStep, result: StepResult, addr: int, adapter):
         """BQ34110 (0x55) Board Offset calibration: subcommand 0x09 + wait for BCA/CCA."""
         def write_reg(reg: int, data: int):
+            """Write one byte to the given register; raise when the adapter reports failure."""
             if not adapter.write_register(addr, reg, data):
                 raise Exception(f"CAL_BOARD_OFFSET write failed at reg={reg:#x}")
 
         def read_reg(reg: int, length: int, byte_order: str = 'little') -> int:
+            """Read the given register value; raise when the chip returns no value."""
             val = adapter.read_register(addr, reg, length, byte_order=byte_order)
             if val is None:
                 raise Exception(f"CAL_BOARD_OFFSET read failed at reg={reg:#x}")
@@ -1583,6 +1635,7 @@ class TestRunnerService:
         # second byte read from 0x00, so it must be read with byte_order='big'
         # (verified on the bench - do not "fix" this back to little-endian).
         def read_status() -> int:
+            """Read the 0x00 status word for the BCA/CCA wait."""
             return read_reg(0x00, 2, byte_order='big')
 
         self._wait_fg_cal_clear(read_status, "CAL_BOARD_OFFSET")
@@ -1605,10 +1658,12 @@ class TestRunnerService:
             raise Exception("MCP adapter not available")
 
         def write_reg(reg: int, data: int):
+            """Write one byte to the given register; raise when the adapter reports failure."""
             if not adapter.write_register(addr, reg, data):
                 raise Exception(f"CAL_CC_OFFSET write failed at reg={reg:#x}")
 
         def read_reg(reg: int, length: int, byte_order: str = 'little') -> int:
+            """Read the given register value; raise when the chip returns no value."""
             val = None
             start = time.time()
             while val is None:
@@ -1629,6 +1684,7 @@ class TestRunnerService:
         # byte read from 0x00, so it must be read with byte_order='big'
         # (verified on the bench - do not "fix" this back to little-endian).
         def read_status() -> int:
+            """Read the 0x00 status word for the BCA/CCA wait."""
             return read_reg(0x00, 2, byte_order='big')
 
         self._wait_fg_cal_clear(read_status, "CAL_CC_OFFSET")
@@ -1745,10 +1801,12 @@ class TestRunnerService:
         voltage_applied = 1000 * self._resolve_applied_voltage("CAL_VOL", step.command)
 
         def write_reg(reg: int, data: int):
+            """Write one byte to the given register; raise when the adapter reports failure."""
             if not adapter.write_register(addr, reg, data):
                 raise Exception(f"CAL_VOL write failed at reg={reg:#x}")
 
         def read_reg(reg: int, length: int, byte_order: str = 'little') -> int:
+            """Read the given register value; raise when the chip returns no value."""
             val = adapter.read_register(addr, reg, length, byte_order=byte_order)
             if val is None:
                 raise Exception(f"CAL_VOL read failed at reg={reg:#x}")
@@ -1817,10 +1875,12 @@ class TestRunnerService:
         cell_no, pack_sensor = self._resolve_volt_sensor("CAL_VOL", sensor_name)
 
         def write_reg(reg: int, data: int):
+            """Write one byte to the given register; raise when the adapter reports failure."""
             if not adapter.write_register(addr, reg, data):
                 raise Exception(f"CAL_VOL write failed at reg={reg:#x}")
 
         def read_reg(reg: int, length: int) -> int:
+            """Read the given register value; raise when the chip returns no value."""
             val = adapter.read_register(addr, reg, length)
             if val is None:
                 raise Exception(f"CAL_VOL read failed at reg={reg:#x}")
@@ -1875,16 +1935,19 @@ class TestRunnerService:
                 raise Exception(f"CAL_CURR invalid applied current: '{current_text}'")
 
         def write_reg(reg: int, data: int):
+            """Write one byte to the given register; raise when the adapter reports failure."""
             if not adapter.write_register(addr, reg, data):
                 raise Exception(f"CAL_CURR write failed at reg={reg:#x}")
 
         def read_reg(reg: int, length: int, byte_order: str = 'little') -> int:
+            """Read the given register value; raise when the chip returns no value."""
             val = adapter.read_register(addr, reg, length, byte_order=byte_order)
             if val is None:
                 raise Exception(f"CAL_CURR read failed at reg={reg:#x}")
             return val
 
         def read_df_int16(address: int) -> int:
+            """Read a signed 16-bit Data Flash word by address."""
             write_reg(0x3E, address & 0xFF)
             write_reg(0x3F, (address >> 8) & 0xFF)
             val = read_reg(0x40, 2, byte_order='big')
@@ -1893,6 +1956,7 @@ class TestRunnerService:
             return val
 
         def read_df_int8(address: int) -> int:
+            """Read a signed 8-bit Data Flash byte by address."""
             write_reg(0x3E, address & 0xFF)
             write_reg(0x3F, (address >> 8) & 0xFF)
             val = read_reg(0x40, 1)
@@ -1901,6 +1965,7 @@ class TestRunnerService:
             return val
 
         def write_df_block(address: int, data_bytes):
+            """Write a Data Flash block plus its checksum and length registers."""
             addr_l = address & 0xFF
             addr_h = (address >> 8) & 0xFF
             write_reg(0x3E, addr_l)
@@ -2117,10 +2182,12 @@ class TestRunnerService:
             raise Exception("MCP adapter not available")
 
         def write_reg(reg: int, data: int):
+            """Write one byte to the given register; raise when the adapter reports failure."""
             if not adapter.write_register(addr, reg, data):
                 raise Exception(f"GET_RAW_ADC write failed at reg={reg:#x}")
 
         def read_reg(reg: int, length: int) -> int:
+            """Read the given register value; raise when the chip returns no value."""
             val = adapter.read_register(addr, reg, length)
             if val is None:
                 raise Exception(f"GET_RAW_ADC read failed at reg={reg:#x}")
@@ -2187,10 +2254,12 @@ class TestRunnerService:
         sensor_name = f"cell_{cell_no}" if cell_no is not None else sensor_text.lower()
 
         def write_reg(reg: int, data: int):
+            """Write one byte to the given register; raise when the adapter reports failure."""
             if not adapter.write_register(addr, reg, data):
                 raise Exception(f"GET_ADC write failed at reg={reg:#x}")
 
         def read_reg(reg: int, length: int) -> int:
+            """Read the given register value; raise when the chip returns no value."""
             val = adapter.read_register(addr, reg, length)
             if val is None:
                 raise Exception(f"GET_ADC read failed at reg={reg:#x}")
@@ -2209,6 +2278,7 @@ class TestRunnerService:
         time.sleep(0.1)
 
         def read_raw() -> int:
+            """Read one raw ADC sample and convert it from unsigned to signed."""
             value = read_reg(read_addr, read_len)
             return value - sign_offset if value >= sign_bit else value
 
@@ -2249,10 +2319,12 @@ class TestRunnerService:
             raise Exception(f"CAL_CCC requires a [StepNumber] reference to a prior avg_raw_adc: {exc}")
 
         def write_reg(reg: int, data: int):
+            """Write one byte to the given register; raise when the adapter reports failure."""
             if not adapter.write_register(addr, reg, data):
                 raise Exception(f"CAL_CCC write failed at reg={reg:#x}")
 
         def read_reg(reg: int, length: int) -> int:
+            """Read the given register value; raise when the chip returns no value."""
             val = adapter.read_register(addr, reg, length)
             if val is None:
                 raise Exception(f"CAL_CCC read failed at reg={reg:#x}")
@@ -2368,10 +2440,12 @@ class TestRunnerService:
                 raise Exception(f"CAL_TEMP invalid reference_temp: '{temp_text}'")
 
         def write_reg(reg: int, data: int):
+            """Write one byte to the given register; raise when the adapter reports failure."""
             if not adapter.write_register(addr, reg, data):
                 raise Exception(f"CAL_TEMP write failed at reg={reg:#x}")
 
         def read_reg(reg: int, length: int) -> int:
+            """Read the given register value; raise when the chip returns no value."""
             val = adapter.read_register(addr, reg, length)
             if val is None:
                 raise Exception(f"CAL_TEMP read failed at reg={reg:#x}")
@@ -2440,10 +2514,12 @@ class TestRunnerService:
                 raise Exception(f"CAL_TEMP invalid reference_temp: '{temp_text}'")
 
         def write_reg(reg: int, data: int):
+            """Write one byte to the given register; raise when the adapter reports failure."""
             if not adapter.write_register(addr, reg, data):
                 raise Exception(f"CAL_TEMP write failed at reg={reg:#x}")
 
         def read_reg(reg: int, length: int) -> int:
+            """Read the given register value; raise when the chip returns no value."""
             val = adapter.read_register(addr, reg, length)
             if val is None:
                 raise Exception(f"CAL_TEMP read failed at reg={reg:#x}")
@@ -2529,6 +2605,7 @@ class TestRunnerService:
         length = 2 + 2 + 2
 
         def write_reg(reg: int, data: int):
+            """Write one byte to the given register; raise when the adapter reports failure."""
             if not adapter.write_register(addr, reg, data):
                 raise Exception(f"{action} write failed at reg={reg:#x}")
 
@@ -2618,16 +2695,19 @@ class TestRunnerService:
             raise Exception("MCP adapter not available")
 
         def write_reg(reg: int, data: int):
+            """Write one byte to the given register; raise when the adapter reports failure."""
             if not adapter.write_register(addr, reg, data):
                 raise Exception(f"WRITE_OTP write failed at reg={reg:#x}")
 
         def read_reg(reg: int, length: int) -> int:
+            """Read the given register value; raise when the chip returns no value."""
             val = adapter.read_register(addr, reg, length)
             if val is None:
                 raise Exception(f"WRITE_OTP read failed at reg={reg:#x}")
             return val
 
         def send_subcommand(cmd: int):
+            """Send a subcommand and wait for completion; return (status byte, failing address)."""
             write_reg(0x3E, cmd & 0xFF)
             write_reg(0x3F, (cmd >> 8) & 0xFF)
             start = time.time()
@@ -2650,6 +2730,7 @@ class TestRunnerService:
             return status_byte, (addr_msb << 8) | addr_lsb
 
         def decode_status(status_byte: int, fail_addr: int):
+            """Decode the OTP status byte into (ok, list of failure reasons)."""
             ok = (status_byte >> 7) & 0x01
             reasons = []
             if (status_byte >> 5) & 0x01:
@@ -2766,6 +2847,7 @@ class TestRunnerService:
         return bytes(byte_values)
 
     def _dsp_address(self, step: TestStep, action: str) -> int:
+        """Return the DSP address from Device='MCP:0x..', requiring it to be 0x0B."""
         addr = expr.parse_mcp_device_address(step.device)
         if addr is None:
             raise Exception(f"{action} requires Device='MCP:0x..' to select the DSP")
@@ -2840,6 +2922,7 @@ class TestRunnerService:
             result.info = f"DSP_READ_SERIAL read '{serial}'; {result.info}" if result.info else f"DSP_READ_SERIAL read '{serial}'"
 
     def _get_bps_adapter(self, device_name):
+        """Resolve a step device name and return its BPS adapter, raising when missing."""
         resolved = self.device_manager.resolve_step_device_name(device_name)
         if not resolved:
             raise Exception(f"Unknown device name: {device_name}")
@@ -2850,6 +2933,7 @@ class TestRunnerService:
 
     @staticmethod
     def _parse_bps_write_command(command):
+        """Parse BPS_WRITE 'cmd_code,value,data_bytes' into (cmd_code, value, data_bytes)."""
         parts = [p.strip() for p in (command or "").split(",")]
         if len(parts) != 3 or not parts[0] or not parts[1] or not parts[2]:
             raise Exception("BPS_WRITE format: 'cmd_code,value,data_bytes' (e.g. '0x0000,1,1')")
@@ -2863,6 +2947,7 @@ class TestRunnerService:
 
     @staticmethod
     def _parse_bps_read_command(command):
+        """Parse BPS_READ 'cmd_code,data_bytes' into (cmd_code, data_bytes)."""
         parts = [p.strip() for p in (command or "").split(",")]
         if len(parts) != 2 or not parts[0] or not parts[1]:
             raise Exception("BPS_READ format: 'cmd_code,data_bytes' (e.g. '0x0000,1')")
@@ -2875,6 +2960,7 @@ class TestRunnerService:
 
     @staticmethod
     def _parse_scripting_command(command: str) -> tuple[str, list[str]]:
+        """Split SCRIPTING 'name,arg1,arg2...' into (script name, argument list)."""
         parts = [p.strip() for p in (command or "").split(",")]
         if not parts or not parts[0]:
             raise Exception("SCRIPTING requires a script name")
@@ -2882,6 +2968,7 @@ class TestRunnerService:
 
     @staticmethod
     def _parse_toggle_command(command: str):
+        """Parse TOGGLE 'channel,ON/OFF' (channel may be 'all') into (channel, state bool)."""
         parts = [p.strip() for p in (command or "").split(",")]
         if len(parts) != 2 or not parts[0] or not parts[1]:
             raise Exception(f"Invalid TOGGLE format: '{command}'. Expected 'channel,ON', 'channel,OFF', 'all,ON', or 'all,OFF'")

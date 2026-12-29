@@ -43,6 +43,7 @@ CASES = (
 
 
 def _load_layouts():
+    """Load the shipped product layouts; the test fails if any layout is rejected."""
     products, errors = load_products(load_config())
     assert not errors, errors
     return products

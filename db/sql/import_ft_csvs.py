@@ -87,6 +87,7 @@ EXPECTED_HEADER = ('Step', 'Timestamp') + tuple(field for field, _ in TEXT_COLUM
 
 
 def parse_timestamp(text):
+    """Parse a tester Timestamp cell, trying the ISO and day-first formats in turn."""
     text = text.strip()
     for fmt in TIMESTAMP_FORMATS:
         try:
@@ -97,11 +98,13 @@ def parse_timestamp(text):
 
 
 def empty_to_none(value):
+    """Strip an empty CSV cell to None so it is stored as SQL NULL."""
     value = value.strip()
     return value if value else None
 
 
 def connect():
+    """Open the database with the station's timezone pinned, so naive CSV stamps land right."""
     if os.environ.get('PGPASSWORD'):
         return psycopg2.connect(options=f'-c timezone={STATION_TIMEZONE}')
     config = configparser.ConfigParser()
@@ -144,6 +147,7 @@ def read_runs(csv_root):
 
 
 def item_serials(cur):
+    """{model_id: [(item_id, serial)]} for every item, so a run can be matched by model."""
     cur.execute('SELECT id, serial, model_id FROM item')
     by_model = {}
     for item_id, serial, model_id in cur.fetchall():
@@ -171,6 +175,7 @@ def resolve_item(run, by_model):
 
 
 def main(csv_root):
+    """Validate every CSV, bind each run to its item, and insert into an empty ft_result."""
     runs = read_runs(csv_root)
 
     conn = connect()

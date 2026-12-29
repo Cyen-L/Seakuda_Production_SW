@@ -15,6 +15,7 @@ import usb_ids  # noqa: E402
 
 
 class UsbIdTests(unittest.TestCase):
+    """Parsing '<vid>:<pid>' out of step tables and devices files."""
 
     def test_plain_digits_are_decimal(self):
         self.assertEqual(usb_ids.parse("1342:5123"), (1342, 5123))

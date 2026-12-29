@@ -34,15 +34,18 @@ class StubDataTab(QWidget):
     refreshed = []
 
     def __init__(self, table_name, parent=None):
+        """Record which table was asked for; no database read happens here."""
         super().__init__(parent)
         self.table_name = table_name
         StubDataTab.built.append(table_name)
 
     def refresh(self, quiet=False):
+        """Record a refresh call together with its quiet flag."""
         StubDataTab.refreshed.append((self.table_name, quiet))
 
 
 def test_table_title_matches_the_old_tab_names():
+    """The dropdown label of a table is the title its old tab carried."""
     assert table_title('ft_result') == 'FT Result'
     assert table_title('bs_result') == 'BS Result'
     assert table_title('item') == 'Item'
@@ -51,6 +54,8 @@ def test_table_title_matches_the_old_tab_names():
 
 
 def test_record_tables_are_split_out_after_the_definition_tables():
+    """table_groups lists definition tables first, station records second, and
+    never emits an empty group."""
     tables = ['bs_result', 'composition', 'ft_detail', 'ft_result', 'item', 'model']
     assert is_record_table('wd_detail')
     assert not is_record_table('work_order')
@@ -63,12 +68,14 @@ def test_record_tables_are_split_out_after_the_definition_tables():
 
 
 def make_settings():
+    """A throwaway QSettings backed by a temporary .ini file; returns (settings, path)."""
     handle = tempfile.NamedTemporaryFile(suffix='.ini', delete=False)
     handle.close()
     return QSettings(handle.name, QSettings.IniFormat), handle.name
 
 
 def build(tables, settings):
+    """A TablesTab wired to a stubbed table list and StubDataTab, with fresh call logs."""
     tab_tables.get_user_tables = lambda: tables
     tab_tables.DataTab = StubDataTab
     StubDataTab.built = []
@@ -77,6 +84,8 @@ def build(tables, settings):
 
 
 def test_nothing_is_read_until_a_table_is_chosen():
+    """Opening the page only lists tables; picking one builds its DataTab, remembers it,
+    and switching tables replaces the page instead of stacking a second one."""
     settings, path = make_settings()
     try:
         tab = build(['bs_result', 'ft_result', 'item'], settings)
@@ -112,6 +121,7 @@ def test_nothing_is_read_until_a_table_is_chosen():
 
 
 def test_the_last_table_is_opened_again_next_time():
+    """A remembered table in LAST_TABLE_KEY is selected and opened on load."""
     settings, path = make_settings()
     try:
         settings.setValue(LAST_TABLE_KEY, 'bs_result')
@@ -124,6 +134,7 @@ def test_the_last_table_is_opened_again_next_time():
 
 
 def test_a_forgotten_table_falls_back_to_the_placeholder():
+    """A remembered table that no longer exists leaves the placeholder selected."""
     settings, path = make_settings()
     try:
         settings.setValue(LAST_TABLE_KEY, 'gone_table')
@@ -136,6 +147,7 @@ def test_a_forgotten_table_falls_back_to_the_placeholder():
 
 
 def tabs_on_screen(tab):
+    """How many DataTab widgets are stacked in the content layout (should be one)."""
     return tab.content.count()
 
 

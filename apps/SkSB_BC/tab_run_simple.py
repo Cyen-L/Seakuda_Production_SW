@@ -38,6 +38,7 @@ class ScanBox:
     """One textbox and the component instance it stands for."""
 
     def __init__(self, kind, model, position, edit):
+        """Bind the box's text field to the component instance it stands for."""
         self.kind = kind
         self.model = model
         self.position = position
@@ -54,6 +55,7 @@ class SimpleRunTab(RunTab):
 
     # ------------------------------ UI ------------------------------
     def init_ui(self):
+        """Build the input panel on top and the unit serial, component boxes and buttons below."""
         # Set before anything can touch them: the base __init__ calls init_ui, and the
         # last line here already goes through _set_state, which reads self._boxes.
         self._boxes = []          # [ScanBox], one per expected instance
@@ -181,6 +183,7 @@ class SimpleRunTab(RunTab):
             self._boxes.append(box)
 
     def _clear_box_rows(self):
+        """Remove and free every box row widget from the layout."""
         while self._boxes_layout.count():
             item = self._boxes_layout.takeAt(0)
             widget = item.widget()
@@ -210,6 +213,7 @@ class SimpleRunTab(RunTab):
 
     # ------------------------------ scanning ------------------------------
     def on_unit_scan(self):
+        """Enter in the unit-serial box: check the serial as the unit being built."""
         # Cleared like the classic screen's box, so a second scan cannot append to the code
         # already there while the unit is being looked up.
         text = self.unit_edit.text().strip()
@@ -300,6 +304,7 @@ class SimpleRunTab(RunTab):
         self._say("Unit cancelled - scan the unit serial to start again")
 
     def _say(self, message):
+        """Show a message in the status line instead of the classic screen's message box."""
         self.status_label.setText(message)
 
     def _warn(self, message):

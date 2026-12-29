@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 def parse_args(argv=None):
+    """Parse the command-line options for the training run."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data', default=None, help='default: training/data.yaml')
     parser.add_argument('--model', default=None, help='default: the weights config.ini names')
@@ -44,6 +45,7 @@ def parse_args(argv=None):
 
 
 def main(argv=None):
+    """Check the dataset and starting weights, then fine-tune the YOLO model."""
     args = parse_args(argv)
     from ultralytics import YOLO
 

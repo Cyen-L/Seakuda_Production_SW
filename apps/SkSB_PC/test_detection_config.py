@@ -14,6 +14,7 @@ import config  # noqa: E402
 
 
 def _with_section(values):
+    """Replace the [detection] section reader with a fixed dict for the test."""
     config.load_detection_config = lambda: values
 
 

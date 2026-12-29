@@ -180,6 +180,8 @@ class TestThread(QThread):
 
     # ------------------------------ lifecycle ------------------------------
     def run(self):
+        """Worker thread body: open the port, identify the tester, run the pass, then
+        stop the tester, close the port and report the outcomes (or the error)."""
         try:
             self._open()
         except Exception as e:
@@ -390,6 +392,7 @@ class TestThread(QThread):
         return ''
 
     def _safe_stop_command(self):
+        """Send FUNCtion:TEST OFF if the port is open, swallowing any write failure."""
         if self.serial and self.serial.is_open:
             try:
                 self.serial.write(hipot.encode(hipot.STOP_COMMAND))
@@ -397,6 +400,7 @@ class TestThread(QThread):
                 pass
 
     def _close(self):
+        """Let the port go if it is still held (the later definition in this class wins)."""
         if self.serial and self.serial.is_open:
             try:
                 self.serial.close()

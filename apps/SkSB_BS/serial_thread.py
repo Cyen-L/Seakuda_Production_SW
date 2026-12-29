@@ -1,3 +1,8 @@
+"""Background serial reader for the AT526B battery tester.
+
+Polls the instrument for voltage and resistance on a QThread and emits the readings to the
+GUI, which must never block on the serial port.
+"""
 # Serial thread for the AT526B Battery Tester application
 
 # Import libraries
@@ -21,7 +26,8 @@ class SerialReaderThread(QThread):
     error_occurred = pyqtSignal(str)
 
     def __init__(self, port, baudrate, bytesize, parity, stopbits, timeout):
-        
+        """Remember the serial settings; the port is opened in run() on the worker thread."""
+
         # Initialize the thread and set up serial parameters
         super().__init__()
 

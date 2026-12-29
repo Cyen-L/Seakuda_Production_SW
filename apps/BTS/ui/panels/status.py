@@ -1,3 +1,5 @@
+"""Status page decoding BQ76952 (0x08) and BQ34110 (0x55) status registers."""
+
 from __future__ import annotations
 
 import tkinter as tk
@@ -17,6 +19,7 @@ class StatusPanel:
     POLL_MS = 5000
 
     def __init__(self, parent: ttk.Notebook, app: Application):
+        """Build the panel, create the decoder and start the periodic poll."""
         self.app = app
         self.tab = ttk.Frame(parent)
         self.bq_sections: dict[str, ttk.Treeview] = {}
@@ -27,6 +30,7 @@ class StatusPanel:
         self._schedule_poll()
 
     def _build_ui(self):
+        """Create the header bar and the two BQ/FG section notebooks."""
         pad = {"padx": 8, "pady": 8}
 
         top_bar = ttk.Frame(self.tab)
@@ -50,6 +54,7 @@ class StatusPanel:
         self._build_section_notebook(fg_frame, self.fg_sections, FG_SECTIONS)
 
     def _build_section_notebook(self, parent: ttk.Widget, store: dict[str, ttk.Treeview], sections):
+        """Create one tab per Section and store its Treeview under the section key."""
         notebook = ttk.Notebook(parent)
         notebook.pack(fill=tk.BOTH, expand=True, padx=6, pady=6)
 
@@ -60,6 +65,7 @@ class StatusPanel:
 
     @staticmethod
     def _build_status_table(parent: ttk.Widget) -> ttk.Treeview:
+        """Create the Item/Value/Description table with a vertical scrollbar."""
         cols = ("item", "value", "description")
         table = ttk.Treeview(parent, columns=cols, show="headings", height=10)
         table.heading("item", text="Item")
@@ -78,21 +84,25 @@ class StatusPanel:
 
     @staticmethod
     def _set_rows(table: ttk.Treeview, rows: list[tuple[str, str, str]]):
+        """Replace all rows of a status table."""
         table.delete(*table.get_children())
         for row in rows:
             table.insert("", tk.END, values=row)
 
     def _schedule_poll(self):
+        """Queue the next periodic refresh while the tab still exists."""
         if self.tab.winfo_exists():
             self.tab.after(self.POLL_MS, self._poll_status)
 
     def _poll_status(self):
+        """Timer callback: refresh once and re-arm the timer."""
         if not self.tab.winfo_exists():
             return
         self.refresh_now()
         self._schedule_poll()
 
     def refresh_now(self):
+        """Decode and display all status registers, skipped while a test run is active."""
         try:
             if self.app.app_state.is_run_active():
                 return
@@ -114,9 +124,11 @@ class StatusPanel:
 
     @staticmethod
     def _mask(raw: int, length: int) -> int:
+        """Keep only the low `length` bytes of a register value."""
         return raw & ((1 << (8 * length)) - 1)
 
     def _read(self, unit: int, register: int, length: int = 1, reg_bytes: int = 1, byte_order: str = "little"):
+        """Register read callback for StatusDecoder; returns None when MCP is not connected."""
         adapter = self.app.device_manager.get_adapter("MCP")
         if adapter is None or not self._is_connected(adapter):
             return None
@@ -127,12 +139,14 @@ class StatusPanel:
         return self._mask(value, length)
 
     def _write(self, unit: int, register: int, data: int, reg_bytes: int = 1, byte_order: str = "little") -> bool:
+        """Register write callback for StatusDecoder; False when MCP is not connected."""
         adapter = self.app.device_manager.get_adapter("MCP")
         if adapter is None or not self._is_connected(adapter):
             return False
         return bool(adapter.write_register(unit, register, data, reg_bytes=reg_bytes, byte_order=byte_order))
 
     def _is_adapter_connected(self) -> bool:
+        """True when the MCP adapter exists and reports a connection."""
         adapter = self.app.device_manager.get_adapter("MCP")
         if adapter is None:
             return False
@@ -140,6 +154,7 @@ class StatusPanel:
 
     @staticmethod
     def _is_connected(adapter) -> bool:
+        """Check is_connected() when the adapter has it, otherwise fall back to the raw mcp handle."""
         check_fn = getattr(adapter, "is_connected", None)
         if callable(check_fn):
             try:
@@ -151,6 +166,7 @@ class StatusPanel:
         return mcp is not None
 
     def _set_panel_enabled(self, enabled: bool):
+        """Enable or disable the refresh button and every status table (no-op when unchanged)."""
         if self._panel_enabled == enabled:
             return
 

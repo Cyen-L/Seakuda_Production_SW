@@ -31,6 +31,7 @@ except Exception:                                   # pragma: no cover - no Qt h
 
 @unittest.skipUnless(QT_AVAILABLE, "PyQt5 is not available")
 class LogTabLoadTests(unittest.TestCase):
+    """Loading the activity log: order, the entry cap and how long a full log takes."""
 
     @classmethod
     def setUpClass(cls):
@@ -38,6 +39,8 @@ class LogTabLoadTests(unittest.TestCase):
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
+        # The module's LOG_FILE is swapped for a temp file, and MAX_ENTRIES is
+        # restored in tearDown in case a test lowered it.
         self.log_file = Path(self._tmp.name) / "activity_log.csv"
         self._original_log_file = log_tab_module.LOG_FILE
         self._original_max_entries = LogTab.MAX_ENTRIES
@@ -49,6 +52,7 @@ class LogTabLoadTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def write_log(self, rows):
+        """Write an activity log with the real header and the given data rows."""
         with self.log_file.open("w", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)
             writer.writerow(log_tab_module.HEADERS)
@@ -56,6 +60,7 @@ class LogTabLoadTests(unittest.TestCase):
 
     @staticmethod
     def rows(count):
+        """`count` log rows whose event text is numbered, so their order is checkable."""
         return [(f"2026-11-06 10:00:{index:02d}", "Station", f"event {index}", "")
                 for index in range(count)]
 

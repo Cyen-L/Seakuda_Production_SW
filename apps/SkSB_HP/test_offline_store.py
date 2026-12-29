@@ -78,10 +78,12 @@ class _FakeConnection:
 
 
 REACHABLE = {'host': 'h', 'port': 5432, 'dbname': 'd', 'user': 'u', 'password': 'p'}
+# Every fake connection handed out, newest last, so a test can inspect the SQL run.
 CONNECTIONS = []
 
 
 def _connect(**kwargs):
+    """psycopg2.connect stand-in: hand out a fresh fake connection and record it."""
     connection = _FakeConnection()
     CONNECTIONS.append(connection)
     return connection
@@ -115,6 +117,7 @@ def _in_temp_data_dir(work):
 
 
 def _step(**overrides):
+    """A passing StepOutcome with the standard ACW values, any field overridable."""
     fields = dict(kind='ACW', step=1, set_value=1.5, high_limit=9.0,
                   measured=0.005, test_time=2.0, passed=True)
     fields.update(overrides)

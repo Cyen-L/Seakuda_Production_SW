@@ -19,6 +19,7 @@ from paths import resolve_path
 
 
 def get_products_dir(cfg):
+    """Absolute path of the folder holding the per-product layout JSON files."""
     return resolve_path(cfg.get('Products', 'dir', fallback='./products'))
 
 

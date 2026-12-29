@@ -1,4 +1,5 @@
 # tab_log.py
+"""Log tab of the polarity checker: shows the shared activity_log.csv and can clear it."""
 import csv
 from pathlib import Path
 from PyQt5.QtCore import Qt
@@ -21,6 +22,7 @@ class LogTab(QWidget):
         self.load_entries()
 
     def init_ui(self):
+        """Build the table view and the Clear button."""
         layout = QVBoxLayout()
 
         # Clear button
@@ -71,6 +73,7 @@ class LogTab(QWidget):
             self._add_entry_to_table(entry)
 
     def _add_entry_to_table(self, entry):
+        """Append one entry as a table row, trimming the oldest rows past MAX_ENTRIES."""
         row = self.table.rowCount()
         self.table.insertRow(row)
         for col, value in enumerate(entry):

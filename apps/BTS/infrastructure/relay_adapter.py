@@ -26,6 +26,7 @@ class RelayAdapter:
         read_timeout: float = 0.2,
         close_port_after_each_call: bool = False,
     ):
+        """Store the Modbus serial settings; open() creates the RelayBoard."""
         self.device_slot = device_slot
         self._log = log_fn
         self._slaveaddress = slaveaddress
@@ -37,6 +38,7 @@ class RelayAdapter:
         self.port = None
 
     def open(self, port: str):
+        """Open the RelayBoard on the serial port, verifying channel 1 responds first."""
         board = RelayBoard(
             port,
             slaveaddress=self._slaveaddress,
@@ -60,11 +62,13 @@ class RelayAdapter:
             self._log(f"[{self.device_slot}] RelayBox connected on {port}")
 
     def close(self):
+        """Forget the board handle and port."""
         self._board = None
         self.port = None
 
     @property
     def is_connected(self) -> bool:
+        """True while a board handle is held."""
         return self._board is not None
 
     def set_channel(self, channel: int, on: bool):

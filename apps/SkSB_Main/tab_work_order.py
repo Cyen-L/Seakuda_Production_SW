@@ -132,9 +132,12 @@ def column_plan(ticked):
 
 
 class WorkOrderTab(QWidget):
+    """Work order overview: one row per serial, one column per station."""
+
     log_signal = pyqtSignal(str, str, str)
 
     def __init__(self, parent=None):
+        """Build the page; the work order list is read on the first refresh()."""
         super().__init__(parent)
         self.rows = []
         self._statuses = {}
@@ -144,6 +147,7 @@ class WorkOrderTab(QWidget):
     # ----------------------------------------------------------------- layout --
 
     def init_ui(self):
+        """Lay out the toolbar, the station ticks and the grid."""
         layout = QVBoxLayout()
 
         top = QHBoxLayout()
@@ -356,9 +360,11 @@ class WorkOrderTab(QWidget):
             self.refresh()
 
     def complete_work_order(self):
+        """Complete button: close the selected PROCESSING work order as COMPLETED."""
         self._close_work_order('COMPLETED')
 
     def cancel_work_order(self):
+        """Cancel button: close the selected PROCESSING work order as CANCELLED."""
         self._close_work_order('CANCELLED')
 
     def _close_work_order(self, status):

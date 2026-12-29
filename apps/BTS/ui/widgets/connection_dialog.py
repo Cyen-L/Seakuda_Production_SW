@@ -18,6 +18,7 @@ class ConnectionDialog:
     """
 
     def __init__(self, parent, ports, next_name_fn=None):
+        """Build the modal dialog, block until it closes, then expose the result."""
         self.result = None
         self._next_name_fn = next_name_fn or (lambda code, params=None: code)
         self._type_codes = list(DEVICE_TYPES.keys())
@@ -44,6 +45,7 @@ class ConnectionDialog:
         self.window.wait_window()
 
     def _build_ui(self):
+        """Create the device-type dropdown, name entry, dynamic parameter frame and buttons."""
         pad = {"padx": 8, "pady": 6}
 
         type_frame = ttk.Frame(self.window)
@@ -76,16 +78,19 @@ class ConnectionDialog:
         self._on_device_selected()
 
     def _selected_code(self) -> str:
+        """Return the device type code selected in the dropdown."""
         idx = self.device_combo.current()
         if 0 <= idx < len(self._type_codes):
             return self._type_codes[idx]
         return self._type_codes[0]
 
     def _on_name_edited(self, _=None):
+        """Mark the name as user-edited so type changes stop overwriting it."""
         self._name_edited = True
 
     @staticmethod
     def _is_arduino(info: dict) -> bool:
+        """True when the port descriptor carries the Arduino USB vendor ID."""
         return info.get("vid") == ARDUINO_VID
 
     def _build_port_options(self, code: str) -> list[str]:
@@ -111,12 +116,14 @@ class ConnectionDialog:
 
     @staticmethod
     def _default_param(device_type, key):
+        """Return the default value of a device type parameter, or None when unknown."""
         for param in device_type.params:
             if param.key == key:
                 return param.default
         return None
 
     def _on_device_selected(self, _=None):
+        """Rebuild the parameter form for the selected device type and refresh the default name."""
         code = self._selected_code()
         device_type = DEVICE_TYPES[code]
 
@@ -210,6 +217,7 @@ class ConnectionDialog:
             row += 1
 
     def _on_connect(self):
+        """Collect the form values into self.result and close the dialog."""
         code = self._selected_code()
         device_type = DEVICE_TYPES[code]
 

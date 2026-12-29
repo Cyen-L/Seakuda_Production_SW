@@ -14,6 +14,7 @@ import sys
 
 
 def main():
+    """Compute efficiency from CLI arguments and return the process exit code (0 PASS, 1 FAIL, 2 usage)."""
     if len(sys.argv) != 4:
         print(f"Usage: {sys.argv[0]} <input_power> <output_power> <min_efficiency>", file=sys.stderr)
         return 2

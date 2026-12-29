@@ -33,6 +33,7 @@ def list_usb_relay_devices(on_error=None):
     """
 
     def report(reason: str):
+        """Hand an enumeration failure to the optional on_error callback, ignoring its errors."""
         if on_error is None:
             return
         try:
@@ -77,6 +78,7 @@ class USBRelay8Adapter:
     verify_readback = True
 
     def __init__(self, device_slot: str, log_fn=None, channels: int = 8, port=None):
+        """Store the slot, channel count and the board serial used to find it."""
         self.device_slot = device_slot
         self._log = log_fn
         self._channels = int(channels)
@@ -84,6 +86,7 @@ class USBRelay8Adapter:
         self.port = port
 
     def open(self, port=None):
+        """Open the board whose programmed serial equals self.port."""
         if port:
             self.port = port
         serial = normalize_usb_relay_serial(self.port)
@@ -99,6 +102,7 @@ class USBRelay8Adapter:
             self._log(f"[{self.device_slot}] USB relay connected (serial={serial})")
 
     def close(self):
+        """Release the USB interface resources and forget the handle."""
         if self._relay is not None:
             try:
                 import usb.util
@@ -110,9 +114,11 @@ class USBRelay8Adapter:
 
     @property
     def is_connected(self) -> bool:
+        """True while the HID board handle is open."""
         return self._relay is not None
 
     def _check_channel(self, channel: int) -> int:
+        """Validate and return the 1-based channel number, raising when out of range."""
         channel = int(channel)
         if not 1 <= channel <= self._channels:
             raise ValueError(
@@ -121,6 +127,7 @@ class USBRelay8Adapter:
         return channel
 
     def set_channel(self, channel: int, on: bool):
+        """Switch one relay channel on (True) or off (False)."""
         if self._relay is None:
             raise RuntimeError(f"[{self.device_slot}] USB relay is not connected")
         channel = self._check_channel(channel)
@@ -129,6 +136,7 @@ class USBRelay8Adapter:
             self._log(f"[{self.device_slot}] Relay {channel} {'on' if on else 'off'}")
 
     def read_channel(self, channel: int) -> bool:
+        """Read back one relay channel state from the board (True means on)."""
         if self._relay is None:
             raise RuntimeError(f"[{self.device_slot}] USB relay is not connected")
         channel = self._check_channel(channel)
@@ -138,6 +146,7 @@ class USBRelay8Adapter:
         return state
 
     def set_all(self, on: bool):
+        """Switch every relay channel on (True) or off (False) in one frame."""
         if self._relay is None:
             raise RuntimeError(f"[{self.device_slot}] USB relay is not connected")
         # The board accepts a single all-channels frame, so this switches every

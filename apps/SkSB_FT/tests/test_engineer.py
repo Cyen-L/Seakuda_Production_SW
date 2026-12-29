@@ -25,6 +25,7 @@ from test_engine import FakeManager, write_program  # noqa: E402
 
 
 class EngineerServiceTests(unittest.TestCase):
+    """The engineer backend end to end: programs, a real run, the files it leaves."""
 
     @classmethod
     def setUpClass(cls):
@@ -33,6 +34,8 @@ class EngineerServiceTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
+        # Results go to a temp folder and config.ini needs no real device bindings;
+        # the three lists collect the service's signals instead of a GUI.
         self._result_dir = paths.result_dir
         paths.result_dir = lambda: self.root / 'result'
         self._patch = mock.patch.object(__import__('config'), 'load_device_bindings',
@@ -55,6 +58,7 @@ class EngineerServiceTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def _wait_for_run(self, timeout=10):
+        """Pump the Qt loop until run_finished arrives, or fail after `timeout` s."""
         deadline = time.time() + timeout
         while not self._finished and time.time() < deadline:
             self.app.processEvents()
@@ -62,6 +66,7 @@ class EngineerServiceTests(unittest.TestCase):
         self.assertTrue(self._finished, "the run did not finish")
 
     def test_lists_and_loads_every_program_in_the_tree(self):
+        """Both a <type>/<model> folder and a flat table show up and can be loaded."""
         names = self.service.list_programs()
         self.assertIn('functional/905021', names)
         self.assertIn('final_first/901050', names)
@@ -77,6 +82,7 @@ class EngineerServiceTests(unittest.TestCase):
         self.assertTrue(self.service.device_tokens)
 
     def test_start_without_a_loaded_config_is_blocked(self):
+        """No program loaded means no run, one popup and a reason=no_config log line."""
         started = self.service.start_run({'ProductSerial': 'SN-1'})
         self.assertFalse(started)
         self.assertTrue(any('reason=no_config' in line for line, _ in self._log))

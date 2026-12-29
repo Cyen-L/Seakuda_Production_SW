@@ -34,6 +34,7 @@ def archive_result(serials, employee_id, check_time, raw_bytes, marked_bytes):
     stem = "_".join(parts)
     suffix = ""
     count = 1
+    # Same serials scanned again within the same second must not overwrite the earlier pair.
     while any((folder / f"{stem}{suffix}_{kind}.jpg").exists()
               for kind in ("raw", "marked")):
         count += 1

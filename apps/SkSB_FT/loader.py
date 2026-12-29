@@ -82,6 +82,7 @@ def read_csv_rows(path, expected_columns=None) -> List[dict]:
 
 
 def _parse_binary_flag(value: object, field_name: str, row_number: int) -> bool:
+    """A 0/1 column as a bool; anything else is refused with the row number."""
     text = str(value).strip()
     if text not in {'0', '1'}:
         raise ProgramError(f"Row {row_number}: {field_name} must be 0 or 1, got '{value}'")
@@ -353,6 +354,7 @@ def deferred_tokens(steps: List[TestStep], declarations: Dict[str, dict] = None)
     tokens = []
 
     def add(device):
+        """Add one token once, comparing case-insensitively (tokens differ only in case)."""
         text = (device or '').strip()
         if text and text.lower() not in [token.lower() for token in tokens]:
             tokens.append(text)

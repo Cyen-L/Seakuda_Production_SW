@@ -48,15 +48,18 @@ def pump_until(predicate, timeout=5.0):
 
 @unittest.skipUnless(QT_AVAILABLE, "PyQt5 is not available")
 class PrompterDialogTests(unittest.TestCase):
+    """The dialogs the runner blocks on: hints come down, the next question opens."""
 
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
+        # The shipped 902051 program's two pictures are the blink sequence.
         folder = os.path.join(APP_DIR, "test_step", "functional", "902051")
         cls.images = [os.path.join(folder, name + ".png")
                       for name in ("press_button_1", "press_button_2")]
 
     def setUp(self):
+        # One prompter per test; tearDown's stop() answers anything still queued.
         self.prompter = Prompter(window_getter=QApplication.activeWindow)
 
     def tearDown(self):
@@ -64,6 +67,7 @@ class PrompterDialogTests(unittest.TestCase):
 
     @staticmethod
     def visible(dialog_class=QDialog):
+        """Every visible top-level dialog of this class - how a test sees what is on screen."""
         return [widget for widget in QApplication.topLevelWidgets()
                 if isinstance(widget, dialog_class) and widget.isVisible()]
 
@@ -79,6 +83,7 @@ class PrompterDialogTests(unittest.TestCase):
         return state["handle"]
 
     def test_the_hint_cannot_be_closed_by_hand(self):
+        """Esc and close() are ignored; only dismiss() takes the hint off the screen."""
         dialog = _ButtonCheckDialog(self.images, [0.2, 0.1])
         dialog.show()
         self.app.processEvents()

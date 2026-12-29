@@ -11,6 +11,8 @@ from domain.test_run import TestRun
 from infrastructure.file_io import FileIO
 
 class HistoryService:
+    """Persist each finished test run to results/*.csv and append the summary history.csv."""
+
     SUMMARY_FIELDS = [
         "ProductID",
         "ProductSerial",
@@ -22,6 +24,7 @@ class HistoryService:
     ]
 
     def __init__(self, state, event_bus, results_dir):
+        """Store the shared state, event bus and results directory path."""
         self.state = state
         self.event_bus = event_bus
         self.results_dir = results_dir
@@ -48,6 +51,7 @@ class HistoryService:
         return f"FAIL ({failed.step_number}, {reason})"
 
     def save(self, test_run: TestRun):
+        """Write the per-step detail CSV, then append the one-line summary row to history.csv."""
         # Ensure results directory exists.
         os.makedirs(self.results_dir, exist_ok=True)
         
@@ -112,6 +116,7 @@ class HistoryService:
             self.event_bus.emit(EventBus.LOG_MESSAGE, f"[HistoryService] History saved: details={details_path}, summary={history_path}, steps={len(test_run.results)}", "INFO")
     
     def load_history(self):
+        """Read history.csv into a list of row dicts (empty when the file does not exist yet)."""
         history_path = os.path.join(self.results_dir, "history.csv")
         if not os.path.exists(history_path):
             self.event_bus.emit(EventBus.LOG_MESSAGE, "[HistoryService] History file not found; returning empty history", "INFO")

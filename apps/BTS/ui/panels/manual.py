@@ -20,6 +20,7 @@ class ManualPanel:
     DEVICE_CODES = ("DMM", "PSU", "ELD", "PWA", "UPS", "RLB", "RMC", "MCP", "BPS")
 
     def __init__(self, parent, app):
+        """Build the panel, subscribe to connection changes and list connected devices."""
         self.app = app
         self.tab = ttk.Frame(parent)
         self._device_types: dict[str, str] = {}
@@ -30,6 +31,7 @@ class ManualPanel:
     # ---------- UI construction ----------
 
     def _build_ui(self):
+        """Create the device selector, the control container and the result log."""
         pad = {"padx": 8, "pady": 8}
 
         top = ttk.Frame(self.tab)
@@ -53,14 +55,17 @@ class ManualPanel:
         vsb.pack(side=tk.RIGHT, fill=tk.Y)
 
     def _register_events(self):
+        """Refresh the device list whenever devices connect or disconnect."""
         self.app.event_bus.subscribe(EventBus.DEVICE_CONNECTION_CHANGED, self._on_connection_changed)
 
     def _on_connection_changed(self, *args):
+        """Connection-event handler that refreshes the device list on the UI thread."""
         self.app.ui_thread_invoke(self.refresh_devices)
 
     # ---------- Device list ----------
 
     def refresh_devices(self):
+        """Rebuild the device dropdown from connected devices and reselect or clear the controls."""
         connected = self.app.app_state.get_connected_devices_snapshot()
         self._device_types = {}
         names = []
@@ -82,6 +87,7 @@ class ManualPanel:
             self._clear_controls()
 
     def _device_type_of(self, name):
+        """Return the device type code matching the device name prefix, or None."""
         upper = (name or "").upper()
         for code in self.DEVICE_CODES:
             if upper.startswith(code):
@@ -89,6 +95,7 @@ class ManualPanel:
         return None
 
     def _on_device_selected(self, _=None):
+        """Rebuild the control area with the builder for the selected device type."""
         self._clear_controls()
         name = self.device_var.get()
         code = self._device_types.get(name)
@@ -103,26 +110,31 @@ class ManualPanel:
             builder(name)
 
     def _clear_controls(self):
+        """Destroy every widget currently in the control container."""
         for child in self.control_frame.winfo_children():
             child.destroy()
 
     # ---------- Helpers ----------
 
     def _adapter(self, name):
+        """Return the adapter for a connected device name."""
         return self.app.device_manager.get_adapter(name)
 
     def _entry(self, parent, label, default, row, col=0, width=10):
+        """Create a label + entry pair at the given grid position and return its StringVar."""
         ttk.Label(parent, text=label).grid(row=row, column=col, sticky=tk.W, padx=4, pady=2)
         var = tk.StringVar(value=str(default))
         ttk.Entry(parent, textvariable=var, width=width).grid(row=row, column=col + 1, sticky=tk.W, padx=4, pady=2)
         return var
 
     def _button(self, parent, text, command, row, col, colspan=2):
+        """Create a button at the given grid position."""
         ttk.Button(parent, text=text, command=command).grid(
             row=row, column=col, columnspan=colspan, sticky=tk.W, padx=4, pady=2
         )
 
     def _log_result(self, text):
+        """Append a line to the read-only result text box."""
         self.result_text.configure(state=tk.NORMAL)
         self.result_text.insert(tk.END, text + "\n")
         self.result_text.see(tk.END)
@@ -143,12 +155,15 @@ class ManualPanel:
     # ---------- SCPI devices (PSU / ELD) ----------
 
     def _build_psu_controls(self, name):
+        """Build SCPI controls for a power supply (OUTP output command, voltage settable)."""
         self._scpi_controls(name, output_cmd="OUTP", supports_voltage=True)
 
     def _build_eld_controls(self, name):
+        """Build SCPI controls for an electric load (INP input command, no voltage setpoint)."""
         self._scpi_controls(name, output_cmd="INP", supports_voltage=False)
 
     def _scpi_controls(self, name, output_cmd, supports_voltage):
+        """Build voltage/current setpoints, output toggle and measurement buttons for a SCPI device."""
         frame = self.control_frame
         row = 0
 
@@ -171,15 +186,18 @@ class ManualPanel:
         row += 1
 
     def _scpi_set(self, name, command):
+        """Send a SCPI write command and report OK."""
         self._adapter(name).write(command)
         return "OK"
 
     def _scpi_query(self, name, command):
+        """Send a SCPI query and return the response."""
         return self._adapter(name).query(command)
 
     # ---------- RMC (Arduino relay module controller) ----------
 
     def _build_rmc_controls(self, name):
+        """Build temperature/status queries and relay ON/OFF buttons for the Arduino RMC."""
         frame = self.control_frame
         row = 0
 
@@ -198,6 +216,7 @@ class ManualPanel:
     # ---------- RLB (relay box) ----------
 
     def _build_rlb_controls(self, name):
+        """Build channel ON/OFF/read and all-OFF controls for a relay box."""
         frame = self.control_frame
         row = 0
 
@@ -224,21 +243,25 @@ class ManualPanel:
                 adapter.close()
 
     def _rlb_set(self, name, channel_var, on):
+        """Switch a relay channel and return the read-back state as a string."""
         channel = int(channel_var.get())
         state = self._with_relay(name, lambda a: (a.set_channel(channel, on), a.read_channel(channel))[1])
         return f"channel {channel} = {state}"
 
     def _rlb_read(self, name, channel_var):
+        """Read the selected relay channel state."""
         channel = int(channel_var.get())
         return self._with_relay(name, lambda a: a.read_channel(channel))
 
     def _rlb_all(self, name, on):
+        """Switch all relay channels at once."""
         self._with_relay(name, lambda a: a.set_all(on))
         return "OK"
 
     # ---------- MCP (I2C) ----------
 
     def _build_mcp_controls(self, name):
+        """Build unit/register read and write controls for the MCP2221 I2C bridge."""
         frame = self.control_frame
         row = 0
 
@@ -255,12 +278,14 @@ class ManualPanel:
         row += 1
 
     def _mcp_read(self, name, unit_var, reg_var, length_var):
+        """Read a register from the I2C target entered in the form."""
         unit = int(unit_var.get(), 0)
         reg = int(reg_var.get(), 0)
         length = int(length_var.get())
         return self._adapter(name).read_register(unit, reg, length)
 
     def _mcp_write(self, name, unit_var, reg_var, data_var):
+        """Write a byte to the I2C target entered in the form; returns OK or FAILED."""
         unit = int(unit_var.get(), 0)
         reg = int(reg_var.get(), 0)
         data = int(data_var.get(), 0)
@@ -270,6 +295,7 @@ class ManualPanel:
     # ---------- BPS (CANbus) ----------
 
     def _build_bps_controls(self, name):
+        """Build CAN command read/write controls for a bidirectional power supply."""
         frame = self.control_frame
         row = 0
 
@@ -295,6 +321,7 @@ class ManualPanel:
             adapter.close()
 
     def _bps_write(self, name, cmd_var, value_var, bytes_var):
+        """Parse the form values and send one BPS write command."""
         cmd = int(cmd_var.get(), 0)
         value = int(value_var.get(), 0)
         data_bytes = int(bytes_var.get())
@@ -302,6 +329,7 @@ class ManualPanel:
         return "OK"
 
     def _bps_read(self, name, cmd_var, bytes_var):
+        """Parse the form values and send one BPS read command."""
         cmd = int(cmd_var.get(), 0)
         data_bytes = int(bytes_var.get())
         return self._with_bps(name, lambda a: a.read_command(cmd, data_bytes))

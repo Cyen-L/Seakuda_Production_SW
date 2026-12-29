@@ -11,7 +11,7 @@ class DeviceAdapter:
     '''Device adapter for device communication for both serial and Visa devices'''
 
     def __init__(self, device_slot: str, manufacturer: str, model: str, serial_number: str, baud: int, timeout: float, log_fn, **kwargs):
-        
+        """Remember the device identity/serial settings; the backend is created in open()."""
         # Initialize the device adapter with the specified port
         self.device_slot = device_slot
         self.manufacturer = manufacturer
@@ -27,6 +27,7 @@ class DeviceAdapter:
 
 
     def open(self, port: str, **kwargs):
+        """Open the serial or VISA backend for the given port and query device info."""
         with self.lock:
             if self._backend and self.is_connected:
                 self.close()
@@ -104,6 +105,7 @@ class DeviceAdapter:
         return ""
 
     def read_ups_value(self, field_name: str, should_abort=None):
+        """Read one UPS field through the serial backend (the UPS protocol is serial-only)."""
         with self.lock:
             if not self._backend:
                 raise RuntimeError(f"[{self.device_slot}] Device is not connected")

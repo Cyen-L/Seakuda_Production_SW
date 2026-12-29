@@ -50,10 +50,12 @@ def connect(config_path=None):
 
 
 def safe_name(text):
+    """Replace anything not alphanumeric, '-' or '_' with '_' so it is safe in a filename."""
     return ''.join(ch if ch.isalnum() or ch in '-_' else '_' for ch in str(text))
 
 
 def main(argv=None):
+    """Query the stored PC images, print a summary, and write images + manifest.csv."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('out', nargs='?', default=DEFAULT_OUT)
     parser.add_argument('--since', help='only results produced on or after this date (YYYY-MM-DD)')

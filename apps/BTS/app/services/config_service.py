@@ -14,6 +14,7 @@ from domain.limit import Limit
 from infrastructure.file_io import FileIO
 
 class ConfigService:
+    """Read test-plan CSVs (config/test_steps) and limit CSVs (config/limits) into AppState."""
     SUPPORTED_ACTIONS = frozenset({
         "WRITE", "READ", "READ_UPS", "QUERY", "SLEEP", "WAIT", "WAIT_UPS", "MCP_READ", "MCP_WRITE",
         "CALCULATE", "TO_BYTE", "PACK_FLOAT", "COMPARE", "TOGGLE", "SCRIPTING", "INPUT", "FLASH_IMAGE", "CONFIRM", "BPS_WRITE", "BPS_READ", "GET_INFO", "WRITE_SERIAL", "READ_SERIAL", "CAL_BOARD_OFFSET", "GET_RAW_ADC", "GET_ADC", "CAL_CCC", "CAL_TEMP", "WRITE_OTP", "CAL_CC_OFFSET", "CAL_VOL", "CAL_VOL_NOADC", "CAL_CURR", "CHECK_PF", "MCP_WRITE_SUB", "CHECK_SAFETY_A", "FLASH_DSP", "CHECK_CONNECTION", "SET_GPIO", "ACC_MEASURE",
@@ -140,6 +141,7 @@ class ConfigService:
 
     @staticmethod
     def _parse_binary_flag(value: object, field_name: str) -> bool:
+        """Parse a 0/1 CSV flag into a bool, rejecting any other value."""
         text = str(value).strip()
         if text not in {'0', '1'}:
             raise ValueError(f"{field_name} must be 0 or 1, got '{value}'")
@@ -147,6 +149,7 @@ class ConfigService:
 
     @staticmethod
     def _validate_step_sequence(config_name: str, steps: List[TestStep]):
+        """Ensure step numbers are positive, unique, and only reference earlier steps as dependencies."""
         prior_step_numbers: set[int] = set()
         for step in steps:
             if step.step_number <= 0:

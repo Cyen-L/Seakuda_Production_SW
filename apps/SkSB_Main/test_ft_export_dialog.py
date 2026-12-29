@@ -23,6 +23,8 @@ APP = QApplication.instance() or QApplication([])
 
 WORK_ORDERS = [('MRF-26-11-002', '905021', '48V Battery', 'PROCESSING'),
                ('MRF-26-12-001', '410141', 'PCBA (LCD)', 'COMPLETED')]
+# Canned answers keyed the way the dialog asks: MODELS by work order id (None = all),
+# TEST_TYPES by (work order id, model id) with None standing for "(all ...)".
 MODELS = {
     'MRF-26-11-002': [('905021', '48V Battery', 'product')],
     'MRF-26-12-001': [('410141', 'PCBA (LCD)', 'part')],
@@ -41,29 +43,35 @@ ALL_STATIONS = ('BS', 'WD', 'PC', 'FT', 'HP')
 
 
 def fake_models(work_order_id=None, stations=ALL_STATIONS):
+    """Stand-in for fetch_result_models: records the call and answers from MODELS."""
     CALLS.append(('models', work_order_id, tuple(stations)))
     return MODELS[work_order_id]
 
 
 def fake_test_types(work_order_id=None, model_id=None):
+    """Stand-in for fetch_ft_test_types: records the call and answers from TEST_TYPES."""
     CALLS.append(('types', work_order_id, model_id))
     return TEST_TYPES[(work_order_id, model_id)]
 
 
+# Patch the database lookups the dialog makes, before any dialog is built.
 tab_tools.fetch_result_models = fake_models
 tab_tools.fetch_ft_test_types = fake_test_types
 
 
 def dialog():
+    """A fresh export dialog with the call log cleared."""
     CALLS.clear()
     return tab_tools.ExportResultDialog(WORK_ORDERS)
 
 
 def texts(combo):
+    """The item labels of a combo box, in order."""
     return [combo.itemText(index) for index in range(combo.count())]
 
 
 def test_only_the_work_order_is_usable_at_first_and_nothing_is_chosen():
+    """On opening: only work order is enabled, nothing chosen, no query made, all stations ticked."""
     d = dialog()
 
     assert d.work_order_combo.isEnabled()
@@ -80,6 +88,8 @@ def test_only_the_work_order_is_usable_at_first_and_nothing_is_chosen():
 
 
 def test_picking_a_work_order_offers_its_models_then_its_test_types():
+    """Choosing a work order fills the product list (with "(all products)") and widens
+    test types to every type FT recorded for the order."""
     d = dialog()
     d.work_order_combo.setCurrentIndex(1)
 
@@ -95,6 +105,7 @@ def test_picking_a_work_order_offers_its_models_then_its_test_types():
 
 
 def test_picking_a_model_narrows_the_test_types_to_that_model():
+    """Choosing a model re-queries the test types for that (work order, model) pair."""
     d = dialog()
     d.work_order_combo.setCurrentIndex(1)
     d.product_combo.setCurrentIndex(1)
@@ -105,6 +116,7 @@ def test_picking_a_model_narrows_the_test_types_to_that_model():
 
 
 def test_the_narrowest_choice_is_what_collect_returns():
+    """With every level set, collect() returns the full filter tuple."""
     d = dialog()
     d.work_order_combo.setCurrentIndex(1)
     d.product_combo.setCurrentIndex(1)
@@ -115,6 +127,7 @@ def test_the_narrowest_choice_is_what_collect_returns():
 
 
 def test_another_work_order_rebuilds_both_lists():
+    """Changing work order resets product to "(all products)" and refills test types."""
     d = dialog()
     d.work_order_combo.setCurrentIndex(1)
     d.product_combo.setCurrentIndex(1)
@@ -129,6 +142,7 @@ def test_another_work_order_rebuilds_both_lists():
 
 
 def test_all_work_orders_offers_every_model_including_the_boards():
+    """Picking '(all work orders)' widens products to every model and test types to all."""
     # A board's PCBA run has no work order of its own, so "(all work orders)" is the only
     # way to reach those runs - the model list has to widen to the whole catalogue.
     d = dialog()
@@ -142,6 +156,7 @@ def test_all_work_orders_offers_every_model_including_the_boards():
 
 
 def test_unticking_stations_narrows_the_export_and_hides_test_type():
+    """Unticking FT disables the test-type box and re-queries models for the remaining stations."""
     d = dialog()
     d.work_order_combo.setCurrentIndex(1)
     d.product_combo.setCurrentIndex(1)
@@ -158,6 +173,7 @@ def test_unticking_stations_narrows_the_export_and_hides_test_type():
 
 
 def test_the_date_range_is_optional_and_still_checked():
+    """Dates start disabled and unset; ticking enables them and a reversed range is refused."""
     d = dialog()
     assert d.collect()[:2] == (None, None)
     assert not d.start_edit.isEnabled()

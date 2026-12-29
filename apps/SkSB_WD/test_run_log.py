@@ -18,12 +18,14 @@ import run_log
 
 
 def _cfg(path):
+    """A minimal config whose run log points at `path`."""
     cfg = configparser.ConfigParser()
     cfg['App'] = {'run_log_file': path}
     return cfg
 
 
 def _rows(path):
+    """Every CSV row of the run log file as lists of strings."""
     with open(path, newline='', encoding='utf-8') as f:
         return list(csv.reader(f))
 

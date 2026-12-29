@@ -9,6 +9,7 @@ SETTINGS_APP = 'Production DB Manager'
 
 
 def settings():
+    """The QSettings store for the whole application (window geometry, last tab, dirs)."""
     return QSettings(SETTINGS_ORG, SETTINGS_APP)
 
 

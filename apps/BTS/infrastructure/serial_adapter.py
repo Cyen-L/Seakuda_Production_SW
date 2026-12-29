@@ -1,4 +1,10 @@
 # infrastructure/serial_adapter.py
+"""Serial communication backend and the binary UPS telemetry packet decoder.
+
+SerialBackend handles line-oriented text IO for instruments, raw byte writes
+for captured frames, and polling/decoding of the 62-byte binary UPS packet
+described by UPS_PACKET_FIELDS / UPS_PROCESSED_FIELDS.
+"""
 import struct
 
 import serial
@@ -94,6 +100,7 @@ def parse_ups_packet(data: bytes) -> dict[str, int | float]:
 class SerialBackend:
     """Serial communication backend."""
     def __init__(self, port, baud=9600, timeout=0.2, encoding='utf-8'):
+        """Store the serial port settings; the pyserial handle is created in open()."""
         self.port = port
         self.baud = baud
         self.timeout = timeout
@@ -101,13 +108,16 @@ class SerialBackend:
         self._conn = None
 
     def open(self):
+        """Open the pyserial port with the configured baudrate and timeout."""
         self._conn = serial.Serial(port=self.port, baudrate=self.baud, timeout=self.timeout)
 
     def close(self):
+        """Close the serial port if it is open."""
         if self._conn and self._conn.is_open:
             self._conn.close()
 
     def write(self, data: str):
+        """Send a text command terminated by a newline."""
         self._conn.write((data + '\n').encode(self.encoding, errors='replace'))
 
     def write_raw(self, data: bytes):
@@ -119,9 +129,15 @@ class SerialBackend:
         self._conn.write(bytes(data))
 
     def read(self, n=256) -> str:
+        """Read one newline-terminated line (up to n bytes) decoded to text."""
         return self._conn.readline(n).decode(self.encoding, errors='replace').strip()
 
     def read_ups_value(self, field_name: str, should_abort=None):
+        """Poll the UPS binary stream until one full packet is decoded and return a field.
+
+        Returns None when should_abort() reports a stop request; short or
+        undecodable reads are discarded and retried.
+        """
         if field_name not in UPS_READ_FIELDS:
             raise ValueError(
                 f"Unknown UPS data field '{field_name}'. "

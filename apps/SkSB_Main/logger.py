@@ -18,4 +18,5 @@ class ActivityLogger(_ActivityLogger):
     """Activity log written next to the application (with config.ini)."""
 
     def __init__(self):
+        """Open (creating if needed) activity_log.csv beside config.ini."""
         super().__init__(LOG_FILE)

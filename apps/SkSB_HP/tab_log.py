@@ -1,3 +1,8 @@
+"""Log tab: shows the station's activity log and lets the operator clear it.
+
+Entries are written through logger.ActivityLogger to data/activity_log.csv, so the
+tab only reads the same file back and mirrors new entries into a bounded table.
+"""
 import csv
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget,
@@ -14,11 +19,13 @@ class LogTab(QWidget):
     MAX_ENTRIES = 2000
 
     def __init__(self):
+        """Build the table and load whatever is already in the log CSV."""
         super().__init__()
         self.init_ui()
         self.load_entries()
 
     def init_ui(self):
+        """Lay out the Clear button and the read-only log table."""
         layout = QVBoxLayout()
 
         # Clear button
@@ -66,6 +73,7 @@ class LogTab(QWidget):
             self._add_entry_to_table(entry)
 
     def _add_entry_to_table(self, entry):
+        """Append one entry row, keeping only the newest MAX_ENTRIES and scrolling to it."""
         row = self.table.rowCount()
         self.table.insertRow(row)
         for col, value in enumerate(entry):

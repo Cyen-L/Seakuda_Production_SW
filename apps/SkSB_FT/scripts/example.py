@@ -26,6 +26,7 @@ import sys
 
 
 def main():
+    """Print the arguments the step table passed; exit 0 so the step passes."""
     print(f"example ran with args: {sys.argv[1:]}")
     return 0
 

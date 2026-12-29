@@ -72,6 +72,7 @@ def from_settings(settings, prefix_length, lengths):
     already had changes nothing.
     """
     def pinned(name):
+        """The station's own value for one setting key, or 0 when it does not set it."""
         return _digits(settings.get(name, 0)) if settings else 0
 
     merged = dict(lengths)
@@ -142,7 +143,9 @@ class SerialRules:
 
     @staticmethod
     def _names(kinds):
+        """The kinds as a readable phrase for an error: 'battery or product'."""
         return ' or '.join(kinds)
 
     def _lengths(self, kinds):
+        """The distinct expected lengths for these kinds, as a readable phrase."""
         return ' or '.join(sorted({str(self.lengths[kind]) for kind in kinds}))

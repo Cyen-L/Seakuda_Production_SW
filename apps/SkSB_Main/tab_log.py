@@ -1,4 +1,9 @@
 # tab_log.py
+"""Log page: shows and filters the activity log, fed by every other page's log_signal.
+
+The entries are held in activity_log.csv (see logger.ActivityLogger); this page keeps
+the last MAX_ENTRIES in a grid and can filter them by category or text.
+"""
 import csv
 from pathlib import Path
 from PyQt5.QtCore import Qt
@@ -16,12 +21,14 @@ class LogTab(QWidget):
     MAX_ENTRIES = 2000
 
     def __init__(self):
+        """Build the page and show the entries already in the log file."""
         super().__init__()
         self._logger = None
         self.init_ui()
         self.load_entries()
 
     def init_ui(self):
+        """Lay out the Clear button, the category/text filter row and the log grid."""
         layout = QVBoxLayout()
 
         # Clear button
@@ -63,6 +70,7 @@ class LogTab(QWidget):
         self.setLayout(layout)
 
     def _get_logger(self):
+        """The CSV logger, created on first use so opening the window only reads the file."""
         if self._logger is None:
             from logger import ActivityLogger
             self._logger = ActivityLogger()
@@ -100,6 +108,7 @@ class LogTab(QWidget):
         self.table.scrollToBottom()
 
     def _add_entry_to_table(self, entry):
+        """Append one entry at the bottom, dropping the oldest when MAX_ENTRIES is reached."""
         if self.table.rowCount() >= self.MAX_ENTRIES:
             self.table.removeRow(0)
         row = self.table.rowCount()
@@ -126,6 +135,7 @@ class LogTab(QWidget):
         self.category_combo.blockSignals(False)
 
     def _apply_filter(self, *_args):
+        """Hide rows whose category does not match the dropdown or whose text lacks the filter."""
         category = self.category_combo.currentData()
         needle = self.filter_edit.text().strip().lower()
         for row in range(self.table.rowCount()):
@@ -137,6 +147,7 @@ class LogTab(QWidget):
             self.table.setRowHidden(row, not keep)
 
     def _set_row(self, row, entry):
+        """Write one entry's cells into an existing row of the grid."""
         for col, value in enumerate(entry):
             item = QTableWidgetItem(str(value))
             if col == 0:  # Center the time column

@@ -1,3 +1,12 @@
+"""Every database access the Production DB Manager makes, in one place.
+
+Holds the shared psycopg2 session (one connection for the whole window, see
+_ReusedConnection), the generic table-editing helpers behind the Tables/Data pages,
+and the dedicated read/write functions for the item/composition schema: the raw
+model/bom/product tables, the Trace view, the Change Work Order and Delete Linked
+Unit plans, and the per-station test result lookups. Functions here do not talk to
+the user interface; the tabs call them and show the results.
+"""
 import psycopg2
 import psycopg2.extensions
 from config import load_config
@@ -26,18 +35,23 @@ class _ReusedConnection:
     """
 
     def __init__(self, conn):
+        """Wrap an open psycopg2 connection; it is owned by module-level `_connection`."""
         self._conn = conn
 
     def __getattr__(self, name):
+        """Forward everything else (commit, rollback, cursor, info...) to the real connection."""
         return getattr(self._conn, name)
 
     def __enter__(self):
+        """Enter the underlying connection's transaction context (commits on exit)."""
         return self._conn.__enter__()
 
     def __exit__(self, *exc_info):
+        """Leave the underlying connection's transaction context (rolls back on error)."""
         return self._conn.__exit__(*exc_info)
 
     def close(self):
+        """End the transaction if one is open; the session itself stays alive."""
         try:
             if self._conn.closed:
                 return
@@ -49,6 +63,7 @@ class _ReusedConnection:
 
 
 def _connect():
+    """Open a new psycopg2 connection from config.ini, pinned to the station timezone."""
     cfg = load_config()
     return psycopg2.connect(
         host=cfg['host'],

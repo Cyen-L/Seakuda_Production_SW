@@ -21,9 +21,12 @@ COLUMNS = ['Type', 'Model', 'Name', 'Serial', 'Details']
 
 
 class TraceTab(QWidget):
+    """Trace page: work orders -> items -> components -> test results as a lazy tree."""
+
     log_signal = pyqtSignal(str, str, str)
 
     def __init__(self, parent=None):
+        """Build the page; the roots are not read until refresh() is called on opening."""
         super().__init__(parent)
         self.work_order_items = {}      # work order id -> its root item
         self.unbuilt_item = None
@@ -34,6 +37,7 @@ class TraceTab(QWidget):
     # ----------------------------------------------------------------- layout --
 
     def init_ui(self):
+        """Lay out the search/refresh bar and the tree."""
         layout = QVBoxLayout()
 
         bar = QHBoxLayout()
@@ -102,6 +106,7 @@ class TraceTab(QWidget):
         keys = set()
 
         def walk(item):
+            """Collect the key of every expanded row below `item`."""
             node = item.data(0, Qt.UserRole) or {}
             if item.isExpanded():
                 keys.add(node_key(node))
@@ -118,6 +123,7 @@ class TraceTab(QWidget):
             return
 
         def walk(item):
+            """Re-open the rows whose key was recorded, loading children as it goes."""
             node = item.data(0, Qt.UserRole) or {}
             if node_key(node) in keys:
                 item.setExpanded(True)
@@ -129,6 +135,7 @@ class TraceTab(QWidget):
             walk(self.tree.topLevelItem(index))
 
     def _show_context_menu(self, pos):
+        """Right-click on a row: offer to copy its serial to the clipboard."""
         item = self.tree.itemAt(pos)
         if item is None:
             return
@@ -152,6 +159,7 @@ class TraceTab(QWidget):
         return item
 
     def on_expanded(self, item):
+        """Tree slot for itemExpanded: read the children (reporting failures, not raising)."""
         try:
             self.ensure_children(item)
         except Exception as e:
@@ -173,6 +181,7 @@ class TraceTab(QWidget):
         node['loaded'] = True
 
     def on_double_clicked(self, item, column):
+        """Double-click on a PC result row opens its stored image."""
         node = item.data(0, Qt.UserRole)
         if node is None:
             return
@@ -211,6 +220,12 @@ class TraceTab(QWidget):
     # ---------------------------------------------------------------- search --
 
     def search(self):
+        """Search box / Search button: select a work order, or open the path to a serial.
+
+        A number that is a known work order id selects that root; otherwise the text
+        is resolved to one serial (exactly or as the only partial match) and the tree
+        is expanded down to it.
+        """
         text = self.search_edit.text().strip()
         if not text:
             return
@@ -291,6 +306,7 @@ class TraceTab(QWidget):
         return None
 
     def _select(self, item):
+        """Make a row the current one, scroll it into view and expand it."""
         self.tree.setCurrentItem(item)
         self.tree.scrollToItem(item)
         item.setExpanded(True)

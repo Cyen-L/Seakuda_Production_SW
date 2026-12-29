@@ -14,6 +14,7 @@ from cell_tracker import CellTracker  # noqa: E402
 
 
 def _cells(*classes, x0=100, y=200, step=40):
+    """Build detection dicts in one horizontal row, one cell per class name."""
     return [{'x': x0 + i * step, 'y': y, 'cls': cls, 'conf': 0.9}
             for i, cls in enumerate(classes)]
 

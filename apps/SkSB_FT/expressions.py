@@ -141,6 +141,7 @@ def substitute_measurement_references(active_run: TestRun, expression: str):
     source_measurements = []
 
     def replace_reference(match):
+        """One '[n]' reference: its literal value, recording where it came from."""
         reference = match.group(0)
         value, measurement = resolve_calculate_reference(active_run, reference)
         source_measurements.append(measurement)
@@ -151,6 +152,7 @@ def substitute_measurement_references(active_run: TestRun, expression: str):
 
 
 def parse_pack_float_data_value(active_run: TestRun, token: str) -> float:
+    """PACK_FLOAT data token as a number: a numeric literal or '[n]' from an earlier step."""
     reference_match = re.fullmatch(r'\[(\d+)\]', token or "")
     if reference_match:
         value, _ = resolve_measurement_reference(active_run, token)
@@ -163,6 +165,7 @@ def parse_pack_float_data_value(active_run: TestRun, token: str) -> float:
 
 
 def parse_to_byte_data_value(active_run: TestRun, token: str) -> int:
+    """TO_BYTE data token as an int: an integer literal (0x.. allowed) or '[n]'."""
     reference_match = re.fullmatch(r'\[(\d+)\]', token or "")
     if reference_match:
         value, _ = resolve_measurement_reference(active_run, token)
@@ -182,6 +185,12 @@ def parse_to_byte_data_value(active_run: TestRun, token: str) -> int:
 # ----------------------------------------------------------------------
 
 def normalize_calculate_expression(expression: str) -> str:
+    """
+    Rewrite a CALCULATE expression into Python spelling before it is parsed.
+
+    Converts AND/OR/NOT and the shorthand IF(cond),a,b into IF(cond,a,b); everything
+    else is handed to evaluate_calculate_expression() as written.
+    """
     text = (expression or "").strip()
     if not text:
         raise Exception("CALCULATE expression is empty")
@@ -220,7 +229,10 @@ def evaluate_calculate_expression(expression: str) -> float:
     except SyntaxError as exc:
         raise Exception(f"CALCULATE syntax error: {exc.msg}")
 
+    # Unsafe syntax is refused by omission: only the node types handled below are
+    # evaluated, so a program cannot reach names, attributes or calls we do not allow.
     def eval_node(node):
+        """Evaluate one allowed AST node; anything else raises a CALCULATE error."""
         if isinstance(node, ast.Expression):
             return eval_node(node.body)
 
@@ -358,6 +370,7 @@ def resolve_output_measurement_format(step: TestStep, default_name: str):
 
 
 def parse_compare_tolerance(pass_criteria):
+    """COMPARE tolerance from the step's PassCriteria: 'tol=1.5' or a bare number."""
     if not pass_criteria:
         return 0.0
 
@@ -379,6 +392,7 @@ def parse_compare_tolerance(pass_criteria):
 
 
 def evaluate_comparison(left_value: float, right_value: float, operator: str, tolerance: float) -> bool:
+    """COMPARE result: `tolerance` widens each operator's accepted range symmetrically."""
     if operator == '==':
         return abs(left_value - right_value) <= tolerance
     if operator == '!=':
@@ -395,6 +409,7 @@ def evaluate_comparison(left_value: float, right_value: float, operator: str, to
 
 
 def normalize_byte_order(byte_order_text: str, field_name: str = "byte order") -> str:
+    """'little'/'big' from a spelling that may use the le/be/lsb/msb aliases."""
     value = (byte_order_text or "").strip().lower()
     alias_map = {"little": "little", "le": "little", "lsb": "little",
                  "big": "big", "be": "big", "msb": "big"}
@@ -407,6 +422,7 @@ def normalize_byte_order(byte_order_text: str, field_name: str = "byte order") -
 
 
 def normalize_byte_order_strict(byte_order_text: str, field_name: str = "byte order") -> str:
+    """'little' or 'big' only - the aliases normalize_byte_order() accepts are refused."""
     value = (byte_order_text or "").strip().lower()
     if value in ("little", "big"):
         return value
@@ -414,6 +430,7 @@ def normalize_byte_order_strict(byte_order_text: str, field_name: str = "byte or
 
 
 def normalize_signed_flag(value: str):
+    """(signed, display text) from the TO_BYTE 'signed' field: True or False."""
     text = (value or "").strip().lower()
     if text == "true":
         return True, "True"
@@ -423,6 +440,7 @@ def normalize_signed_flag(value: str):
 
 
 def normalize_pack_float_format(fmt: str) -> str:
+    """PACK_FLOAT format string, restricted to the struct 'f' spellings this station packs."""
     text = (fmt or "").strip()
     supported = {"f", "<f", ">f", "=f", "!f"}
     if text not in supported:

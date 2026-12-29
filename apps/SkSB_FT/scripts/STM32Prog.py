@@ -35,6 +35,7 @@ def _resolve(path_text):
 
 
 def main(argv):
+    """Flash a bin at the given (or default) address through stm32cubeprog; returns the exit code."""
     if not argv:
         print("usage: STM32Prog,<bin>[,<address>]")
         return 2

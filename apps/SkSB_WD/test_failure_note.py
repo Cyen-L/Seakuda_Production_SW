@@ -15,6 +15,7 @@ import failure_note
 
 
 def _read(path):
+    """Read a UTF-8 text file (a written note) back as one string."""
     with open(path, encoding='utf-8') as f:
         return f.read()
 

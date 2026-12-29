@@ -155,6 +155,7 @@ class RunTab(QWidget):
 
     # ------------------------------------------------------------------- UI
     def init_ui(self):
+        """Build the parameter form (employee, serials, product, time) and the buttons."""
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 24, 24, 24)
         root.setSpacing(18)
@@ -269,6 +270,7 @@ class RunTab(QWidget):
         self._log('INFO', f'loaded {len(rows)} employees from the database.')
 
     def _on_employees_failed(self, exc):
+        """Fall back to manual employee-id entry when the list cannot be loaded."""
         self.cmb_emp.setEditable(True)
         self._log('ERROR', f'could not load the employee list, '
                            f'falling back to manual entry: {exc}')
@@ -281,6 +283,7 @@ class RunTab(QWidget):
         return self.cmb_emp.currentText().strip()
 
     def _tick_timestamp(self):
+        """Refresh the display-only timestamp field from the system clock."""
         self.ed_ts.setText(datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
 
     # ------------------------------------------------------------ product lookup
@@ -309,6 +312,7 @@ class RunTab(QWidget):
         return model, product
 
     def _make_form(self):
+        """A QFormLayout with the spacing and alignment used throughout the tab."""
         f = QFormLayout()
         f.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
         f.setHorizontalSpacing(16)
@@ -403,14 +407,17 @@ class RunTab(QWidget):
 
     # ------------------------------------------------------------------- logging
     def _log(self, level, msg):
+        """Send one message to the Log tab."""
         self.log_signal.emit(level, msg)
 
     def _refresh_status(self, text):
+        """Show a short state in the label and mirror it in the status bar."""
         self.lbl_status.setText(f'Status: {text}')
         self.status_signal.emit(text)
 
     # ----------------------------------------------------------------- start/stop
     def on_start(self):
+        """Validate the form locally, then run the database start checks in the background."""
         if self._busy():
             return
 
@@ -533,6 +540,7 @@ class RunTab(QWidget):
                     or (self._preflight and self._preflight.isRunning()))
 
     def on_stop(self):
+        """Stop the scanner worker and return the form to Idle."""
         if self.worker and self.worker.isRunning():
             self._log('INFO', 'stopping the scanner...')
             self.btn_stop.setEnabled(False)
@@ -542,12 +550,15 @@ class RunTab(QWidget):
         self._after_stop()
 
     def _on_worker_finished(self):
+        """QThread finished slot: reset the form whatever way the run ended."""
         self._after_stop()
 
     def _on_run_done(self, success):
+        """Remember whether the run wrote anything, so _after_stop knows to clear the serials."""
         self._run_succeeded = success
 
     def _after_stop(self):
+        """Re-enable the form and refocus Serial Number 1; clear the serials after a successful run."""
         self.btn_start.setEnabled(True)
         self.btn_stop.setEnabled(False)
         self._set_inputs_enabled(True)
@@ -563,6 +574,7 @@ class RunTab(QWidget):
             self.serial_edits[0].selectAll()
 
     def _set_inputs_enabled(self, enabled):
+        """Enable or disable the employee and serial number inputs during a run."""
         # Timestamp is a read-only display field, it is never disabled
         self.cmb_emp.setEnabled(enabled)
         for ed in self.serial_edits:

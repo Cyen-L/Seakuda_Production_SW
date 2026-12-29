@@ -24,12 +24,17 @@ OUTAGE = psycopg2.OperationalError('connection to server failed')
 
 
 class FakeCursor:
+    """Answers the cache sync's three queries from a FakeConnection's fixed rows."""
+
     def __init__(self, conn):
         self.conn = conn
         self._all = []
         self._one = None
 
     def execute(self, sql, params=None):
+        # The fake recognises each query by a fragment of its SQL and serves the
+        # matching canned result; anything else fails so a new query cannot pass
+        # unnoticed.
         self.conn.queries.append((sql, params))
         lowered = ' '.join(sql.lower().split())
         if 'from employee' in lowered:
@@ -53,6 +58,8 @@ class FakeCursor:
 
 
 class FakeConnection:
+    """The two cache tables as plain tuples, indexed by serial like the real item table."""
+
     def __init__(self, employees=None, items=None):
         self.employees = employees or []
         self.items = items or []
@@ -67,6 +74,7 @@ class FakeConnection:
 
 
 def _run_now(call, on_success, on_error=None, parent=None):
+    """Run a background task inline instead of on a QThread, so the test can wait."""
     try:
         result = call()
     except Exception as exc:
@@ -77,6 +85,7 @@ def _run_now(call, on_success, on_error=None, parent=None):
 
 
 class DatabaseCacheTests(unittest.TestCase):
+    """The cache files written on a successful sync and read back on an outage."""
 
     @classmethod
     def setUpClass(cls):
@@ -85,6 +94,8 @@ class DatabaseCacheTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
+        # The cache files are written under data_dir, so both app folders point at
+        # the temp folder for the duration of one test.
         self._data_dir = paths.data_dir
         self._result_dir = paths.result_dir
         paths.data_dir = lambda: self.root / 'data'
@@ -96,6 +107,7 @@ class DatabaseCacheTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def _sync(self):
+        """Run sync_cache against one employee and one item; returns the fake connection."""
         conn = FakeConnection(
             employees=[('E1', 'Alice')],
             items=[(42, 'SN-1', '905021', 'Product Model', 'WO1')],

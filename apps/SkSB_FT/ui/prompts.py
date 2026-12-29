@@ -83,9 +83,11 @@ class HintHandle:
     """
 
     def __init__(self, request_close):
+        """`request_close` is called from the runner thread; it only sets the flag."""
         self._request_close = request_close
 
     def close(self):
+        """Ask the GUI thread to take the hint down; returns immediately."""
         self._request_close()
 
 
@@ -93,12 +95,15 @@ class PromptRequest:
     """One question in flight: the payload, the answer, and the event between them."""
 
     def __init__(self, kind, payload):
+        """`kind` picks the dialog; `payload` is its arguments; answer starts empty."""
         self.kind = kind
         self.payload = payload
         self.answer = None
+        # The runner thread waits on this; the GUI thread sets it with the answer.
         self.done = threading.Event()
 
     def resolve(self, answer):
+        """Hand the answer back and wake the runner waiting on this request."""
         self.answer = answer
         self.done.set()
 
@@ -107,6 +112,7 @@ class Prompter(QObject):
     """Answers the runner's questions; every method blocks until the operator does."""
 
     def __init__(self, window_getter=None, parent=None):
+        """Start the drain timer; `window_getter` supplies the dialog parent."""
         super().__init__(parent)
         self._window_getter = window_getter or QApplication.activeWindow
         self._pending = queue.Queue()
@@ -126,13 +132,16 @@ class Prompter(QObject):
     # -- asked from the runner thread ------------------------------------
 
     def confirm(self, message):
+        """Ask OK/Cancel and return True for OK; Cancel (or a failure) fails the step."""
         return bool(self._wait("confirm", message=message))
 
     def input_text(self, prompt):
+        """Ask for one line of text; None when the operator cancelled."""
         value = self._wait("input", prompt=prompt)
         return None if value is None else str(value)
 
     def visual_check(self, image_path, prompt_text=None):
+        """Show the picture and return True only when the operator picked Pass."""
         return bool(self._wait("visual_check", image_path=image_path,
                                prompt_text=prompt_text))
 
@@ -164,9 +173,11 @@ class Prompter(QObject):
         return request.answer
 
     def pause_after_step(self, message):
+        """Debug pause: answers PAUSE_NEXT / PAUSE_CONTINUE / PAUSE_STOP."""
         return self._wait("pause", message=message) or PAUSE_NEXT
 
     def _wait(self, kind, **payload):
+        """Queue one question and block the calling thread until it is answered."""
         request = PromptRequest(kind, payload)
         self._pending.put(request)
         request.done.wait()
@@ -221,6 +232,7 @@ class Prompter(QObject):
         self._dialog = dialog
 
         def finished(code):
+            """Dialog closed: free the slot, resolve the request, release the widget."""
             self._busy = False
             self._dialog = None
             if not request.done.is_set():
@@ -286,6 +298,7 @@ class Prompter(QObject):
 
 
 def _read_pause_answer(code):
+    """Map the pause dialog's exit code onto the PAUSE_* answer the step expects."""
     if code == _ANSWER_CONTINUE:
         return PAUSE_CONTINUE
     if code == _ANSWER_STOP:
@@ -310,6 +323,7 @@ class _QuestionDialog(QDialog):
     """Shared look: a message, a picture if the step has one, and a button row."""
 
     def __init__(self, title, parent=None):
+        """An application-modal dialog with one vertical layout to add rows to."""
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setWindowModality(Qt.ApplicationModal)
@@ -318,6 +332,7 @@ class _QuestionDialog(QDialog):
         self._layout.setSpacing(14)
 
     def add_message(self, text):
+        """Add the main sentence of the question, first in the dialog."""
         label = QLabel(text)
         label.setWordWrap(True)
         label.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -363,6 +378,7 @@ class _ConfirmDialog(_QuestionDialog):
     """OK passes the step; Cancel (and Esc) fails it."""
 
     def __init__(self, message, parent=None):
+        """Show `message` with the two verdict buttons."""
         super().__init__("Test step - confirm", parent)
         self.add_message(message)
         self.add_buttons(
@@ -375,6 +391,7 @@ class _InputDialog(_QuestionDialog):
     """A single line of text; Cancel (and Esc) means the operator gave no value."""
 
     def __init__(self, prompt, parent=None):
+        """Show `prompt` above an empty line edit; Enter accepts like OK."""
         super().__init__("Test step - input", parent)
         self.add_message(prompt)
 
@@ -389,6 +406,7 @@ class _InputDialog(_QuestionDialog):
         )
 
     def text(self):
+        """The value the operator typed, read once the dialog has accepted."""
         return self._edit.text()
 
 
@@ -429,6 +447,7 @@ class _VisualCheckDialog(_QuestionDialog):
     """
 
     def __init__(self, image_path, prompt_text=None, parent=None):
+        """Show the picture (or loop the GIF) plus the Pass / Fail buttons."""
         super().__init__("Visual check", parent)
         prompt = self.add_message(prompt_text or VISUAL_CHECK_PROMPT)
         prompt.setAlignment(Qt.AlignCenter)
@@ -469,6 +488,7 @@ class _VisualCheckDialog(_QuestionDialog):
             self._movie.start()
 
     def _stop_movie(self):
+        """The dialog is closing: stop the loop before the movie goes away."""
         self._looping = False
         if self._movie is not None and self._movie.isValid():
             self._movie.stop()
@@ -483,6 +503,7 @@ class _HintDialog(_QuestionDialog):
     """
 
     def __init__(self, title, parent=None):
+        """Build a non-modal, always-on-top hint window without a close button."""
         super().__init__(title, parent)
         self.setWindowModality(Qt.NonModal)
         self.setWindowFlag(Qt.WindowStaysOnTopHint, True)
@@ -515,6 +536,7 @@ class _HintDialog(_QuestionDialog):
         super().closeEvent(event)
 
     def keyPressEvent(self, event):
+        """Swallow Esc as well; a hint only comes down through dismiss()."""
         if event.key() == Qt.Key_Escape:
             event.ignore()
             return
@@ -525,6 +547,7 @@ class _MessageHintDialog(_HintDialog):
     """One sentence while the run waits for something - no buttons, no picture."""
 
     def __init__(self, message, parent=None):
+        """Show `message` centred while the run waits on something."""
         super().__init__("Please wait", parent)
         label = self.add_message(message)
         label.setAlignment(Qt.AlignCenter)
@@ -534,6 +557,7 @@ class _GifHintDialog(_HintDialog):
     """A looping GIF while a step polls a value - no buttons, no answer."""
 
     def __init__(self, gif_path, parent=None):
+        """Start the GIF loop, or say so in the dialog when it cannot be opened."""
         super().__init__("Please wait", parent)
 
         prompt = self.add_message(GIF_HINT_PROMPT)
@@ -560,6 +584,7 @@ class _GifHintDialog(_HintDialog):
             self._movie.start()
 
     def _stop_animation(self):
+        """Stop the GIF when the run is done polling."""
         self._looping = False
         if self._movie.isValid():
             self._movie.stop()
@@ -573,6 +598,7 @@ class _ButtonCheckDialog(_HintDialog):
     """
 
     def __init__(self, images, durations, parent=None):
+        """Load the frames and their per-frame durations (seconds) for the blink."""
         super().__init__("Press the button", parent)
 
         prompt = self.add_message(BUTTON_CHECK_PROMPT)
@@ -591,9 +617,11 @@ class _ButtonCheckDialog(_HintDialog):
         self._show_frame()
 
     def _stop_animation(self):
+        """Stop the blink timer; the timer must not fire after the dialog is gone."""
         self._blink.stop()
 
     def _show_frame(self):
+        """Paint the current frame and, with more than one, schedule the next one."""
         pixmap = self._images[self._index] if self._images else QPixmap()
         if pixmap.isNull():
             self._picture.setText("The picture could not be opened.")
@@ -604,6 +632,7 @@ class _ButtonCheckDialog(_HintDialog):
             self._blink.start(max(50, int(seconds * 1000)))
 
     def _next_frame(self):
+        """Advance to the next frame, wrapping round to the first picture."""
         if not self._images:
             return
         self._index = (self._index + 1) % len(self._images)
@@ -614,6 +643,7 @@ class _PauseDialog(_QuestionDialog):
     """Debug step-through: the run is holding after a step until this is answered."""
 
     def __init__(self, message, parent=None):
+        """Show `message` with Next (accept), Stop and Exit Debug Mode buttons."""
         super().__init__("Debug Pause", parent)
         self.add_message(message)
         row = QHBoxLayout()

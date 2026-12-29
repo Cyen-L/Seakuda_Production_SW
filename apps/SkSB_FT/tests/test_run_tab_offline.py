@@ -59,26 +59,32 @@ if QT_AVAILABLE:
             self.runs = []
 
         def resolve_unit(self, serial):
+            """Answer at once with the fixed board, as a successful lookup would."""
             self.unit_resolved.emit(dict(BOARD, serial=serial), "")
 
         def start_run(self, employee_id, product_serial, item, work_order, product_id):
+            """Record the arguments instead of running, and say it started."""
             self.runs.append({'employee_id': employee_id, 'product_serial': product_serial,
                               'item': item, 'work_order': work_order,
                               'product_id': product_id})
             return True
 
         def stop_run(self):
+            """Nothing to stop in the stub."""
             pass
 
 
 @unittest.skipUnless(QT_AVAILABLE, "PyQt5 is not available")
 class RunTabModeTests(unittest.TestCase):
+    """What the Run page offers and sends in PCBA, released and bench modes."""
 
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
     def setUp(self):
+        # RunTab reads variant.ini's revision to decide whether Start may be enabled;
+        # a fixed number keeps the test independent of the checkout's variant.ini.
         self._revision = run_tab_module.configured_revision
         run_tab_module.configured_revision = lambda: 1
 
@@ -86,12 +92,14 @@ class RunTabModeTests(unittest.TestCase):
         run_tab_module.configured_revision = self._revision
 
     def build(self, offline):
+        """A RunTab over a StubStation in the given mode, with PROGRAM loaded."""
         station = StubStation(offline)
         tab = RunTab(station)
         station.program_ready.emit(PROGRAM)
         return station, tab
 
     def test_the_operator_fields_are_disabled_and_the_serial_is_not(self):
+        """PCBA mode greys the operator/product fields but still takes a scan."""
         _station, tab = self.build(offline=True)
 
         self.assertFalse(tab.employee_combo.isEnabled())
@@ -167,6 +175,7 @@ class RunTabModeTests(unittest.TestCase):
         self.assertEqual(tab._blocking_reason(), "Not every device is connected")
 
     def test_a_run_names_the_scanned_serial_and_no_operator(self):
+        """Start hands the station the scans' serial and no operator in PCBA mode."""
         station, tab = self.build(offline=True)
         station.unit_resolved.emit(BOARD, "")
         tab.on_start()

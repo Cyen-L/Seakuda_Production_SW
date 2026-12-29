@@ -35,6 +35,7 @@ def is_true(value):
 
 
 def _to_bool(value):
+    """CSV/database flag to bool, using the same truthy spellings as is_true()."""
     return str(value or "").strip().upper() in _TRUE_VALUES
 
 

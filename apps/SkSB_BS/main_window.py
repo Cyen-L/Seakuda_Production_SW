@@ -1,3 +1,4 @@
+"""Main window for the AT526B battery tester: owns the tabs, the serial reader and the sync timers."""
 # Main window for the AT526B Battery Tester application
 
 # Import libraries
@@ -26,6 +27,7 @@ class MainWindow(QMainWindow):
     QUEUE_FLUSH_MS = 60 * 1000
 
     def __init__(self):
+        """Build the tabs, wire their signals and start the cache and upload-queue timers."""
 
         # Use super() to call the parent class constructor and initialize the QMainWindow
         super().__init__()

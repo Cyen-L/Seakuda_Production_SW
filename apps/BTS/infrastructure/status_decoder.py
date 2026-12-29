@@ -23,6 +23,7 @@ Row = tuple[str, str, str]  # (item, value, description)
 
 @dataclass(frozen=True)
 class BitField:
+    """Mapping of one status bit to its name and the texts shown when set/clear."""
     bit: int
     name: str
     on_text: str
@@ -31,6 +32,7 @@ class BitField:
 
 @dataclass(frozen=True)
 class Section:
+    """Titled status section (key used for the dict entry, title shown in the UI)."""
     key: str
     title: str
 
@@ -60,6 +62,7 @@ class StatusDecoder:
     """Decode BQ/FG status registers into display rows."""
 
     def __init__(self, read: ReadFn, write: WriteFn):
+        """Store the injected register read/write callables used for all decoding."""
         self._read = read
         self._write = write
 
@@ -85,6 +88,7 @@ class StatusDecoder:
         address_text: str,
         status_description: str,
     ) -> list[Row]:
+        """Build the header row for a status section, plus a read-failed row when raw is None."""
         header: Row = (status_name, address_text, status_description)
         if raw is None:
             return [header, ("Read Status", "N/A", "Read failed")]
@@ -92,6 +96,7 @@ class StatusDecoder:
 
     @staticmethod
     def _append_bit_rows(rows: list[Row], raw: Optional[int], mappings: list[BitField]):
+        """Append one decoded row per named BitField (sorted by bit number)."""
         if raw is None:
             rows.append(("Decoded Fields", "N/A", "Read failed"))
             return
@@ -114,6 +119,7 @@ class StatusDecoder:
     # BQ76952 (0x08)
     # ------------------------------------------------------------------
     def decode_bq(self) -> dict[str, list[Row]]:
+        """Decode all BQ76952 (0x08) sections keyed by BQ_SECTIONS."""
         return {
             "status_12": self._decode_bq_status_12(),
             "safety_a": self._decode_bq_safety("a", 0x02),
@@ -123,6 +129,7 @@ class StatusDecoder:
         }
 
     def _decode_bq_status_12(self) -> list[Row]:
+        """Decode Battery Status (0x12) flags and the 2-bit security state (bits 8-9)."""
         raw = self._read(BQ_UNIT, 0x12, 2)
         rows = self._raw_rows(raw, 2, "Battery Status", "0x12", "Overall battery status flags and security state")
         self._append_bit_rows(rows, raw, [
@@ -147,6 +154,7 @@ class StatusDecoder:
         return rows
 
     def _decode_bq_safety(self, label: str, register: int) -> list[Row]:
+        """Decode a Safety A/B/C alert+status register pair as 16 generic bit flags."""
         raw = self._read(BQ_UNIT, register, 2)
         descriptions = {
             "a": ("Safety A Status", "0x02/0x03", "Hardware comparator alert and status flags", "Hardware"),
@@ -162,6 +170,7 @@ class StatusDecoder:
         return rows
 
     def _decode_bq_pf(self) -> list[Row]:
+        """Decode the four Permanent Fault status bytes (0x0B/0x0D/0x0F/0x11)."""
         rows: list[Row] = [
             ("Permanent Fault Status", "0x0B/0x0D/0x0F/0x11", "Permanent fault registers A-D"),
         ]
@@ -178,6 +187,7 @@ class StatusDecoder:
     # BQ34110 (0x55)
     # ------------------------------------------------------------------
     def decode_fg(self) -> dict[str, list[Row]]:
+        """Decode all BQ34110 (0x55) sections keyed by FG_SECTIONS."""
         return {
             "control": self._decode_fg_control(),
             "battery": self._decode_fg_battery(),
@@ -191,6 +201,7 @@ class StatusDecoder:
         }
 
     def _decode_fg_control(self) -> list[Row]:
+        """Decode Control Status (0x00): snooze and calibration flags."""
         raw = self._read(FG_UNIT, 0x00, 2)
         rows = self._raw_rows(raw, 2, "Control Status", "0x00", "Core control mode and calibration flags")
         self._append_bit_rows(rows, raw, [
@@ -201,6 +212,7 @@ class StatusDecoder:
         return rows
 
     def _decode_fg_battery(self) -> list[Row]:
+        """Decode Battery Status (0x0A/0x0B): charge/discharge and temperature flags."""
         raw = self._read(FG_UNIT, 0x0A, 2)
         rows = self._raw_rows(raw, 2, "Battery Status", "0x0A/0x0B", "Charge, temperature, and SOC-related status flags")
         self._append_bit_rows(rows, raw, [
@@ -223,6 +235,7 @@ class StatusDecoder:
         return rows
 
     def _decode_fg_operation(self) -> list[Row]:
+        """Decode Operation Status (0x3A/0x3B) flags and the 2-bit security state (bits 1-2)."""
         raw = self._read(FG_UNIT, 0x3A, 2)
         rows = self._raw_rows(raw, 2, "Operation Status", "0x3A/0x3B", "Security, initialization, and operating state flags")
         self._append_bit_rows(rows, raw, [
@@ -242,6 +255,7 @@ class StatusDecoder:
         return rows
 
     def _decode_fg_gauging(self) -> list[Row]:
+        """Decode Gauging Status from MAC subcommand 0x0056."""
         raw = self._read_mac_word(0x0056)
         rows = self._raw_rows(raw, 2, "Gauging Status", "MAC 0x0056", "Fuel-gauging learning and qualification flags")
         self._append_bit_rows(rows, raw, [
@@ -261,6 +275,7 @@ class StatusDecoder:
         return rows
 
     def _decode_fg_mfg(self) -> list[Row]:
+        """Decode Manufacturing Status from MAC subcommand 0x0057."""
         raw = self._read_mac_word(0x0057)
         rows = self._raw_rows(raw, 2, "Manufacturing Status", "MAC 0x0057", "Manufacturing and feature enable flags")
         self._append_bit_rows(rows, raw, [
@@ -276,6 +291,7 @@ class StatusDecoder:
         return rows
 
     def _decode_fg_eos_learn(self) -> list[Row]:
+        """Decode EOS Learn Status (0x64/0x65): learn phase and abort/fault flags."""
         raw = self._read(FG_UNIT, 0x64, 2)
         rows = self._raw_rows(raw, 2, "EOS Learn Status", "0x64/0x65", "End-of-service learn phase and fault flags")
         self._append_bit_rows(rows, raw, [
@@ -299,6 +315,7 @@ class StatusDecoder:
         return rows
 
     def _decode_fg_eos_safety(self) -> list[Row]:
+        """Decode EOS Safety Status (0x66/0x67): resistance alert and warning flags."""
         raw = self._read(FG_UNIT, 0x66, 2)
         rows = self._raw_rows(raw, 2, "EOS Safety Status", "0x66/0x67", "End-of-service alert and warning flags")
         self._append_bit_rows(rows, raw, [
@@ -312,6 +329,7 @@ class StatusDecoder:
         return rows
 
     def _decode_fg_eos(self) -> list[Row]:
+        """Decode EOS Status (0x68): learning completion and validity flags."""
         raw = self._read(FG_UNIT, 0x68, 1)
         rows = self._raw_rows(raw, 1, "EOS Status", "0x68", "End-of-service progression and validity flags")
         self._append_bit_rows(rows, raw, [
@@ -326,6 +344,7 @@ class StatusDecoder:
         return rows
 
     def _decode_fg_flash(self) -> list[Row]:
+        """Compare the battery voltage (0x08) with the Flash Update OK threshold (MAC 0x4157)."""
         threshold_mv = self._read_mac_word(0x4157)
         voltage_mv = self._read(FG_UNIT, 0x08, 2)
         rows: list[Row] = [

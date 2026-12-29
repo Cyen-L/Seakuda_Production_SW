@@ -13,7 +13,7 @@ class LogPanel:
     '''Panel to display log of events and errors, no processing logic'''
 
     def __init__(self, parent, app):
-
+        """Build the read-only log view and subscribe to logged messages."""
         # Initialize the LogPanel with a reference to the parent widget and the Application for accessing state and services
         self.app = app
         self.tab = ttk.Frame(parent)

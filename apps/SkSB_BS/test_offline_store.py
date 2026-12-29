@@ -27,10 +27,12 @@ class _FakeCursor:
     """Cursor that records SQL and can be told to fail on matching statements."""
 
     def __init__(self, conn):
+        """Bind the cursor to its connection and start with no rows."""
         self.conn = conn
         self._rows = []
 
     def execute(self, sql, params=None):
+        """Record the statement, fail it when configured to, then pretend to return its rows."""
         flat = ' '.join(sql.split())
         self.conn.executed.append((flat, params))
         if self.conn.fail_on and self.conn.fail_on in flat:
@@ -38,17 +40,23 @@ class _FakeCursor:
         self._rows = self.conn.rows_for(flat, params)
 
     def fetchone(self):
+        """Return the first fake row, or None when the statement produced none."""
         return self._rows[0] if self._rows else None
 
     def fetchall(self):
+        """Return every fake row of the last statement."""
         return self._rows
 
     def close(self):
+        """No-op: the stub holds nothing to release."""
         pass
 
 
 class _FakeConn:
+    """Connection stub: records executed SQL, holds fake rows and can fail a given statement."""
+
     def __init__(self):
+        """Start with nothing recorded, nothing failing and no rows held."""
         self.executed = []
         self.fail_on = None
         self.fail_exc = _TransientError
@@ -59,18 +67,23 @@ class _FakeConn:
         self.results = set()        # battery_ids that already have a bs_result row
 
     def cursor(self):
+        """Hand out a cursor bound to this connection."""
         return _FakeCursor(self)
 
     def commit(self):
+        """Record the commit so tests can assert the transaction shape."""
         self.executed.append(('COMMIT', None))
 
     def rollback(self):
+        """Record the rollback so tests can assert the transaction shape."""
         self.executed.append(('ROLLBACK', None))
 
     def close(self):
+        """No-op: the stub holds nothing to release."""
         pass
 
     def rows_for(self, sql, params):
+        """Return the canned rows matching the statement, so the store sees plausible data."""
         if sql.startswith('SELECT COALESCE('):
             return [('170000',)]    # the battery model the serial or the work order implies
         if sql.startswith('SELECT 1 FROM item'):
@@ -86,6 +99,7 @@ class _FakeConn:
 
 
 def _offline(**kwargs):
+    """Stand-in for psycopg2.connect that always fails as if the link were down."""
     raise _TransientError('offline')
 
 
@@ -105,6 +119,7 @@ class _TempCsvDir:
     """Context manager that redirects the CSV data and result folders into a temp folder."""
 
     def __enter__(self):
+        """Create the temp folders, point the store at them and return the data folder."""
         self._dir = tempfile.mkdtemp()
         self._data_dir = os.path.join(self._dir, 'data')
         self.result_dir = os.path.join(self._dir, 'result')
@@ -116,6 +131,7 @@ class _TempCsvDir:
         return self._data_dir
 
     def __exit__(self, *exc_info):
+        """Restore the real folder resolvers and delete the temp folders."""
         store_mod.data_dir = self._original
         store_mod.result_dir = self._original_result
         shutil.rmtree(self._dir, ignore_errors=True)
@@ -446,6 +462,7 @@ def test_a_permanent_save_failure_reaches_the_caller():
 
 
 def test_a_transient_save_failure_still_looks_like_offline():
+    """A dropped link during a save is queued silently, without a permanent-failure detail."""
     with _TempCsvDir():
         store = store_mod.OfflineStore({'host': 'x'}, offline_backoff=0)
         conn = _FakeConn()
@@ -540,6 +557,7 @@ def test_a_permanently_stuck_row_is_reported_only_once():
 
 
 def test_a_transient_upload_failure_is_not_reported():
+    """A queued row that fails only because the link died alerts nobody; it just stays queued."""
     with _TempCsvDir():
         store = store_mod.OfflineStore({'host': 'x'}, offline_backoff=0)
         _queue_one_result(store)
@@ -590,6 +608,7 @@ def test_the_revision_reaches_the_row_and_the_queue():
 
 
 def _read_result_csv(path):
+    """Read a CSV from the result archive folder into a list of dicts."""
     with open(path, newline='', encoding='utf-8') as f:
         return [dict(row) for row in csv.DictReader(f)]
 
@@ -652,6 +671,7 @@ def test_an_archive_failure_is_reported_without_losing_the_result():
     original = store_mod.archive_result
 
     def _broken(*args, **kwargs):
+        """Stand-in for archive_result that fails as if the disk were full."""
         raise OSError('disk full')
 
     store_mod.archive_result = _broken

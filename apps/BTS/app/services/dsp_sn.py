@@ -212,6 +212,7 @@ def _read_ups(adapter, address):
 
 
 def _read_word(adapter, address, command):
+    """Read a 2-byte little-endian word from the DSP, or None when the read failed."""
     data = adapter.read_bytes(address, command, 2)
     if data is None or len(data) < 2:
         return None

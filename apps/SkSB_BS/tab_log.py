@@ -1,3 +1,4 @@
+"""The Log tab: renders the shared activity log and appends new entries to the CSV."""
 # Import libraries
 import csv
 from pathlib import Path
@@ -19,6 +20,7 @@ class LogTab(QWidget):
     HEADERS = LOG_HEADERS
 
     def __init__(self):
+        """Open the shared log writer, build the table and load the existing entries."""
         super().__init__()
 
         # The CSV persistence is handled by the shared writer; this class only renders it.

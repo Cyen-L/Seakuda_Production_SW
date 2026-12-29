@@ -1,4 +1,5 @@
 # main_window.py
+"""Main window of the polarity checker: owns the Run and Log tabs and the DataStore."""
 from PyQt5.QtWidgets import QApplication, QMainWindow, QTabWidget
 
 from tab_run import RunTab
@@ -10,6 +11,8 @@ from store import DataStore
 PREFERRED_SIZE = (1200, 800)
 
 class MainWindow(QMainWindow):
+    """Hosts the Run and Log tabs and wires them to the online/offline data store."""
+
     def __init__(self):
         super().__init__()
         # Nothing here assumes a particular monitor: the window is opened

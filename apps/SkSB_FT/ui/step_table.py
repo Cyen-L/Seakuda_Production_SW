@@ -33,6 +33,7 @@ class StepTable(QTableWidget):
     """Read-only table of the steps of the current run."""
 
     def __init__(self, parent=None):
+        """Empty table with the fixed column set and per-column widths below."""
         super().__init__(0, len(COLUMNS), parent)
         self.setHorizontalHeaderLabels(COLUMNS)
         self.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -44,6 +45,7 @@ class StepTable(QTableWidget):
         self.horizontalHeader().setSectionResizeMode(len(COLUMNS) - 1, QHeaderView.Fixed)
 
     def clear_rows(self):
+        """Drop every row; called when a new run starts on the page."""
         self.setRowCount(0)
 
     def add_step(self, step_result):
@@ -64,6 +66,7 @@ class StepTable(QTableWidget):
 
     @staticmethod
     def _values(step_result):
+        """The eight display strings for one step result, in COLUMNS order."""
         measurements = ", ".join(
             f"{item}={value}{(' ' + unit) if unit else ''}"
             for item, value, unit in zip(step_result.measurement_items,
@@ -83,4 +86,5 @@ class StepTable(QTableWidget):
 
 
 def _join_limits(values):
+    """Join the per-measurement limits into one cell; a blank limit shows as empty."""
     return ", ".join("" if value is None else str(value) for value in values)

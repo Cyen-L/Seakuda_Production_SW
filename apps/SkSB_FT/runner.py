@@ -131,28 +131,42 @@ class NoPrompter(OperatorPrompter):
     """
 
     def confirm(self, message):
+        """Refuse: there is nobody to answer a CONFIRM step."""
         raise Exception("CONFIRM needs the Run page to ask the operator")
 
     def input_text(self, prompt):
+        """Refuse: there is nobody to type an INPUT answer."""
         raise Exception("INPUT needs the Run page to ask the operator")
 
     def visual_check(self, image_path, prompt_text=None):
+        """Refuse: there is nobody to judge a VISUAL_CHECK picture."""
         raise Exception("VISUAL_CHECK needs the Run page to show the image")
 
     def button_check(self, images, durations):
+        """Refuse: there is no window to show a BUTTON_CHECK hint in."""
         raise Exception("BUTTON_CHECK needs the Run page to show the hint")
 
     def hint(self, message):
+        """Refuse: there is no window to show a WAIT_DEVICE hint in."""
         raise Exception("WAIT_DEVICE needs the Run page to show its hint")
 
     def gif_hint(self, gif_path):
+        """Refuse: there is no window to loop a WAIT_UPS GIF in."""
         raise Exception("WAIT_UPS needs the Run page to show the GIF")
 
     def pause_after_step(self, message):
+        """Never pause: step-through debugging is a Run page feature."""
         return "next"
 
 
 class TestRunner:
+    """Runs one TestRun on its own thread: step by step, judging each reply.
+
+    Every reported event (a step's result, progress, the finished run) goes out
+    through the callbacks the station passed in; the runner itself owns no window
+    and no device, it only borrows the device manager for the length of a step.
+    """
+
     WAIT_POLL_INTERVAL_SEC = 1.0
 
     # How often the button check looks for new bytes. Short, because it is only asking
@@ -270,6 +284,12 @@ class TestRunner:
 
     def __init__(self, device_manager, log_fn, on_step, on_progress, on_finished,
                  on_wait=None, prompter=None, pause_each_step=False, pause_from_step=1):
+        """Store the callbacks and the debug pause settings; no run starts here.
+
+        `on_wait` shows a one-line waiting hint, `prompter` answers the steps that
+        ask the operator, and `pause_each_step` / `pause_from_step` are the Run
+        page's Debug Mode: pause after every step, or from that step number on.
+        """
         self.device_manager = device_manager
         self._log = log_fn
         self._on_step = on_step
@@ -293,10 +313,12 @@ class TestRunner:
 
     @property
     def is_running(self) -> bool:
+        """True while the runner thread is alive."""
         with self._thread_lock:
             return bool(self._worker and self._worker.is_alive())
 
     def start(self, test_run: TestRun, limits: dict = None) -> bool:
+        """Start `test_run` on a new thread; False when a run is already going."""
         with self._thread_lock:
             if self._worker and self._worker.is_alive():
                 self._log("[Runner] Start rejected: a run is already active", "WARNING")
@@ -315,6 +337,7 @@ class TestRunner:
         return True
 
     def stop(self, wait: bool = False, timeout: float = 5.0):
+        """Ask the run to stop at its next checkpoint; `wait` joins the thread briefly."""
         self._log("[Runner] Stop requested", "WARNING")
         self._abort.set()
         if wait:
@@ -324,11 +347,17 @@ class TestRunner:
                 worker.join(timeout=timeout)
 
     def _should_abort(self) -> bool:
+        """True once stop() has asked the run to stop."""
         return self._abort.is_set()
 
     # -- the run --------------------------------------------------------
 
     def _run_test(self, test_run: TestRun):
+        """Runner thread body: execute the main steps, then the FINAL teardown steps.
+
+        Steps with OnFail=FINAL are held back and run in the finally block, so a
+        program can always switch its loads off; they never change the verdict.
+        """
         limits = dict(self._limits)
         total_steps = sum(1 for step in test_run.steps if step.enabled)
         completed = 0
@@ -442,11 +471,17 @@ class TestRunner:
         return completed
 
     def _report_progress(self, completed, total):
+        """Pass the step counter on to the progress bar."""
         self._on_progress(completed, total)
 
     # -- one step -------------------------------------------------------
 
     def _execute_step(self, step: TestStep, limits) -> StepResult:
+        """Run one step's handler and return its StepResult, never raising.
+
+        An exception from the handler becomes a FAIL result with the message as its
+        info, so one bad step cannot take the run's thread down.
+        """
         result = StepResult(
             step_number=step.step_number,
             device=step.device,
@@ -476,6 +511,7 @@ class TestRunner:
         return result
 
     def _apply_evaluation(self, result: StepResult, eval_data: dict):
+        """Copy a TestStep.evaluate() answer onto the StepResult being built."""
         result.result = eval_data['result']
         result.info = eval_data['info']
         measurements = eval_data.get('measurements', [])
@@ -494,6 +530,7 @@ class TestRunner:
     # -- MCP slave preload ----------------------------------------------
 
     def _prepare_mcp_slaves(self, test_run: TestRun):
+        """Open every I2C target the program names up front, so a bad address fails early."""
         addresses = []
         for step in test_run.steps:
             if not step.enabled:
@@ -514,12 +551,14 @@ class TestRunner:
             raise Exception("Failed to prepare MCP slaves from the test steps")
 
     def _cleanup_mcp_slaves(self):
+        """Close the preloaded I2C targets once the run is over."""
         try:
             self.device_manager.mcp.close_all_slaves()
         except Exception as exc:
             self._log(f"[Runner] MCP cleanup failed: {exc}", "ERROR")
 
     def _mcp_adapter(self):
+        """The live MCP2221 service, or an error when the bridge is not connected."""
         adapter = self.device_manager.get_adapter("MCP")
         if not adapter:
             raise Exception("MCP adapter not available")
@@ -528,12 +567,14 @@ class TestRunner:
     # -- handlers -------------------------------------------------------
 
     def _run_sleep_step(self, step, result, limits=None):
+        """SLEEP: wait the Command's seconds; the step itself always reports N/A."""
         delay = float(step.command or "0")
         time.sleep(delay)
         result.result = "N/A"
         result.info = f"Waited {delay} second(s)"
 
     def _run_mcp_step(self, step, result, limits):
+        """MCP_READ / MCP_READ_DSP / MCP_WRITE: one register exchange with an I2C chip."""
         action = step.action.upper()
         device_name = step.device
         cmd = step.command or ""
@@ -680,6 +721,7 @@ class TestRunner:
         }
 
     def _run_read_ups_step(self, step, result, limits):
+        """READ_UPS: read one field out of the UPS binary packet stream."""
         adapter = self._ups_adapter(step)
         value = adapter.read_ups_value((step.command or "").strip(),
                                       should_abort=self._should_abort)
@@ -693,6 +735,7 @@ class TestRunner:
         self._apply_evaluation(result, self._evaluate_step(step, result.response, limits))
 
     def _run_wait_ups_step(self, step, result, limits):
+        """WAIT_UPS: poll one UPS field until its PassCriteria passes or the timeout ends."""
         adapter = self._ups_adapter(step)
         field_name, timeout_sec, gif_name = self._parse_wait_ups_command(step.command or "")
         if not step.pass_criteria or all(not c.strip() for c in step.pass_criteria):
@@ -712,6 +755,7 @@ class TestRunner:
                 hint.close()
 
     def _ups_adapter(self, step):
+        """The UPS connection, refusing a step that names any other device."""
         resolved = self.device_manager.resolve_step_device_name(step.device)
         if resolved != "UPS":
             raise Exception(f"{step.action.upper()} is only available for Device='UPS'")
@@ -721,6 +765,7 @@ class TestRunner:
         return adapter
 
     def _run_instrument_step(self, step, result, limits):
+        """WRITE / WAIT / QUERY / READ: one text exchange with a serial or VISA device."""
         action = step.action.upper()
         cmd = step.command or ""
         resolved = self.device_manager.resolve_step_device_name(step.device)
@@ -762,6 +807,7 @@ class TestRunner:
         self._apply_evaluation(result, self._evaluate_step(step, response, limits))
 
     def _run_calculate_step(self, step, result, limits):
+        """CALCULATE: substitute earlier readings into the expression, then evaluate it."""
         expression = (step.command or "").strip()
         if expression.startswith('='):
             expression = expression[1:].strip()
@@ -792,6 +838,7 @@ class TestRunner:
         result.metadata['source_measurements'] = source_measurements
 
     def _run_to_byte_step(self, step, result, limits=None):
+        """TO_BYTE: pack a number into bytes (data,length,byteorder,signed) for WRITE."""
         command = (step.command or "").strip()
         parts = [p.strip() for p in command.split(",") if p.strip()]
         if len(parts) != 4:
@@ -887,6 +934,7 @@ class TestRunner:
         return bytes(byte_values)
 
     def _run_pack_float_step(self, step, result, limits=None):
+        """PACK_FLOAT: struct-pack a float (format,data) into a byte payload for WRITE."""
         command = (step.command or "").strip()
         parts = [p.strip() for p in command.split(",", 1)]
         if len(parts) != 2 or not parts[0] or not parts[1]:
@@ -910,6 +958,7 @@ class TestRunner:
                                          'bytes': byte_values, 'hex': hex_text}
 
     def _run_compare_step(self, step, result, limits=None):
+        """COMPARE: judge two earlier measurements against each other, within a tolerance."""
         command = (step.command or "").strip()
         if not command:
             raise Exception("COMPARE requires a comparison expression")
@@ -970,6 +1019,7 @@ class TestRunner:
             result.info = f"{field_label} = {value}"
 
     def _get_info_value(self, field_name):
+        """The run field a GET_INFO step names, or an error listing the supported names."""
         value = self._lookup_run_field(field_name)
         if value is None:
             raise Exception(
@@ -1008,6 +1058,7 @@ class TestRunner:
             return text
 
         def replace(match):
+            """One '{Field}' placeholder: its value, or the text unchanged when unknown."""
             value = self._lookup_run_field(match.group(1))
             return match.group(0) if not value else value
 
@@ -1024,12 +1075,16 @@ class TestRunner:
         if not serial:
             raise Exception("WRITE_SERIAL requires a non-empty serial value")
 
+        # Send subcommand 0x0070 (Write Serial) by putting its low byte in 0x3E of
+        # the MAC subcommand block; the chip then takes characters at 0x40+.
         if not adapter.write_register(addr, 0x3E, 0x70):
             raise Exception("WRITE_SERIAL write failed at reg=0x3E")
         if not adapter.write_register(addr, 0x3F, 0x00):
             raise Exception("WRITE_SERIAL write failed at reg=0x3F")
         time.sleep(0.5)
 
+        # The frame ends with 0x60 = inverted checksum (seeded with the subcommand
+        # 0x70) and 0x61 = total length (subcommand + data + checksum + length).
         checksum = 0x70
         index = 0
         for index, char in enumerate(serial):
@@ -1086,6 +1141,8 @@ class TestRunner:
         else:
             length = 11
 
+        # Same 0x0070 MAC subcommand WRITE_SERIAL uses; the characters then read back
+        # from 0x40 onwards, NUL-terminated (the chip pads the rest of the field).
         if not adapter.write_register(addr, 0x3E, 0x70):
             raise Exception("READ_SERIAL write failed at reg=0x3E")
         if not adapter.write_register(addr, 0x3F, 0x00):
@@ -1199,16 +1256,19 @@ class TestRunner:
         adapter = self._mcp_adapter()
 
         def write_reg(reg, data):
+            """Write one byte to the chip, failing the step on a refused write."""
             if not adapter.write_register(addr, reg, data):
                 raise Exception(f"WRITE_OTP write failed at reg={reg:#x}")
 
         def read_reg(reg):
+            """Read one byte from the chip, failing the step on a refused read."""
             value = adapter.read_register(addr, reg, 1)
             if value is None:
                 raise Exception(f"WRITE_OTP read failed at reg={reg:#x}")
             return value
 
         def run_subcommand(command):
+            """Send a 16-bit subcommand, wait for the chip to clear it, return (status, fail address)."""
             write_reg(0x3E, command & 0xFF)
             write_reg(0x3F, (command >> 8) & 0xFF)
 
@@ -1231,6 +1291,7 @@ class TestRunner:
             return status, fail_addr
 
         def decode_status(status, fail_addr):
+            """(ok, reason texts) from the subcommand's status byte and failure address."""
             ok = bool((status >> 7) & 0x01)
             reasons = []
             if (status >> 5) & 0x01:
@@ -1328,6 +1389,7 @@ class TestRunner:
 
     @staticmethod
     def _parse_bps_write_command(command):
+        """BPS_WRITE 'cmd_code,value,data_bytes' (decimal or 0x..) -> (code, value, width)."""
         parts = [part.strip() for part in (command or "").split(",")]
         if len(parts) != 3 or not all(parts):
             raise Exception("BPS_WRITE format: 'cmd_code,value,data_bytes' "
@@ -1339,6 +1401,7 @@ class TestRunner:
 
     @staticmethod
     def _parse_bps_read_command(command):
+        """BPS_READ 'cmd_code,data_bytes' (decimal or 0x..) -> (code, width)."""
         parts = [part.strip() for part in (command or "").split(",")]
         if len(parts) != 2 or not all(parts):
             raise Exception("BPS_READ format: 'cmd_code,data_bytes' (e.g. '0x0000,1')")
@@ -1360,10 +1423,12 @@ class TestRunner:
     def _bq_registers(addr, adapter, action):
         """write_reg/read_reg helpers that name the action in every error message."""
         def write_reg(register, data):
+            """Write one byte to the chip, naming `action` in the error."""
             if not adapter.write_register(addr, register, data):
                 raise Exception(f"{action} write failed at reg={register:#x}")
 
         def read_reg(register, length, byte_order='little'):
+            """Read `length` bytes from the chip, naming `action` in the error."""
             value = adapter.read_register(addr, register, length, byte_order=byte_order)
             if value is None:
                 raise Exception(f"{action} read failed at reg={register:#x}")
@@ -1562,6 +1627,9 @@ class TestRunner:
         addr, adapter = self._bq_chip(step, "GET_RAW_ADC")
         write_reg, read_reg = self._bq_registers(addr, adapter, "GET_RAW_ADC")
 
+        # Subcommand 0xF081 latches the selected ADC channel's raw count into 0x43
+        # (signed 16-bit); the five reads are averaged to smooth the noise, and a
+        # count at or above 0x8000 is a negative reading.
         raw_total = 0
         for _ in range(5):
             write_reg(0x3E, 0x81)
@@ -1636,6 +1704,7 @@ class TestRunner:
         time.sleep(0.1)
 
         def read_raw():
+            """One reading of the selected sensor, sign-extended from its ADC width."""
             value = read_reg(read_addr, read_len)
             return value - sign_offset if value >= sign_bit else value
 
@@ -1688,6 +1757,7 @@ class TestRunner:
         return float(value)
 
     def _latest_get_adc_reference(self, action):
+        """'[n]' for the newest GET_ADC step already run, for a calibration that omits one."""
         active_run = self._active_run
         if active_run is None:
             raise Exception(f"{action}: no active run available")
@@ -2272,18 +2342,21 @@ class TestRunner:
         write_reg, read_reg = self._bq_registers(addr, adapter, "CAL_CURR")
 
         def read_df_int16(address):
+            """A big-endian signed 16-bit data-flash word at `address`."""
             write_reg(0x3E, address & 0xFF)
             write_reg(0x3F, (address >> 8) & 0xFF)
             value = read_reg(0x40, 2, byte_order='big')
             return value - 0x10000 if value >= 0x8000 else value
 
         def read_df_int8(address):
+            """A signed 8-bit data-flash byte at `address`."""
             write_reg(0x3E, address & 0xFF)
             write_reg(0x3F, (address >> 8) & 0xFF)
             value = read_reg(0x40, 1)
             return value - 0x100 if value >= 0x80 else value
 
         def write_df_block(address, data_bytes):
+            """Write a block to data flash with the checksum and length trailer the chip wants."""
             addr_low = address & 0xFF
             addr_high = (address >> 8) & 0xFF
             write_reg(0x3E, addr_low)
@@ -2512,6 +2585,7 @@ class TestRunner:
             time.sleep(self.READ_POLL_INTERVAL_SEC)
 
     def _button_check_images(self):
+        """The two hint pictures, resolved beside the program (None when one is missing)."""
         return [self._find_program_image(name) for name in BUTTON_CHECK_IMAGES]
 
     @staticmethod
@@ -2751,11 +2825,13 @@ class TestRunner:
 
     @classmethod
     def _parse_lcd_query_command(cls, command):
+        """'key' or 'key;timeout_sec', timed out after LCD_QUERY_TIMEOUT_SEC by default."""
         return cls._parse_key_timeout_command(command, "LCD_QUERY",
                                               LCD_QUERY_TIMEOUT_SEC)
 
     @classmethod
     def _parse_serial_query_command(cls, command, action="SERIAL_QUERY"):
+        """'key' or 'key;timeout_sec', timed out after SERIAL_QUERY_TIMEOUT_SEC by default."""
         return cls._parse_key_timeout_command(command, action,
                                               SERIAL_QUERY_TIMEOUT_SEC)
 
@@ -3112,6 +3188,11 @@ class TestRunner:
         raise Exception(f"image not found - looked for {searched}")
 
     def _program_folders(self):
+        """Folders a program's own files (pictures, flash streams) are looked in, nearest first.
+
+        The step table's own folder, then a folder named after the table (the model
+        folder layout of test_step/<type>/<model>/).
+        """
         active_run = self._active_run
         program = str((active_run.metadata.get("TestStepFile") if active_run else "")
                       or "").strip()
@@ -3128,6 +3209,7 @@ class TestRunner:
         """
 
         def replace(match):
+            """One '[n]' or '[n:m]' reference: its value, or the text left as written."""
             try:
                 value, _measurement = expr.resolve_measurement_reference(
                     self._active_run, match.group(0))

@@ -145,6 +145,7 @@ def test_the_limit_that_gets_recorded_comes_from_the_programme():
 # --- serial lengths from [serial] --------------------------------------------
 
 def _serial_rules(text):
+    """serial_rules() from config.ini built out of `text` (temp file, real one restored)."""
     with tempfile.TemporaryDirectory() as folder:
         config.CONFIG_FILE = Path(folder) / 'config.ini'
         config.CONFIG_FILE.write_text(text, encoding='utf-8')

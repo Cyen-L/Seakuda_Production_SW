@@ -1,4 +1,9 @@
 # tab_tables.py
+"""Tables page: a dropdown of every user table that hosts one DataTab for the chosen one.
+
+The tables are listed in two groups (definition tables first, then station records) and
+only the chosen table is read; the last table is remembered between runs.
+"""
 from PyQt5.QtCore import QSettings, Qt, pyqtSignal
 from PyQt5.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QMessageBox,
                              QVBoxLayout, QWidget)
@@ -50,6 +55,10 @@ class TablesTab(QWidget):
     trace_requested = pyqtSignal(str)   # a serial whose Trace page should open
 
     def __init__(self, parent=None, settings=None):
+        """Build the dropdown and open the remembered table, if any.
+
+        settings can be passed in so a test can use its own QSettings store.
+        """
         super().__init__(parent)
         self.settings = settings if settings is not None else QSettings(SETTINGS_ORG, SETTINGS_APP)
         self.data_tab = None
@@ -58,6 +67,7 @@ class TablesTab(QWidget):
         self.load_tables()
 
     def init_ui(self):
+        """Lay out the table dropdown, the placeholder label and the content area."""
         layout = QVBoxLayout()
 
         row = QHBoxLayout()
@@ -77,6 +87,12 @@ class TablesTab(QWidget):
         self.setLayout(layout)
 
     def load_tables(self):
+        """Fill the dropdown with the database's user tables and restore the last choice.
+
+        Group headers are disabled combo entries, so they cannot be picked. When the
+        remembered table is no longer there, or none was remembered, the placeholder
+        stays selected and nothing is read.
+        """
         try:
             tables = get_user_tables()
         except Exception as e:
@@ -111,12 +127,14 @@ class TablesTab(QWidget):
         item.setEnabled(False)
 
     def _on_table_chosen(self, index):
+        """Open the chosen table; header entries (no data) are ignored."""
         table = self.combo.itemData(index)
         if not table or table == self.selected_table:
             return
         self.show_table(table)
 
     def show_table(self, table):
+        """Replace the content area with a fresh DataTab for `table` and remember it."""
         self.selected_table = table
         self.settings.setValue(LAST_TABLE_KEY, table)
 

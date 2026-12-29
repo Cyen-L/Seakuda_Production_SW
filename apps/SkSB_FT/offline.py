@@ -79,6 +79,7 @@ TRANSIENT_ERRORS = (psycopg2.OperationalError, psycopg2.InterfaceError)
 
 
 def _csv_path(name, folder=None):
+    """Full path of a queue file, by default under data/."""
     return str((folder or paths.data_dir()) / name)
 
 
@@ -131,6 +132,7 @@ def _moment(value):
 
 
 def _flag(value):
+    """The 'pass' column of a queued row back as a bool ('True' / '1' / 'yes')."""
     return str(value).strip().lower() in ('true', '1', 'yes')
 
 
@@ -298,6 +300,9 @@ def flush():
     keep_results = []
     done_keys = set()
 
+    # One queue row per run; its steps share the same (item_id, produced_time) key.
+    # A run that fails stays in both files, and its steps must therefore not be
+    # rewritten away with the ones that succeeded.
     for row in results:
         key = (str(row.get('item_id')), row.get('produced_time'))
         try:

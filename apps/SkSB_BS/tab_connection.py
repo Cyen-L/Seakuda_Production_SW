@@ -1,3 +1,4 @@
+"""The Connection tab: serial-port settings, port list refresh and the connect/disconnect requests."""
 # Import library
 import serial.tools.list_ports
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
@@ -22,6 +23,7 @@ class ConnectionTab(QWidget):
     PORT_REFRESH_MS = 1000
 
     def __init__(self):
+        """Build the tab, populate the port list and prepare the periodic port refresh."""
 
         super().__init__()
 

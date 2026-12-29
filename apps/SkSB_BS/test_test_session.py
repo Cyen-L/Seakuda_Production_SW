@@ -50,6 +50,7 @@ def hold(session, voltage, resistance):
 
 
 def test_start_cell_asks_for_the_battery():
+    """A new cell opens with its bar waiting and the operator asked to place the battery."""
     session = TestSession(product())
     actions = session.start_cell()
     assert statuses(actions) == [PLACE_BATTERY]
@@ -59,6 +60,7 @@ def test_start_cell_asks_for_the_battery():
 
 
 def test_a_missing_battery_just_waits():
+    """Readings with no battery connected keep the session waiting and accumulate nothing."""
     session = TestSession(product())
     session.start_cell()
     actions = session.feed(0.0, 0.0)
@@ -68,6 +70,7 @@ def test_a_missing_battery_just_waits():
 
 
 def test_the_hold_runs_then_passes():
+    """In-range readings fill the hold timer, then pass the cell with the samples' average."""
     session = TestSession(product())
     session.start_cell()
 
@@ -88,6 +91,7 @@ def test_the_hold_runs_then_passes():
 
 
 def test_the_battery_must_come_off_before_the_next_cell():
+    """A passed cell keeps asking for removal until the leads see no battery."""
     session = TestSession(product())
     session.start_cell()
     hold(session, 3.30, 0.0150)
@@ -101,6 +105,7 @@ def test_the_battery_must_come_off_before_the_next_cell():
 
 
 def test_the_last_cell_finishes_the_test():
+    """Removing the battery after the last cell ends the test and freezes the session."""
     session = TestSession(product())
     session.start_cell()
     hold(session, 3.30, 0.0150)
@@ -115,6 +120,7 @@ def test_the_last_cell_finishes_the_test():
 
 
 def test_out_of_range_drops_the_samples_of_the_interrupted_hold():
+    """A reading outside the limits restarts the hold and discards its earlier samples."""
     session = TestSession(product(cell_count=1))
     session.start_cell()
     session.feed(3.30, 0.0150)                       # half a hold
@@ -129,6 +135,7 @@ def test_out_of_range_drops_the_samples_of_the_interrupted_hold():
 
 
 def test_the_range_gate_blocks_a_cell_that_breaks_the_spread():
+    """A cell whose average widens the pack spread past the limit is refused."""
     session = TestSession(product())
     session.start_cell()
     hold(session, 3.26, 0.0150)
@@ -149,6 +156,7 @@ def test_the_range_gate_blocks_a_cell_that_breaks_the_spread():
 
 
 def test_the_range_gate_has_nothing_to_compare_on_the_first_cell():
+    """The spread gate is skipped while there is only the cell in progress."""
     session = TestSession(product())
     session.start_cell()
     # One point has no spread, however close to the limit it reads.
@@ -156,6 +164,7 @@ def test_the_range_gate_has_nothing_to_compare_on_the_first_cell():
 
 
 def test_the_resistance_spread_is_gated_as_well():
+    """The spread gate covers resistance, not just voltage."""
     session = TestSession(product(resistance_range_threshold=0.001))
     session.start_cell()
     hold(session, 3.30, 0.0140)
@@ -165,6 +174,7 @@ def test_the_resistance_spread_is_gated_as_well():
 
 
 def test_a_zero_range_limit_means_not_configured():
+    """A threshold of 0 disables its spread check."""
     session = TestSession(product(voltage_range_threshold=0, resistance_range_threshold=0))
     session.start_cell()
     hold(session, 3.26, 0.0150)
@@ -173,6 +183,7 @@ def test_a_zero_range_limit_means_not_configured():
 
 
 def test_detecting_an_absent_battery():
+    """Open leads read as overflow or near-zero on both channels."""
     assert TestSession.is_no_battery(0.0, 0.0) is True
     assert TestSession.is_no_battery(1e11, 0.0) is True
     assert TestSession.is_no_battery(0.0, 1e11) is True
@@ -180,6 +191,7 @@ def test_detecting_an_absent_battery():
 
 
 def test_a_zero_duration_cannot_divide_by_zero():
+    """A configured duration of 0 is clamped so the progress ratio stays valid."""
     session = TestSession(product(duration=0.0))
     session.start_cell()
     # A zero duration is clamped to 0.01 s, so the first sample already completes the hold.
@@ -187,6 +199,7 @@ def test_a_zero_duration_cannot_divide_by_zero():
 
 
 def test_dispersion():
+    """dispersion() returns max, min, mean and the max-min range; one value has range 0."""
     v_max, v_min, v_mean, v_range = dispersion([3.70, 3.70, 3.75])
     assert v_max == 3.75 and v_min == 3.70
     assert abs(v_mean - 3.7166666666666667) < 1e-9

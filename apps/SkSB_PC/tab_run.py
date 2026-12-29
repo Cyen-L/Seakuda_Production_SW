@@ -1,4 +1,5 @@
 # tab_run.py
+"""Run tab of the polarity checker: serial entry, live camera preview and pass capture."""
 import datetime
 import logging
 from collections import Counter
@@ -380,7 +381,9 @@ class RunTab(QWidget):
         tasks.wait_for_tasks(self)
 
     def on_frame(self, frame):
+        """Convert one BGR numpy frame from the camera worker into the preview image."""
         height, width = frame.shape[:2]
+        # Qt >= 5.14 can read BGR directly; older builds must copy as RGB and swap channels.
         fmt = getattr(QImage, "Format_BGR888", None)
         if fmt is not None:
             image = QImage(frame.data, width, height, 3 * width, fmt)
@@ -409,6 +412,7 @@ class RunTab(QWidget):
         self.preview_label.setPixmap(scaled)
 
     def on_status(self, status, is_ok, pack_count, cell_count, bad_count):
+        """Apply one frame's detection verdict to the hold timer and preview state."""
         # Outside a run the preview keeps whatever the last run ended with.
         if not self.run_active:
             return
@@ -436,6 +440,7 @@ class RunTab(QWidget):
         self._set_state(STATE_HOLD if is_ok else STATE_FAIL, reason)
 
     def on_camera_error(self, message):
+        """Show a camera/detector failure in the preview and disable START until fixed."""
         # The worker keeps sending frames when only the backend failed to load, so
         # this text is replaced by the next frame; the disabled START is what makes
         # the failure stick.
@@ -486,12 +491,14 @@ class RunTab(QWidget):
             self.log_signal.emit("Warning", "No employees found", source)
 
     def _employees_failed(self, error):
+        """Log and show the error when the background employee query fails."""
         error_msg = f"Failed to load employee list: {error}"
         self.log_signal.emit("Error", "Employee load error", error_msg)
         QMessageBox.critical(self, "Error", error_msg)
 
     # -------------------- Update Timestamp --------------------
     def update_timestamp(self):
+        """Refresh the read-only timestamp field once per second."""
         now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         self.timestamp_edit.setText(now)
 
@@ -501,6 +508,7 @@ class RunTab(QWidget):
         self.serial2_edit.setFocus()
 
     def on_start(self):
+        """Validate the form locally, then check the serials against the database in the background."""
         # Anything read from the database is checked in the background, so this
         # only handles what the window itself knows.
         if self.run_active or self._busy:
@@ -557,6 +565,7 @@ class RunTab(QWidget):
         return serials, self.store.check_units(serials)
 
     def _start_checked(self, outcome):
+        """GUI-thread slot for the background start check: begin or reject the run."""
         serials, problem = outcome
         self._set_busy(False)
         if problem is not None:
@@ -565,6 +574,7 @@ class RunTab(QWidget):
         self._begin_run(serials)
 
     def _start_check_failed(self, error):
+        """GUI-thread slot for a database error during the start check."""
         self._set_busy(False)
         error_msg = f"Failed to check Serial Number: {error}"
         self.log_signal.emit("Error", "Database error", error_msg)
@@ -582,6 +592,7 @@ class RunTab(QWidget):
         self.log_signal.emit("Start rejected", event, battery_id)
 
     def _begin_run(self, serials):
+        """Start counting detections for the checked serial numbers."""
         self.run_serials = tuple(serials)
         self.run_employee_id = self.employee_combo.currentData()
         self.hold_timer = HoldTimer(self._hold_seconds())
@@ -716,6 +727,7 @@ class RunTab(QWidget):
         self.serial1_edit.setFocus()
 
     def _pass_failed(self, error):
+        """GUI-thread slot for a failure while saving the pass record."""
         self._set_busy(False)
         error_msg = f"Failed to save the record: {error}"
         self.log_signal.emit("Error", "Save failed", error_msg)
@@ -727,6 +739,7 @@ class RunTab(QWidget):
         self._update_buttons()
 
     def _update_buttons(self):
+        """Enable START/STOP according to detection readiness, run state and busy flag."""
         ready = self.detection_ready and self.camera_worker is not None
         # START stays enabled during a run so it can be double-clicked to force.
         self.start_btn.setEnabled(ready and not self._busy)
@@ -734,12 +747,14 @@ class RunTab(QWidget):
 
     # -------------------- Config helpers --------------------
     def _hold_seconds(self):
+        """`[detection] hold_seconds` as a float, falling back to the default."""
         try:
             return float(config.load_detection_config().get('hold_seconds', DEFAULT_HOLD_SECONDS))
         except (TypeError, ValueError):
             return DEFAULT_HOLD_SECONDS
 
     def _camera_index(self):
+        """`[detection] camera_index` as an int, falling back to the default."""
         try:
             return int(config.load_detection_config().get('camera_index', DEFAULT_CAMERA_INDEX))
         except (TypeError, ValueError):

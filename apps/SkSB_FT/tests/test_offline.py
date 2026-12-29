@@ -22,10 +22,14 @@ def _record_execute_values(cur, sql, values):
     cur._conn.executed.append((' '.join(sql.split()), values))
 
 
+# Patched at import time: the stub cursor below cannot execute the real
+# execute_values, so every call is recorded instead.
 offline.execute_values = _record_execute_values
 
 
 class _FakeCursor:
+    """Records the SQL and answers with a fixed ft_result id; can be told to raise."""
+
     def __init__(self, conn):
         self._conn = conn
         self._row = None
@@ -54,6 +58,8 @@ class _FakeCursor:
 
 
 class _FakeConn:
+    """A connection whose cursor is a _FakeCursor; `fail` fakes an outage."""
+
     def __init__(self):
         self.executed = []
         self.fail = None
@@ -91,6 +97,7 @@ class _TempData:
 
 
 def _run(details=2):
+    """Queue one passing run of `details` detail rows and return nothing."""
     rows = [{'step': 100 + i, 'tested_at': datetime(2026, 10, 20, 9, 30, i),
              'device': 'PSU1', 'action': 'SET', 'command': 'VOLT 3.3', 'result': 'PASS',
              'measurement_items': 'Voltage', 'measurement_values': '3.3',
@@ -236,6 +243,7 @@ def test_each_local_run_gets_a_file_of_its_own():
 
 
 def _pcba_details():
+    """Two PCBA detail rows: one PASS step and one FAIL step, in the tester's columns."""
     return [
         {'step': 1, 'tested_at': datetime(2026, 10, 20, 9, 30, 0), 'device': 'PSU1',
          'action': 'SET', 'command': 'VOLT 3.3', 'result': 'PASS',

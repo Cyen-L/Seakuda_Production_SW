@@ -33,15 +33,18 @@ def work_order_columns():
 
 
 def work_order_form():
+    """The columns the work order wizard shows, as editable_columns computes them."""
     return editable_columns(work_order_columns(), WORK_ORDER_FIXED, WORK_ORDER_HIDDEN)
 
 
 def test_the_work_order_form_asks_only_for_what_the_operator_knows():
+    """status (fixed to PROCESSING) and created_time (hidden) are not on the form."""
     # status is filled in as PROCESSING, created_time is the database's now().
     assert [col['name'] for col in work_order_form()] == ['id', 'product_model_id']
 
 
 def test_a_new_work_order_is_written_as_processing_with_no_timestamp():
+    """The insert carries status=PROCESSING and leaves created_time to the database."""
     # created_time is not in the statement at all, so the column default stamps the moment
     # the row is written rather than whatever clock the workstation happens to have.
     assert statement_with_fixed(work_order_form(), ['260010', '905021'], WORK_ORDER_FIXED) == (
@@ -49,6 +52,7 @@ def test_a_new_work_order_is_written_as_processing_with_no_timestamp():
 
 
 def test_nothing_fixed_or_hidden_leaves_the_form_untouched():
+    """With no fixed/hidden columns the form shows every column and appends nothing."""
     columns = [column('id', nullable=False), column('name')]
     assert editable_columns(columns, {}) == columns
     assert editable_columns(columns, {}, ()) == columns
@@ -57,6 +61,7 @@ def test_nothing_fixed_or_hidden_leaves_the_form_untouched():
 
 
 def test_the_employee_form_writes_the_identity_then_every_station_tick():
+    """The identity columns come first, then all six access flags in EMPLOYEE_STATIONS order."""
     # The three identity columns come first, the six access flags in the order the form
     # lists them, so a tick beside "Welding" is wd_access and nothing else.
     col_names, values = employee_row('E1042', '  Alice Lim ', True,
@@ -69,6 +74,7 @@ def test_the_employee_form_writes_the_identity_then_every_station_tick():
 
 
 def test_an_unticked_station_is_written_as_false_not_left_out():
+    """All six flags are always written; a station absent from the map is FALSE."""
     # Every flag is in the statement: a station nobody ticked is FALSE, so the row never
     # depends on a NULL meaning "not granted" to some station and "no opinion" to another.
     _, values = employee_row('E1', None, False, {})
@@ -79,6 +85,7 @@ def test_an_unticked_station_is_written_as_false_not_left_out():
 
 
 def test_an_employee_without_an_id_is_refused():
+    """An empty or blank employee ID raises ValueError instead of writing a row."""
     # employee.id is the primary key and NOT NULL: there is no row to write without it.
     for blank in ('', '   ', None):
         try:
@@ -90,6 +97,7 @@ def test_an_employee_without_an_id_is_refused():
 
 
 def test_an_empty_name_is_stored_as_null():
+    """A whitespace-only name is written as NULL rather than a blank string."""
     _, values = employee_row('E2', '   ', True, {})
     assert values[1] is None
 

@@ -90,6 +90,13 @@ class BPSAdapter:
     def __init__(self, device_slot: str, log_fn=None, interface: str = "pcan",
                  channel: str = "PCAN_USBBUS1", address: int = 0,
                  bitrate: int = 250000, timeout: float = 1.0):
+        """
+        Bind this adapter to one supply without opening anything yet.
+
+        `device_slot` is the step table's Device token (BPS-12, BPS-48) and is used
+        only in log messages; `address` is the supply's 0-7 CAN station id, taken
+        from the low three bits of the extended arbitration ids.
+        """
         self.device_slot = device_slot
         self._log = log_fn or (lambda _message: None)
         self.interface = interface
@@ -118,6 +125,7 @@ class BPSAdapter:
         self._log(f"[{self.device_slot}] BPS connected on {self.channel}")
 
     def close(self):
+        """Shut the CAN channel down and forget the bus handle."""
         if self._bus is not None:
             try:
                 self._bus.shutdown()
@@ -129,6 +137,7 @@ class BPSAdapter:
 
     @property
     def is_connected(self) -> bool:
+        """True while the CAN channel is open (the bus handle exists)."""
         return self._bus is not None
 
     def probe(self):
@@ -167,6 +176,8 @@ class BPSAdapter:
             payload += struct.pack('<B', int(value))
         else:
             payload += struct.pack('<H', int(value))
+        # Frame layout: the command code as a little-endian 16-bit word, then the
+        # value in as many bytes as the command's register is wide.
         message = can.Message(arbitration_id=MSGID_CONTROLLER_TO_BIC | self.address,
                               data=payload, is_extended_id=True)
         try:
@@ -194,6 +205,9 @@ class BPSAdapter:
                       f"error={exc}")
             return None
 
+        # A reply is the command code echoed in the first two bytes followed by the
+        # register's data; anything else on the bus (another supply's traffic, a
+        # different command's late answer) is skipped, not treated as the reply.
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             reply = self._bus.recv(timeout=0.1)

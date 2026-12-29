@@ -37,6 +37,7 @@ def select_steps(steps, expression: str) -> list:
 
 
 def _parse_step_number(token: str, text: str) -> int:
+    """One step number; `token` is kept only to name the whole expression in errors."""
     text = text.strip()
     if not text.isdigit():
         raise ValueError(f"Invalid step selection '{token}': '{text}' is not a step number")

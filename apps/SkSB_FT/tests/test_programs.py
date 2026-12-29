@@ -22,6 +22,7 @@ STEP_FOLDER = paths.app_dir() / "test_step"
 
 
 def shipped_programs():
+    """Every test_step.csv under test_step/<test type>/<model>/ in the app folder."""
     return sorted(STEP_FOLDER.glob("*/*/test_step.csv"))
 
 
@@ -32,6 +33,8 @@ def limits_beside(steps_path):
 
 
 class ShippedProgramTests(unittest.TestCase):
+    """The programs shipped in test_step/ load, have their limits and are runnable."""
+
     def test_every_program_loads(self):
         programs = shipped_programs()
         self.assertTrue(programs, "no step tables were found")
@@ -100,6 +103,7 @@ class DeviceDiscoveryTests(unittest.TestCase):
         self.manager_module = manager
 
     def type_for(self, **info):
+        """Ask the manager which type a port with this identification would be."""
         return self.manager_module.DeviceManager._type_for_port(info)
 
     def test_the_arduino_vendor_id_names_the_relay_controller(self):
@@ -142,6 +146,7 @@ class VisaTimeoutTests(unittest.TestCase):
         self.assertEqual(self.devices.VisaBackend.PROBE_TIMEOUT_MS, 1000)
 
     def test_set_timeout_reaches_the_open_resource(self):
+        # No VISA session here: the open resource is just an object with a timeout.
         backend = self.devices.VisaBackend("USB0::TEST::INSTR")
         backend._conn = SimpleNamespace(timeout=None)
 
@@ -157,6 +162,8 @@ class VisaTimeoutTests(unittest.TestCase):
         adapter = self.devices.DeviceAdapter("DMM1", "Rigol Technologies", "DM3058E", "SN")
         adapter._backend = backend
 
+        # Stand in for the instrument: record the timeout in force when the health
+        # check asks, and answer with an IDN string so the probe succeeds.
         def query(_data, delay=0.1):
             seen.append(backend._conn.timeout)
             return "Rigol Technologies,DM3058E,SN,1.0"

@@ -19,6 +19,7 @@ from engineer.widgets import ConnectionDialog, EngineerStepTable
 
 
 def _make_table(columns, widths=None):
+    """A read-only, row-selecting table with the given headers and column widths."""
     table = QTableWidget(0, len(columns))
     table.setHorizontalHeaderLabels(list(columns))
     table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -32,6 +33,7 @@ def _make_table(columns, widths=None):
 
 
 def _fill_table(table, rows):
+    """Replace the table's contents with `rows`, then fit the columns to the text."""
     table.setRowCount(0)
     table.setRowCount(len(rows))
     for row_index, values in enumerate(rows):
@@ -43,6 +45,7 @@ def _fill_table(table, rows):
 
 
 def _selected_first_value(table):
+    """The first column of the selected row, or None when nothing is selected."""
     rows = table.selectionModel().selectedRows() if table.selectionModel() else []
     if not rows:
         return None
@@ -55,6 +58,7 @@ class ConnectionPanel(QWidget):
     """Available ports and connected devices, as on the BTS Connection page."""
 
     def __init__(self, service, parent=None):
+        """Build the page and paint the tables from the service's current state."""
         super().__init__(parent)
         self.service = service
         self._build_ui()
@@ -64,6 +68,7 @@ class ConnectionPanel(QWidget):
         self._update_device_table()
 
     def _build_ui(self):
+        """Available ports on top, connected devices below, one button row each."""
         layout = QVBoxLayout(self)
 
         ports_group = QGroupBox("Available Ports")
@@ -106,25 +111,31 @@ class ConnectionPanel(QWidget):
         layout.addLayout(button_row)
 
     def _on_table_select(self):
+        """Disconnect stays greyed until a device row is selected."""
         self.disconnect_btn.setEnabled(bool(
             self.device_table.selectionModel().selectedRows()))
 
     def _on_refresh_ports(self):
+        """Ask the service to re-enumerate ports in the background."""
         self.service.refresh_ports_async()
 
     def _on_ports_changed(self):
+        """Background port scan finished: re-enable Auto Connect and repaint."""
         self.auto_connect_btn.setEnabled(True)
         self._update_port_table()
 
     def _on_devices_changed(self):
+        """A device was connected or dropped: re-enable Auto Connect and repaint."""
         self.auto_connect_btn.setEnabled(True)
         self._update_device_table()
 
     def _on_auto_connect(self):
+        """Grey the button so a second scan cannot be queued; the signal re-enables it."""
         self.auto_connect_btn.setEnabled(False)
         self.service.auto_connect_async()
 
     def _on_new_connection(self):
+        """Ask for the connection parameters, then hand them to the service."""
         available = self.service.available_ports()
         dialog = ConnectionDialog(self, available,
                                   next_name_fn=self.service.next_device_name)
@@ -134,6 +145,7 @@ class ConnectionPanel(QWidget):
         self.service.connect_device(name, code, port, params)
 
     def _on_disconnect(self):
+        """Drop the selected device; log a warning when nothing is selected."""
         name = _selected_first_value(self.device_table)
         if not name:
             self.service.log("[ConnectionPanel] Disconnect blocked: "
@@ -142,6 +154,11 @@ class ConnectionPanel(QWidget):
         self.service.disconnect_device(name)
 
     def _update_port_table(self):
+        """List every known port, with whatever identification we have for it.
+
+        A port that is already connected but no longer enumerated still appears, so a
+        device in use never vanishes from the list.
+        """
         available = self.service.available_ports()
         connected_ports = {}
         for value in self.service.connected_devices().values():
@@ -159,6 +176,7 @@ class ConnectionPanel(QWidget):
         _fill_table(self.port_table, rows)
 
     def _update_device_table(self):
+        """One row per connected device, sorted by name, with its parameters."""
         connected = self.service.connected_devices()
         rows = []
         for name in sorted(connected):
@@ -169,6 +187,7 @@ class ConnectionPanel(QWidget):
 
     @staticmethod
     def _format_params(device_info):
+        """One line of 'key=value' pairs: USB serial (or port) first, then params."""
         port = device_info.get("port")
         params = device_info.get("params", {}) or {}
         info = device_info.get("info", {}) or {}
@@ -186,6 +205,7 @@ class ConfigurationPanel(QWidget):
     """Test Step File selector, preview tables and Load Config."""
 
     def __init__(self, service, parent=None):
+        """Build the page and offer the programs the service currently sees."""
         super().__init__(parent)
         self.service = service
         self._build_ui()
@@ -193,6 +213,7 @@ class ConfigurationPanel(QWidget):
         self.refresh_config_list()
 
     def _build_ui(self):
+        """Two preview tables (steps and limits) above the selector bar."""
         layout = QVBoxLayout(self)
 
         steps_group = QGroupBox("Test Steps")
@@ -228,6 +249,7 @@ class ConfigurationPanel(QWidget):
         layout.addLayout(control_bar)
 
     def refresh_config_list(self):
+        """Re-scan the test_step tree and select the first program offered."""
         names = self.service.refresh_programs()
         self.config_combo.clear()
         self.config_combo.addItems(names)
@@ -235,6 +257,7 @@ class ConfigurationPanel(QWidget):
             self.config_combo.setCurrentIndex(0)
 
     def load_selected_config(self):
+        """Load the program in the combo so the Run page can use its steps."""
         name = self.config_combo.currentText().strip()
         if not name:
             self.service.log("[ConfigurationPanel] Load blocked: reason=no_selection",
@@ -247,6 +270,7 @@ class ConfigurationPanel(QWidget):
                              f"error={exc}", "ERROR", popup=True)
 
     def _on_config_selected(self, name=None):
+        """Picking a file only previews it; the label says it is not loaded yet."""
         name = (name if name is not None else self.config_combo.currentText()).strip()
         if not name:
             return
@@ -259,9 +283,11 @@ class ConfigurationPanel(QWidget):
         self._refresh_tables_from_preview(name, preview['steps'], preview['limits'])
 
     def _on_config_loaded(self, config_name):
+        """A program was loaded: redraw both tables from the loaded steps and limits."""
         self._refresh_tables(config_name)
 
     def _set_columns(self, table, columns, headings=None, widths=100):
+        """Replace a table's headers; headings default to the title-cased field names."""
         table.clear()
         table.setColumnCount(len(columns))
         table.setHorizontalHeaderLabels(
@@ -270,6 +296,7 @@ class ConfigurationPanel(QWidget):
             table.setColumnWidth(index, widths)
 
     def _refresh_tables(self, config_name):
+        """Show the loaded program's steps and limits with the fixed column layout."""
         steps = self.service.steps_snapshot()
         limits = self.service.limits_snapshot()
         columns = ["Step", "Device", "Action", "Command", "PassCriteria", "OnFail",
@@ -287,6 +314,7 @@ class ConfigurationPanel(QWidget):
         self.current_config_label.setStyleSheet("color: green;")
 
     def _refresh_tables_from_preview(self, config_name, steps, limits):
+        """Show a preview: one column per step attribute, the label left grey."""
         if steps:
             columns = list(vars(steps[0]).keys())
             self._set_columns(self.steps_table, columns, widths=100)
@@ -301,6 +329,7 @@ class ConfigurationPanel(QWidget):
         self.current_config_label.setStyleSheet("color: gray;")
 
     def _fill_limits(self, limits):
+        """Limits table: name, lower bound and upper bound; a missing bound is blank."""
         self._set_columns(self.limits_table,
                           ["Limit Name", "Min", "Max"], widths=120)
         rows = []
@@ -315,9 +344,13 @@ class RunPanel(QWidget):
     """Metadata fields, Test Control Panel and the live Test Steps table."""
 
     def __init__(self, service, parent=None):
+        """Build the page, wire the run signals and start the timestamp clock."""
         super().__init__(parent)
         self.service = service
+        # Steps whose OnDisplay flag is set: only these are added to the live table.
         self._display_step_numbers = set()
+        # Off until a program is loaded or a run starts, so steps that arrive
+        # before either are not silently filtered out.
         self._display_filter_enabled = False
         self._build_ui()
         service.run_started.connect(self._on_run_started)
@@ -332,6 +365,7 @@ class RunPanel(QWidget):
         self._update_timestamp()
 
     def _build_ui(self):
+        """Metadata fields, the control panel, the progress bar and the step table."""
         layout = QVBoxLayout(self)
 
         top = QHBoxLayout()
@@ -397,6 +431,7 @@ class RunPanel(QWidget):
         layout.addWidget(steps_group, 1)
 
     def _debug_start_step(self):
+        """The step Debug Mode should hold at; falls back to 1 on bad input."""
         text = (self.debug_start_edit.text() or "").strip()
         if text.isdigit() and int(text) >= 1:
             return int(text)
@@ -407,9 +442,11 @@ class RunPanel(QWidget):
         return 1
 
     def _on_start_test(self):
+        """Start Test: run every enabled step of the loaded program."""
         self._start_run()
 
     def _on_selective_run(self):
+        """Selective Run: run only the steps named in the expression box."""
         expression = (self.selective_edit.text() or "").strip()
         if not expression:
             self.service.log("[RunPanel] Selective run blocked: reason=no_selection",
@@ -418,6 +455,11 @@ class RunPanel(QWidget):
         self._start_run(expression)
 
     def _start_run(self, selection=None):
+        """Validate the request, build the metadata and hand the run to the service.
+
+        A selective run is checked here first so the operator gets an immediate popup
+        instead of a run that starts and fails on the first step.
+        """
         config_name = self.service.current_program
         if not config_name:
             self.service.log("[RunPanel] Start blocked: reason=no_config",
@@ -453,9 +495,11 @@ class RunPanel(QWidget):
             self.stop_btn.setEnabled(True)
 
     def _on_stop_test(self):
+        """Stop Test: ask the service to stop the run in progress."""
         self.service.stop_run()
 
     def _on_run_started(self, test_run):
+        """A run began: clear the page and learn which steps are allowed to show."""
         self._display_step_numbers = {step.step_number for step in test_run.steps
                                       if step.on_display}
         self._display_filter_enabled = True
@@ -463,10 +507,12 @@ class RunPanel(QWidget):
         self.progress.setValue(0)
 
     def _on_step_completed(self, step_result):
+        """Add one finished step to the live table unless its OnDisplay flag is off."""
         if (self._display_filter_enabled
                 and step_result.step_number not in self._display_step_numbers):
             return
         items = step_result.measurement_items
+        # Measurements are parallel lists; the units list may be shorter than the rest.
         values = step_result.measurement_values
         units = getattr(step_result, "measurement_units", [])
         if items and values:
@@ -497,9 +543,11 @@ class RunPanel(QWidget):
         ))
 
     def _on_progress(self, percent):
+        """Move the bar; the service has already clamped the percentage to 0-100."""
         self.progress.setValue(int(percent))
 
     def _on_test_completed(self, test_run):
+        """A run ended: re-enable the buttons and report the verdict."""
         run_status = test_run.metadata.get("RunStatus")
         overall = run_status if run_status else (
             "PASS" if test_run.overall_result else "FAIL")
@@ -509,6 +557,7 @@ class RunPanel(QWidget):
         QMessageBox.information(self, "Test Completed", f"Result: {overall}")
 
     def _on_config_loaded(self, _name):
+        """A program loaded: rebuild the display filter and empty the old step table."""
         steps = self.service.steps_snapshot()
         self._display_step_numbers = {step.step_number for step in steps
                                       if step.on_display}
@@ -516,6 +565,7 @@ class RunPanel(QWidget):
         self.step_table.clear_rows()
 
     def _update_timestamp(self):
+        """Keep the (read-only) Starting Timestamp field on the current time."""
         self.starting_timestamp_edit.setText(
             datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
 
@@ -526,12 +576,17 @@ class StatusPanel(QWidget):
     POLL_MS = 5000
 
     def __init__(self, service, parent=None):
+        """Build the pages and poll them every POLL_MS from the GUI thread."""
         super().__init__(parent)
         self.service = service
         self.bq_tables = {}
         self.fg_tables = {}
+        # The panel starts enabled so the first poll does not have to flip it;
+        # _set_panel_enabled only acts on a real change.
         self._panel_enabled = True
         self._build_ui()
+        # The decoder is given the service round-trips, not the device objects, so
+        # it never touches the instruments itself.
         self._decoder = StatusDecoder(self._read, self._write)
         self._timer = QTimer(self)
         self._timer.setInterval(self.POLL_MS)
@@ -539,6 +594,7 @@ class StatusPanel(QWidget):
         self._timer.start()
 
     def _build_ui(self):
+        """BQ and FG groups stacked vertically, each a notebook of section tables."""
         layout = QVBoxLayout(self)
 
         top_bar = QHBoxLayout()
@@ -566,6 +622,7 @@ class StatusPanel(QWidget):
         layout.addWidget(splitter, 1)
 
     def _build_section_notebook(self, notebook, store, sections):
+        """Create one tab per section and remember its table under the section key."""
         for section in sections:
             page = QWidget()
             page_layout = QVBoxLayout(page)
@@ -576,6 +633,7 @@ class StatusPanel(QWidget):
             store[section.key] = table
 
     def _set_rows(self, table, rows):
+        """Fill a section table with its (item, value, description) rows."""
         table.setRowCount(len(rows))
         for row_index, row in enumerate(rows):
             for column, value in enumerate(row):
@@ -584,6 +642,10 @@ class StatusPanel(QWidget):
                 table.setItem(row_index, column, item)
 
     def refresh_now(self):
+        """Read and decode every status register; skipped while a run owns the bus.
+
+        Never raises: a failed refresh is logged so the 5-second timer keeps going.
+        """
         try:
             if self.service.is_run_active():
                 return
@@ -603,12 +665,15 @@ class StatusPanel(QWidget):
             self.service.log(f"[StatusPanel] Refresh failed: error={exc}", "ERROR")
 
     def _read(self, unit, register, length=1, reg_bytes=1, byte_order="little"):
+        """ReadFn for the decoder: read through the service's MCP connection."""
         return self.service.read_mcp(unit, register, length, reg_bytes, byte_order)
 
     def _write(self, unit, register, data, reg_bytes=1, byte_order="little"):
+        """WriteFn for the decoder: needed for the FG MAC subcommands."""
         return self.service.write_mcp(unit, register, data, reg_bytes, byte_order)
 
     def _set_panel_enabled(self, enabled):
+        """Grey out (or re-enable) the Refresh button and every status table."""
         if self._panel_enabled == enabled:
             return
         self._panel_enabled = enabled
@@ -624,15 +689,20 @@ class ManualPanel(QWidget):
                     "LCD", "LCD_DATA", "GSC")
 
     def __init__(self, service, parent=None):
+        """Build the page and fill the device list from the service."""
         super().__init__(parent)
         self.service = service
+        # Device name -> device code (PSU, RLB, ...) for everything connected.
         self._device_types = {}
+        # Guards refresh_devices against re-entry: rebuilding the combo can emit a
+        # selection change, which would otherwise come straight back in here.
         self._refreshing = False
         self._build_ui()
         service.devices_changed.connect(self.refresh_devices)
         self.refresh_devices()
 
     def _build_ui(self):
+        """Device picker on top, per-type controls in the middle, result below."""
         layout = QVBoxLayout(self)
 
         top = QHBoxLayout()
@@ -659,6 +729,11 @@ class ManualPanel(QWidget):
         layout.addWidget(result_group, 1)
 
     def refresh_devices(self):
+        """Rebuild the device combo, keeping the previous pick when it is still there.
+
+        A connected device whose name matches no known code is left out: there is no
+        control page to show for it.
+        """
         if self._refreshing:
             return
         self._refreshing = True
@@ -688,6 +763,7 @@ class ManualPanel(QWidget):
             self._refreshing = False
 
     def _device_type_of(self, name):
+        """Device code guessed from the name prefix (PSU1 -> PSU); None if unknown."""
         upper = (name or "").upper()
         for code in self.DEVICE_CODES:
             if upper.startswith(code):
@@ -695,6 +771,7 @@ class ManualPanel(QWidget):
         return None
 
     def _on_device_selected(self, _text=None):
+        """Replace the control grid with the page for the selected device type."""
         self._clear_controls()
         name = self.device_combo.currentText()
         code = self._device_types.get(name)
@@ -708,6 +785,7 @@ class ManualPanel(QWidget):
             builder(name)
 
     def _clear_controls(self):
+        """Remove every widget from the control grid and schedule it for deletion."""
         while self.control_layout.count():
             item = self.control_layout.takeAt(0)
             widget = item.widget()
@@ -718,6 +796,7 @@ class ManualPanel(QWidget):
 
     @staticmethod
     def _delete_layout(layout):
+        """Recursive helper: clear a nested layout and delete the widgets inside it."""
         while layout.count():
             item = layout.takeAt(0)
             widget = item.widget()
@@ -727,9 +806,11 @@ class ManualPanel(QWidget):
                 ManualPanel._delete_layout(item.layout())
 
     def _adapter(self, name):
+        """The connection object for one device, as the service holds it."""
         return self.service.get_adapter(name)
 
     def _entry(self, label, default, row, col=0, width=10):
+        """Add a 'label + line edit' pair to the control grid and return the edit."""
         self.control_layout.addWidget(QLabel(label), row, col)
         edit = QLineEdit(str(default))
         edit.setFixedWidth(width * 12)
@@ -737,14 +818,21 @@ class ManualPanel(QWidget):
         return edit
 
     def _button(self, text, command, row, col, colspan=2):
+        """Add a button wired to `command` at (row, col), spanning `colspan` columns."""
         button = QPushButton(text)
         button.clicked.connect(command)
         self.control_layout.addWidget(button, row, col, 1, colspan)
 
     def _log_result(self, text):
+        """Append one line to the Result box on the page."""
         self.result_text.appendPlainText(text)
 
     def _run(self, name, action, fn):
+        """Run one manual action, show the value or the exception, and log both.
+
+        This is the wrapper every button uses so a device error never escapes into
+        the Qt event loop.
+        """
         try:
             value = fn()
             msg = f"[{name}] {action} -> {value}"
@@ -758,12 +846,15 @@ class ManualPanel(QWidget):
     # -- SCPI devices (PSU / ELD) --------------------------------------
 
     def _build_psu_controls(self, name):
+        """PSU page: voltage, current, OUTP on/off and the two measurements."""
         self._scpi_controls(name, output_cmd="OUTP", supports_voltage=True)
 
     def _build_eld_controls(self, name):
+        """ELD page: an electronic load has no setpoint voltage, and INP is its input."""
         self._scpi_controls(name, output_cmd="INP", supports_voltage=False)
 
     def _scpi_controls(self, name, output_cmd, supports_voltage):
+        """Shared SCPI form for PSU and ELD; the lambdas read the edits when clicked."""
         row = 0
         voltage_edit = None
         if supports_voltage:
@@ -802,15 +893,18 @@ class ManualPanel(QWidget):
         row += 1
 
     def _scpi_set(self, name, command):
+        """Send a SCPI command; a write that raises is caught by _run."""
         self._adapter(name).write(command)
         return "OK"
 
     def _scpi_query(self, name, command):
+        """Send a SCPI query and return the instrument's reply."""
         return self._adapter(name).query(command)
 
     # -- RMC (Arduino relay module controller) -------------------------
 
     def _build_rmc_controls(self, name):
+        """RMC page: temperature/status queries plus the per-channel relay switches."""
         row = 0
         self._button("Read Temperature",
                      lambda: self._run(name, "read temperature",
@@ -842,6 +936,7 @@ class ManualPanel(QWidget):
     # -- RLB (relay box) -----------------------------------------------
 
     def _build_rlb_controls(self, name):
+        """RLB page: one channel on/off with a readback, plus All OFF."""
         row = 0
         channel_edit = self._entry("Channel", "1", row)
         row += 1
@@ -865,6 +960,11 @@ class ManualPanel(QWidget):
         row += 1
 
     def _with_relay(self, name, fn):
+        """Run `fn` against the relay adapter, opening it first only when it is lazy.
+
+        A lazy relay keeps its port shut between operations, so a manual click has
+        to open it for the duration of the call and close it again afterwards.
+        """
         adapter = self._adapter(name)
         lazy = getattr(adapter, "lazy_per_step", False)
         if lazy:
@@ -876,6 +976,7 @@ class ManualPanel(QWidget):
                 adapter.close()
 
     def _rlb_set(self, name, channel_edit, on):
+        """Switch one channel and report the state read back, not the one requested."""
         channel = int(channel_edit.text())
         state = self._with_relay(
             name, lambda a: (a.set_channel(channel, on),
@@ -883,16 +984,19 @@ class ManualPanel(QWidget):
         return f"channel {channel} = {state}"
 
     def _rlb_read(self, name, channel_edit):
+        """Read one relay channel's state."""
         channel = int(channel_edit.text())
         return self._with_relay(name, lambda a: a.read_channel(channel))
 
     def _rlb_all(self, name, on):
+        """Switch every relay channel at once."""
         self._with_relay(name, lambda a: a.set_all(on))
         return "OK"
 
     # -- MCP (I2C) -----------------------------------------------------
 
     def _build_mcp_controls(self, name):
+        """MCP page: unit and register in hex, a length for reads, one data byte."""
         row = 0
         unit_edit = self._entry("Unit (0x..)", "0x08", row)
         reg_edit = self._entry("Register (0x..)", "0x00", row + 1)
@@ -913,12 +1017,14 @@ class ManualPanel(QWidget):
         row += 1
 
     def _mcp_read(self, name, unit_edit, reg_edit, length_edit):
+        """Read `length` bytes from the I2C unit's register (base 0: 0x.. allowed)."""
         unit = int(unit_edit.text(), 0)
         reg = int(reg_edit.text(), 0)
         length = int(length_edit.text())
         return self._adapter(name).read_register(unit, reg, length)
 
     def _mcp_write(self, name, unit_edit, reg_edit, data_edit):
+        """Write one byte to the I2C unit's register; reports OK or FAILED."""
         unit = int(unit_edit.text(), 0)
         reg = int(reg_edit.text(), 0)
         data = int(data_edit.text(), 0)
@@ -928,6 +1034,7 @@ class ManualPanel(QWidget):
     # -- BPS (CANbus) --------------------------------------------------
 
     def _build_bps_controls(self, name):
+        """BPS page: one command/value/byte-count form driving both write and read."""
         row = 0
         cmd_edit = self._entry("Cmd (0x..)", "0x0000", row)
         row += 1
@@ -948,6 +1055,11 @@ class ManualPanel(QWidget):
         row += 1
 
     def _with_bps(self, name, fn):
+        """Open the CAN channel, run one command on it, and always close it again.
+
+        The channel is held only for the duration of the command, the same way a
+        BPS step uses it, so it is not left open between clicks.
+        """
         adapter = self._adapter(name)
         adapter.open()
         try:
@@ -956,6 +1068,7 @@ class ManualPanel(QWidget):
             adapter.close()
 
     def _bps_write(self, name, cmd_edit, value_edit, bytes_edit):
+        """Send one command with its value and data-byte count."""
         cmd = int(cmd_edit.text(), 0)
         value = int(value_edit.text(), 0)
         data_bytes = int(bytes_edit.text())
@@ -963,6 +1076,7 @@ class ManualPanel(QWidget):
         return "OK"
 
     def _bps_read(self, name, cmd_edit, bytes_edit):
+        """Read `read bytes` back for one command."""
         cmd = int(cmd_edit.text(), 0)
         data_bytes = int(bytes_edit.text())
         return self._with_bps(name, lambda a: a.read_command(cmd, data_bytes))
@@ -975,6 +1089,7 @@ class HistoryPanel(QWidget):
                "StartingTimestamp", "Result", "CSVPath")
 
     def __init__(self, service, parent=None):
+        """Build the page and load the history file the service keeps."""
         super().__init__(parent)
         self.service = service
         self._build_ui()
@@ -982,6 +1097,7 @@ class HistoryPanel(QWidget):
         self.refresh()
 
     def _build_ui(self):
+        """The history table in a grouped box, with the Refresh button below it."""
         layout = QVBoxLayout(self)
         history_group = QGroupBox("Previous Test History")
         history_layout = QVBoxLayout(history_group)
@@ -993,6 +1109,7 @@ class HistoryPanel(QWidget):
         layout.addWidget(self.refresh_btn, 0, Qt.AlignHCenter)
 
     def refresh(self):
+        """Re-read history.csv; the CSVPath column is the file the run was saved to."""
         try:
             history = self.service.load_history()
         except Exception as exc:
@@ -1020,6 +1137,7 @@ class LogPanel(QWidget):
                "ERROR": QColor("red")}
 
     def __init__(self, service, parent=None):
+        """Build the read-only log view and subscribe it to the service's log signal."""
         super().__init__(parent)
         self.service = service
         layout = QVBoxLayout(self)
@@ -1030,6 +1148,7 @@ class LogPanel(QWidget):
         service.log_message.connect(self.append_log)
 
     def append_log(self, line, level="INFO"):
+        """Append one coloured line; the block only opens once text is already there."""
         cursor = self.log_text.textCursor()
         cursor.movePosition(QTextCursor.End)
         char_format = QTextCharFormat()

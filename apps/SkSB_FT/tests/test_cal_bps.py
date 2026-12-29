@@ -87,10 +87,13 @@ class FakeBPS:
 
 
 def bps_manager(bps):
+    """A FakeManager exposing one BPS supply under the token BPS-48."""
     return FakeManager(instruments={"BPS-48": bps}, types={"BPS-48": "BPS"})
 
 
 class BpsStepTests(unittest.TestCase):
+    """BPS_WRITE / BPS_READ: CAN frame contents and whether the channel is released."""
+
     def test_write_switches_the_supply_and_closes_the_channel(self):
         bps = FakeBPS()
         run = run_program(['1,1,BPS-48,BPS_WRITE,"0x0000,1,1",,,STOP,,0,1,On,Switch on'],
@@ -134,6 +137,7 @@ class FlashImageTests(unittest.TestCase):
     """FLASH_IMAGE reads its .fs files from config/flash_stream beside the exe."""
 
     def setUp(self):
+        # A throwaway app_dir holding config/flash_stream, so nothing real is read.
         self.app_dir = Path(tempfile.mkdtemp(prefix="sksb_ft_app_"))
         self.folder = self.app_dir / "config" / "flash_stream"
         self.folder.mkdir(parents=True)
@@ -142,6 +146,7 @@ class FlashImageTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def flash(self, name, text, registers=None):
+        """Write `text` to a .fs file in the flash folder and run FLASH_IMAGE on it."""
         (self.folder / name).write_text(text, encoding="utf-8")
         manager = FakeManager(mcp=FakeBQ(registers=registers))
         return run_program([f'1,1,MCP:0x08,FLASH_IMAGE,{name},,,STOP,,0,1,Flash,Flash'],
@@ -195,6 +200,8 @@ class FlashImageTests(unittest.TestCase):
 
 
 class BqFlagTests(unittest.TestCase):
+    """CHECK_PF / CHECK_SAFETY_x and MCP_WRITE_SUB against a fake BQ via the MCP."""
+
     def test_a_permanent_fail_flag_reads_its_own_bit(self):
         manager = FakeManager(mcp=FakeBQ(registers={(0x08, 0x0B): 0x01}))
         run = run_program(['1,1,MCP:0x08,CHECK_PF,SUV,,,STOP,==1,0,1,SUV,Check'],
@@ -237,6 +244,8 @@ class BqFlagTests(unittest.TestCase):
 
 
 class CalibrationTests(unittest.TestCase):
+    """The BQ calibration action family: what it writes and when it refuses to."""
+
     def test_board_offset_is_the_adc_average_times_the_offset_samples(self):
         mcp = FakeBQ(registers={(0x08, 0x43): 100, (0x08, 0x40): 2})
         with no_sleep():

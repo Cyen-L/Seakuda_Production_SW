@@ -10,6 +10,7 @@ from domain.limit import Limit
 
 @dataclass
 class TestStep:
+    """Single configurable step of a test plan (action, command, criteria and flow control)."""
     step_number: int
     enabled: bool
     device: str

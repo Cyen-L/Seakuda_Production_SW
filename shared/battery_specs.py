@@ -38,6 +38,7 @@ FIELDS = (
 # Fields that must be whole numbers; the rest are floats.
 INT_FIELDS = ("cell_count",)
 
+# Parsed specs, kept after the first successful load so the file is read once per process.
 _cache = None
 
 

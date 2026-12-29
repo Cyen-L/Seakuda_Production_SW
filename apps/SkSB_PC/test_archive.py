@@ -14,6 +14,8 @@ import archive  # noqa: E402
 
 
 class _TempResultDir:
+    """Context manager that redirects archive.paths.result_dir to a throwaway folder."""
+
     def __enter__(self):
         self.root = tempfile.mkdtemp()
         self.result = Path(self.root) / "result"
@@ -27,6 +29,7 @@ class _TempResultDir:
 
 
 def test_a_pair_pass_stores_raw_and_marked_with_both_serials():
+    """A two-pack pass names its archive pair after both serials, employee and check time."""
     with _TempResultDir() as folder:
         raw_path, marked_path = archive.archive_result(
             ("17000000000001", "17000000000002"), "E01", "2026-12-24 15:30:00",
@@ -49,6 +52,7 @@ def test_a_single_serial_pass_names_only_that_serial():
 
 
 def test_a_repeat_pass_gets_its_own_pair():
+    """Same serials and timestamp again adds a numeric suffix instead of overwriting."""
     with _TempResultDir():
         first = archive.archive_result(("S1",), "E01", "2026-12-24 15:30:00", b"a", b"b")
         second = archive.archive_result(("S1",), "E01", "2026-12-24 15:30:00", b"c", b"d")

@@ -7,12 +7,14 @@ class HoldTimer:
     """Counts continuous OK time; any not-OK sample resets the count."""
 
     def __init__(self, hold_seconds, clock=time.monotonic):
+        """`clock` is injectable so tests can drive the timer without sleeping."""
         self._hold_seconds = float(hold_seconds)
         self._clock = clock
         self._since = None
 
     @property
     def hold_seconds(self):
+        """The configured continuous-OK duration in seconds."""
         return self._hold_seconds
 
     @property
@@ -23,6 +25,7 @@ class HoldTimer:
         return self._clock() - self._since
 
     def reset(self):
+        """Forget the current hold so counting starts over."""
         self._since = None
 
     def update(self, is_ok):

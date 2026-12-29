@@ -1,3 +1,8 @@
+"""Entry point of the operator application (the Functional Test station).
+
+Starts the Qt application, shows MainWindow and returns the event loop's exit
+code; the window owns the station and its devices, main() only drives the loop.
+"""
 # main.py
 import atexit
 import sys
@@ -9,6 +14,7 @@ from main_window import MainWindow
 
 
 def main():
+    """Run the station's Qt event loop; returns the process exit code."""
     app = QApplication(sys.argv)
     app.setFont(QFont("Arial", 10))
 

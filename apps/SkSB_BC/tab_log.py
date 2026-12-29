@@ -1,3 +1,4 @@
+"""The Log tab: renders the station's activity log and appends new entries to it."""
 import csv
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget,
@@ -14,11 +15,13 @@ class LogTab(QWidget):
     MAX_ENTRIES = 2000
 
     def __init__(self):
+        """Build the tab and show the entries already in the log file."""
         super().__init__()
         self.init_ui()
         self.load_entries()
 
     def init_ui(self):
+        """Build the Clear button and the read-only log table."""
         layout = QVBoxLayout()
 
         # Clear button
@@ -66,6 +69,7 @@ class LogTab(QWidget):
             self._add_entry_to_table(entry)
 
     def _add_entry_to_table(self, entry):
+        """Append one entry at the bottom, dropping the oldest rows past MAX_ENTRIES."""
         row = self.table.rowCount()
         self.table.insertRow(row)
         for col, value in enumerate(entry):

@@ -27,11 +27,13 @@ class CellTracker:
         self._frame = 0
 
     def reset(self):
+        """Drop every track and rewind the frame counter."""
         self._tracks.clear()
         self._frame = 0
 
     @property
     def frame(self):
+        """Number of frames fed to update() since the last reset."""
         return self._frame
 
     def _spacing(self, cells):

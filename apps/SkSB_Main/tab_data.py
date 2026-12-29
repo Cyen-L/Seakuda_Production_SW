@@ -1,4 +1,12 @@
 # tab_data.py
+"""Generic table editor: the one page that shows any table of the database.
+
+DataTab pages through a table (PAGE_SIZE rows at a time), filters the page, exports it
+to CSV and offers Insert / Edit / Delete rows through InsertEditDialog, which picks a
+control per column type and a dropdown for each foreign key. The right-click menu adds
+the item-specific actions (Change Work Order, Delete Linked Unit, Trace this serial)
+and the composition table gets Replace Component. TablesTab hosts these pages.
+"""
 import csv
 import os
 from datetime import date, datetime
@@ -154,6 +162,7 @@ def statement_values(columns, texts):
 
 
 def identity_columns(columns):
+    """Names of the columns the database fills itself (GENERATED ... AS IDENTITY)."""
     return [col['name'] for col in columns if col['identity']]
 
 
@@ -167,6 +176,13 @@ class InsertEditDialog(QDialog):
 
     def __init__(self, table_name, columns, row_data=None, identity_cols=(),
                  parent=None, fk_map=None, defaults=None):
+        """Set up the form for one table row.
+
+        columns: get_column_info() entries, in table order. row_data: the current
+        values to prefill ("Edit Row"), or None for a new row ("Insert Row").
+        identity_cols: columns left to the database; fk_map: {column: (ref table,
+        ref column)} shown as dropdowns; defaults: values a new row starts with.
+        """
         super().__init__(parent)
         self.table_name = table_name
         self.columns = columns
@@ -179,6 +195,11 @@ class InsertEditDialog(QDialog):
         self.init_ui()
 
     def init_ui(self):
+        """Lay out one labelled control per column, in table order.
+
+        self.inputs keeps the widgets in the same order as self.columns so
+        get_values() can line the texts up with the columns again.
+        """
         layout = QVBoxLayout()
         form = QFormLayout()
         self.inputs = []
@@ -311,6 +332,11 @@ class InsertEditDialog(QDialog):
 
     @staticmethod
     def _fill_combo(combo, ref_table, ref_column, current):
+        """Fill a foreign-key dropdown and select `current`, keeping an unknown id.
+
+        A value that is no longer in the parent table (or is beyond the 1000-row cap)
+        is added as '<id>  (not found)' so an edit does not silently drop it.
+        """
         combo.clear()
         combo.addItem("(none)", None)
         for value, text in fetch_fk_options(ref_table, ref_column):
@@ -378,6 +404,7 @@ class ReplaceComponentDialog(QDialog):
     """Ask for the part that goes into the slot; the slot itself is shown, not edited."""
 
     def __init__(self, details, parent=None):
+        """details: the row from database.composition_details (unit, component, model)."""
         super().__init__(parent)
         self.details = details
         self.setWindowTitle("Replace Component")
@@ -406,11 +433,18 @@ class ReplaceComponentDialog(QDialog):
 
 
 class DataTab(QWidget):
+    """One table as a paged grid with edit controls and a filter box."""
+
     # Define log signal: category, event, details
     log_signal = pyqtSignal(str, str, str)
     trace_requested = pyqtSignal(str)   # a serial the Trace page should be opened for
 
     def __init__(self, table_name, parent=None):
+        """Build the page for `table_name` and load its first page.
+
+        The table's columns, primary key and foreign keys are read on the first
+        page load and cached (self._meta_loaded) until Refresh is pressed.
+        """
         super().__init__(parent)
         self.table_name = table_name
         self.col_names = []
@@ -428,6 +462,7 @@ class DataTab(QWidget):
         self.log_signal.emit("Table", "Loaded", f"Table '{table_name}' loaded")
 
     def init_ui(self):
+        """Lay out the button bar, the grid, the row-details pane and the shortcuts."""
         layout = QVBoxLayout()
 
         btn_layout = QHBoxLayout()
@@ -516,11 +551,13 @@ class DataTab(QWidget):
         self.refresh()
 
     def next_page(self):
+        """Step to the next PAGE_SIZE slice of rows, when there is one."""
         if self.row_offset + PAGE_SIZE < self.total_rows:
             self.row_offset += PAGE_SIZE
             self._load_page()
 
     def previous_page(self):
+        """Step back to the previous PAGE_SIZE slice of rows, when not on the first."""
         if self.row_offset >= PAGE_SIZE:
             self.row_offset -= PAGE_SIZE
             self._load_page()
@@ -682,6 +719,7 @@ class DataTab(QWidget):
             f"Table '{self.table_name}', row {found['row_number']} matches '{needle}'")
 
     def _focus_filter(self):
+        """Ctrl+F: put the cursor in the filter box with its text selected."""
         self.filter_edit.setFocus()
         self.filter_edit.selectAll()
 
@@ -705,6 +743,7 @@ class DataTab(QWidget):
         self.details.setPlainText('\n'.join(lines))
 
     def _show_table_menu(self, pos):
+        """Right-click menu on a row: copy, open Trace, and the actions of item/composition."""
         index = self.table.indexAt(pos)
         if not index.isValid():
             return
@@ -787,6 +826,7 @@ class DataTab(QWidget):
         return [(col, row[self.col_names.index(col)]) for col in self.pk_cols]
 
     def insert_row(self):
+        """Open the insert form and write the new row, then reload the page."""
         if not self.col_names:
             return
         dialog = InsertEditDialog(self.table_name, self.columns,
@@ -807,6 +847,11 @@ class DataTab(QWidget):
         self.refresh()
 
     def edit_row(self):
+        """Edit the selected row: identify it by its full primary key, update, log and reload.
+
+        The key comes from the fetched row (self.rows), not the grid text, and the
+        update is refused unless it matches exactly one row.
+        """
         if not self.pk_cols:
             self.log_signal.emit("Warning", "Edit rejected", f"Table '{self.table_name}' has no primary key")
             QMessageBox.warning(self, "Warning", "This table has no primary key, cannot edit.")
@@ -850,6 +895,7 @@ class DataTab(QWidget):
         self.refresh()
 
     def delete_row(self):
+        """Delete the selected row after a yes/no confirm; refused unless the key is unique."""
         if not self.pk_cols:
             self.log_signal.emit("Warning", "Delete rejected", f"Table '{self.table_name}' has no primary key")
             QMessageBox.warning(self, "Warning", "This table has no primary key, cannot delete.")

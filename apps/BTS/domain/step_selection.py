@@ -37,6 +37,7 @@ def select_steps(steps, expression: str) -> list:
 
 
 def _parse_step_number(token: str, text: str) -> int:
+    """Parse one positive step number from a selection token, raising ValueError if invalid."""
     text = text.strip()
     if not text.isdigit():
         raise ValueError(f"Invalid step selection '{token}': '{text}' is not a step number")

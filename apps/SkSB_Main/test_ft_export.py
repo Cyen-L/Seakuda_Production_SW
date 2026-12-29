@@ -40,17 +40,24 @@ STATION_MARKERS = (('BS', 'FROM bs_result'), ('PC', 'FROM pc_result'),
 
 
 class _FakeCursor:
+    """Answers each station query from the canned rows (a dict keyed by station, or
+    one plain list handed back for every query) and records the SQL sent."""
+
     def __init__(self, conn):
+        """Bind to the fake connection holding the canned rows."""
         self.conn = conn
         self.current = []
 
     def __enter__(self):
+        """Allow `with conn.cursor() as cur`."""
         return self
 
     def __exit__(self, *exc):
+        """Leave the `with` block without suppressing an exception."""
         return False
 
     def execute(self, sql, params=None):
+        """Record the SQL and pick the rows for the station named in the FROM clause."""
         self.conn.executed.append((' '.join(sql.split()), params))
         if isinstance(self.conn.rows, dict):
             self.current = []
@@ -62,25 +69,33 @@ class _FakeCursor:
             self.current = list(self.conn.rows)
 
     def fetchall(self):
+        """The rows selected for the last statement."""
         return self.current
 
 
 class _FakeConn:
+    """Fake connection that remembers every (sql, params) the export sent."""
+
     def __init__(self, rows=()):
+        """Hold either one row list or {station: rows} for per-station answers."""
         self.rows = dict(rows) if isinstance(rows, dict) else list(rows)
         self.executed = []
 
     def cursor(self):
+        """A cursor bound to this connection."""
         return _FakeCursor(self)
 
     def close(self):
+        """No-op: the fake connection holds no resource to release."""
         pass
 
 
 def _export(rows, base_dir, **filters):
+    """Run ft_export.export against a fake connection; returns (summary, fake conn)."""
     conn = _FakeConn(rows)
 
     def factory():
+        """Stand in for database.get_connection: always the same fake connection."""
         return conn
 
     ft_export.database.get_connection = factory
@@ -92,11 +107,13 @@ def _export(rows, base_dir, **filters):
 
 
 def _read(path):
+    """Read a CSV back as a list of rows (header first), as Excel would open it."""
     with Path(path).open(newline='', encoding='utf-8-sig') as handle:
         return list(csv.reader(handle))
 
 
 def test_one_folder_named_after_the_moment_of_the_export():
+    """The output folder carries the export moment, not the data's dates."""
     with tempfile.TemporaryDirectory() as tmp:
         summary, _ = _export([run_row()], tmp)
         expected = Path(tmp) / 'export_2026-12-07_14-30-12'
@@ -105,6 +122,7 @@ def test_one_folder_named_after_the_moment_of_the_export():
 
 
 def test_one_file_per_test_named_after_the_unit_and_when_it_ran():
+    """Two step rows of one run become one two-row CSV named serial + produced_time."""
     with tempfile.TemporaryDirectory() as tmp:
         summary, _ = _export([run_row(step=1), run_row(step=2)], tmp)
         names = sorted(p.name for p in (summary['folder'] / 'FT').iterdir())
@@ -115,6 +133,7 @@ def test_one_file_per_test_named_after_the_unit_and_when_it_ran():
 
 
 def test_a_retest_is_its_own_file():
+    """A second run with a later produced_time is a separate file, not extra rows."""
     rows = [run_row(step=1), run_row(step=2),
             run_row(produced=RETEST, step=1, tested=RETEST, step_result='FAIL')]
     with tempfile.TemporaryDirectory() as tmp:
@@ -134,6 +153,7 @@ def test_a_retest_is_its_own_file():
 
 
 def test_the_file_holds_only_the_step_columns():
+    """The FT header is FT_COLUMNS; serial and produced_time live in the file name."""
     with tempfile.TemporaryDirectory() as tmp:
         summary, _ = _export([run_row()], tmp)
         table = _read(summary['folder'] / 'FT' / f'{SERIAL}_2026-12-07_093957.csv')
@@ -149,6 +169,7 @@ def test_the_file_holds_only_the_step_columns():
 
 
 def test_nothing_chosen_sends_no_filter():
+    """With no filter chosen every parameter is None and the SQL has the guard clauses."""
     with tempfile.TemporaryDirectory() as tmp:
         _, conn = _export([run_row()], tmp)
     sql, params = conn.executed[0]
@@ -161,6 +182,7 @@ def test_nothing_chosen_sends_no_filter():
 
 
 def test_chosen_filters_reach_the_query():
+    """Every chosen filter (dates, work order, model, test type) is passed to the SQL."""
     with tempfile.TemporaryDirectory() as tmp:
         _, conn = _export([run_row()], tmp, start=date(2026, 12, 1),
                           end=date(2026, 12, 7), work_order_id='MRF-26-11-002',
@@ -173,6 +195,7 @@ def test_chosen_filters_reach_the_query():
 
 
 def test_a_serial_with_a_character_windows_refuses_still_gets_a_file():
+    """Illegal file-name characters in a serial are replaced, not allowed to fail the export."""
     with tempfile.TemporaryDirectory() as tmp:
         summary, _ = _export([run_row(serial='AB/CD:12')], tmp)
         names = [p.name for p in (summary['folder'] / 'FT').iterdir()]
@@ -181,6 +204,7 @@ def test_a_serial_with_a_character_windows_refuses_still_gets_a_file():
 
 
 def test_nothing_matching_writes_no_folder():
+    """An export that matched nothing raises and leaves no empty export_ folder behind."""
     with tempfile.TemporaryDirectory() as tmp:
         try:
             _export([], tmp)
@@ -193,6 +217,7 @@ def test_nothing_matching_writes_no_folder():
 
 
 def test_a_range_that_ends_before_it_starts_is_refused_before_connecting():
+    """A reversed date range raises ValueError and never touches the connection."""
     conn = _FakeConn([run_row()])
     ft_export.database.get_connection = lambda: conn
     try:
@@ -209,6 +234,7 @@ def test_a_range_that_ends_before_it_starts_is_refused_before_connecting():
 
 
 def test_a_row_that_does_not_fit_the_header_is_refused():
+    """A fetched row with the wrong number of values raises instead of writing a ragged CSV."""
     with tempfile.TemporaryDirectory() as tmp:
         short = run_row()[:-1]
         try:
@@ -220,6 +246,8 @@ def test_a_row_that_does_not_fit_the_header_is_refused():
 
 
 def test_bs_exports_one_row_per_cell_with_the_summary_repeated():
+    """BS writes one row per cell with the run summary on each; no cell arrays gives one
+    blank row carrying the summary."""
     bs_row = (SERIAL, PRODUCED, [3.29, 3.30], [0.015, 0.016],
               3.30, 3.29, 3.295, 0.01, 0.016, 0.015, 0.0155, 0.001)
     with tempfile.TemporaryDirectory() as tmp:
@@ -242,6 +270,7 @@ def test_bs_exports_one_row_per_cell_with_the_summary_repeated():
 
 
 def test_pc_exports_the_verdict_and_image_size():
+    """PC writes one row: FORCED when force_pass is set, otherwise PASS, plus image size."""
     with tempfile.TemporaryDirectory() as tmp:
         summary, _ = _export(
             {'PC': [(SERIAL, PRODUCED, True, 2048), (SERIAL, RETEST, False, 0)]},
@@ -254,6 +283,7 @@ def test_pc_exports_the_verdict_and_image_size():
 
 
 def test_wd_exports_the_weld_rows():
+    """WD writes one row per weld, all WD_COLUMNS wide, timestamps rendered locally."""
     wd_row = (SERIAL, PRODUCED, '01', 'A1', 1.0, 2.0, 3.0, 4.0, TESTED,
               'TYPE', 'STD', 'P1', 1.5, 1.4, 5.0, 4.9, 7.0, 0.8, 10.0, 12.0, 'OK')
     with tempfile.TemporaryDirectory() as tmp:
@@ -266,6 +296,7 @@ def test_wd_exports_the_weld_rows():
 
 
 def test_hp_exports_the_steps_as_pass_or_fail():
+    """HP writes one row per step with the boolean verdict rendered as PASS/FAIL."""
     hp_rows = [(SERIAL, PRODUCED, 1, 'ACW', 1.5, 5.0, 60.0, 0.12, True),
                (SERIAL, PRODUCED, 2, 'GB', 10.0, 100.0, 5.0, 200.0, False)]
     with tempfile.TemporaryDirectory() as tmp:
@@ -277,6 +308,7 @@ def test_hp_exports_the_steps_as_pass_or_fail():
 
 
 def test_several_stations_go_into_their_own_subfolders():
+    """One export call with two stations writes one subfolder per station under one folder."""
     rows = {'FT': [run_row()], 'HP': [(SERIAL, PRODUCED, 1, 'ACW', 1, 2, 3, 4, True)]}
     with tempfile.TemporaryDirectory() as tmp:
         summary, _ = _export(rows, tmp, stations=('FT', 'HP'))
@@ -288,6 +320,7 @@ def test_several_stations_go_into_their_own_subfolders():
 
 
 def test_no_station_or_an_unknown_one_is_refused():
+    """An empty station tuple and an unknown station name are both refused."""
     with tempfile.TemporaryDirectory() as tmp:
         for stations, expected in (((), 'at least one station'),
                                     (('XX',), 'unknown station')):

@@ -114,10 +114,12 @@ def _with_fake_serial(fake, work):
 
 
 def _sends(fake):
+    """The commands the fake port recorded as sent, in order (queries included)."""
     return [event[1] for event in fake.events if event[0] == 'send']
 
 
 def _thread(serial_port, timeout=5.0, runs=()):
+    """A TestThread wired to the given port stand-in; never started as a real thread."""
     thread = TestThread('COM3', 115200, 0.2, runs, timeout)
     thread.serial = serial_port
     return thread
@@ -153,6 +155,7 @@ def test_a_refused_write_stays_a_port_error():
 
 
 def test_a_query_is_counted_as_a_write_too():
+    """Queries go through _send as well, so a refused query names the command too."""
     assert "'MEASure?'" in _wrap(_thread(_RefusingPort()), 'MEASure?')
 
 

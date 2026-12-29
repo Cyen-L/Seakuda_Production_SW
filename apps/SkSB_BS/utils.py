@@ -1,3 +1,4 @@
+"""Shared constants and config.ini helpers for the BS battery sorting station."""
 # Import Libraries
 import configparser
 import os

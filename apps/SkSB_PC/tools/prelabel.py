@@ -33,6 +33,7 @@ EXPECTED_NAMES = {0: 'Positive', 1: 'Negative'}
 
 
 def parse_args(argv=None):
+    """Parse the command-line options for the prelabel tool."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--images', required=True, help='folder of exported .jpg files')
     parser.add_argument('--weights', default=None,
@@ -47,6 +48,7 @@ def parse_args(argv=None):
 
 
 def resolve_weights(given):
+    """The explicit --weights path, or the weight config.ini names when it is omitted."""
     if given:
         return Path(given)
     import config
@@ -54,6 +56,7 @@ def resolve_weights(given):
 
 
 def main(argv=None):
+    """Predict draft boxes per image, write YOLO label files and a review.csv to sort them."""
     args = parse_args(argv)
     from ultralytics import YOLO
 

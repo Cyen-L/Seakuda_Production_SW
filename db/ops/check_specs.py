@@ -34,6 +34,7 @@ from shared import battery_specs, release  # noqa: E402
 
 
 def connect():
+    """Connect to production_db: libpq env vars when PGPASSWORD is set, else SkSB_Main's config.ini."""
     import psycopg2
 
     if os.environ.get('PGPASSWORD'):
@@ -47,6 +48,7 @@ def connect():
 
 
 def check_specs(cur):
+    """Compare battery_spec.json with the database's battery models; return problem lines."""
     cur.execute("SELECT id, name FROM model WHERE kind = 'battery' ORDER BY id")
     rows = cur.fetchall()
     known = [model_id for model_id, _ in rows]
@@ -66,8 +68,11 @@ def check_specs(cur):
 
 
 def check_release(cur, station, config_path):
+    """Check one station's settings fingerprint against its revision ledger row; return problems."""
     cfg = configparser.ConfigParser()
     cfg.read(config_path, encoding='utf-8')
+    # Read the revision from config.ini's [app] section (either capitalisation, since
+    # older stations spell the section differently).
     ver = (cfg.get('app', 'revision', fallback='')
            or cfg.get('App', 'revision', fallback='')).strip()
     if not ver:
@@ -82,6 +87,7 @@ def check_release(cur, station, config_path):
 
 
 def main(argv=None):
+    """Run the requested checks and return the process exit code (0 ok, 1 problems)."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--station', help='bs / pc / wd / ft / hp')
     parser.add_argument('--config', help="that station's config.ini")

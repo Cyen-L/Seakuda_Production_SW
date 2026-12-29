@@ -13,6 +13,12 @@ from domain.limit import Limit
 
 
 def is_expression(criteria: str) -> bool:
+    """Return True when the criteria text is an inline interval expression.
+
+    Anything that looks like a comparator ("<=5"), a numeric range ("3-6") or
+    the word form ("3 to 6") is treated as an expression rather than a named
+    limit lookup.
+    """
     text = (criteria or "").strip()
     if not text:
         return False
@@ -30,6 +36,7 @@ def is_expression(criteria: str) -> bool:
 
 
 def parse_interval(expression: str):
+    """Parse a criteria expression into (lower, upper); a missing side is None."""
     lower, upper = None, None
     # Supports expressions such as ">10&<20", "=>3,=<6", "10-20", and "3 to 6".
     normalized = (expression or "").strip()
@@ -65,10 +72,12 @@ def parse_interval(expression: str):
 
 
 def normalize_limit_key(name: str) -> str:
+    """Lowercase a limit name and drop everything that is not alphanumeric."""
     return re.sub(r'[^a-z0-9]+', '', (name or '').strip().lower())
 
 
 def resolve_limit_by_name(limits: Dict[str, Limit], criteria_name: str) -> Optional[Limit]:
+    """Look up a named limit, matching on the exact key first and then on the normalized key."""
     if criteria_name in limits:
         return limits[criteria_name]
 

@@ -17,11 +17,14 @@ from typing import Any, Dict, List, Optional
 
 @dataclass
 class Limit:
+    """One named limit from limits.csv: an inclusive Min/Max window (either may be open)."""
+
     name: str
     min: Optional[float]
     max: Optional[float]
 
     def evaluate(self, value: float) -> bool:
+        """True when `value` lies inside the bounds that are set."""
         if self.min is not None and value < self.min:
             return False
         if self.max is not None and value > self.max:
@@ -30,6 +33,7 @@ class Limit:
 
 
 def is_expression(criteria: str) -> bool:
+    """True when a PassCriteria token is an inline comparison/range, not a limit name."""
     text = (criteria or "").strip()
     if not text:
         return False
@@ -47,6 +51,7 @@ def is_expression(criteria: str) -> bool:
 
 
 def parse_interval(expression: str):
+    """(lower, upper) bounds from an inline criteria expression, either side optional."""
     lower, upper = None, None
     # Supports expressions such as ">10&<20", "=>3,=<6", "10-20", and "3 to 6".
     normalized = (expression or "").strip()
@@ -80,10 +85,12 @@ def parse_interval(expression: str):
 
 
 def normalize_limit_key(name: str) -> str:
+    """Lower-case and drop everything but letters and digits, so 'VBUS_Min' == 'vbusmin'."""
     return re.sub(r'[^a-z0-9]+', '', (name or '').strip().lower())
 
 
 def resolve_limit_by_name(limits: Dict[str, Limit], criteria_name: str) -> Optional[Limit]:
+    """The Limit a criteria token names: exact key first, then normalized spelling."""
     if criteria_name in limits:
         return limits[criteria_name]
 
@@ -103,6 +110,8 @@ def resolve_limit_by_name(limits: Dict[str, Limit], criteria_name: str) -> Optio
 
 @dataclass
 class TestStep:
+    """One row of the step table: what to do on which device and how to judge it."""
+
     step_number: int
     enabled: bool
     device: str
@@ -296,6 +305,8 @@ class StepResult:
 
 @dataclass
 class TestRun:
+    """One execution of a program: the steps plus the result each step produced."""
+
     run_id: str
     metadata: dict       # ProductSerial, EmployeeID, ...
     start_time: datetime
@@ -305,5 +316,6 @@ class TestRun:
 
     @staticmethod
     def generate_run_id(now: Optional[datetime] = None) -> str:
+        """A unique run id: 'Test-YYYYMMDD-HHMMSS-ffffff' from the current (or given) time."""
         timestamp = now or datetime.now()
         return f"Test-{timestamp.strftime('%Y%m%d-%H%M%S-%f')}"

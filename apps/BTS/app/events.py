@@ -4,6 +4,7 @@
 import threading
 
 class EventBus:
+    """Thread-safe publish/subscribe hub used to decouple UI panels from services."""
 
     # Define event names as class attributes for consistency
     DEVICE_CONNECTED = "device.connected"
@@ -21,6 +22,7 @@ class EventBus:
     LOGGED_MESSAGE = "log.logged_message"
 
     def __init__(self):
+        """Create an empty handler registry guarded by a re-entrant lock."""
 
         # Initalize a handler dictionary to store event names and their corresponding handlers
         self._handlers = {}

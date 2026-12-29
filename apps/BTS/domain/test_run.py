@@ -11,6 +11,7 @@ from domain.test_step import TestStep
 
 @dataclass
 class TestRun:
+    """One execution of the configured steps, together with its collected results."""
     run_id: str
     metadata: dict       # ProductID, WorkOrder, ...
     start_time: datetime
@@ -20,5 +21,6 @@ class TestRun:
 
     @staticmethod
     def generate_run_id(now: datetime | None = None) -> str:
+        """Return a unique run identifier built from the timestamp (microsecond precision)."""
         timestamp = now or datetime.now()
         return f"Test-{timestamp.strftime('%Y%m%d-%H%M%S-%f')}"

@@ -182,6 +182,7 @@ def token_instance(token: str):
 
 
 def is_mcp_token(token: str) -> bool:
+    """True for an MCP2221 I2C bridge token ('MCP' or 'MCP:0x08')."""
     return (token or '').strip().upper().startswith("MCP")
 
 
@@ -205,6 +206,7 @@ class DeviceManager:
     """Owns the live connections and answers "is this device up?"."""
 
     def __init__(self, log_fn=None, bindings=None):
+        """Start with nothing connected; `bindings` are the [devices] lines."""
         self.log = log_fn or (lambda _message, _level="INFO": None)
         self.bindings = list(bindings or [])
         # The program's own devices.csv: token -> {'type', 'address', 'baud'}. It
@@ -385,6 +387,7 @@ class DeviceManager:
             return ""
 
     def _identify_visa_port(self, resource: str) -> dict:
+        """Ask a VISA resource who it is, with the short probe timeout."""
         info = {'port': resource, 'manufacturer': 'Unknown', 'model': 'Unknown',
                 'serial_number': 'Unknown'}
         resource_manager = self._resource_manager()
@@ -492,6 +495,7 @@ class DeviceManager:
     def _relay_adapter(self, name, port, params):
         """A relay board on a serial port speaks Modbus; the USB HID one is by serial."""
         def log_fn(message):
+            """Adapter log hook: prefix the adapter's lines with the Devices tag."""
             self.log(f"[Devices] {message}")
 
         channels = relay_channel_count(name, int(params.get('channels', 8)))
@@ -513,6 +517,7 @@ class DeviceManager:
         return self.connect_device(token, device_type, port)
 
     def disconnect_device(self, name: str):
+        """Close one connection and offer its port back to discovery."""
         if is_mcp_token(name):
             self.mcp.disable()
             self.log("[Devices] MCP disconnected", "INFO")
@@ -565,15 +570,18 @@ class DeviceManager:
         return None
 
     def get_adapter(self, token: str):
+        """The live adapter a step table token talks to, or None when it is not connected."""
         if is_mcp_token(token):
             return self.mcp
         name = self.resolve_step_device_name(token)
         return self.adapters.get(name) if name else None
 
     def connected_names(self) -> list:
+        """Every live connection name, sorted, with 'MCP' last when the bridge is enabled."""
         return sorted(self.adapters) + (["MCP"] if self.mcp.is_enabled() else [])
 
     def is_connected(self, token: str) -> bool:
+        """True when a step table token resolves to a connection that is up."""
         if is_mcp_token(token):
             return self.mcp.is_connected()
         name = self.resolve_step_device_name(token)
@@ -831,6 +839,11 @@ class DeviceManager:
 
     @staticmethod
     def _type_for_port(info: dict):
+        """The device type a port's identification names, or None when nothing matches.
+
+        Tried in order: the USB ids, then a vendor-only id rule (the Arduino relay
+        controller), then the manufacturer/model descriptor rules.
+        """
         identified = DeviceManager._type_from_vid_pid(info)
         if identified:
             return identified
@@ -867,6 +880,7 @@ class DeviceManager:
             return ()
 
     def _check_mcp_token(self, token):
+        """Verdict for an MCP token: the bridge is up, and the chip it names answers."""
         if not self.mcp.is_enabled():
             self.mcp.enable()
         if not self.mcp.is_connected() and not self.mcp.connect(force=False):
@@ -880,6 +894,7 @@ class DeviceManager:
         return False, f"no answer from chip 0x{address:02X}"
 
     def _check_instrument_token(self, token):
+        """Verdict for a serial/BPS token: probe the adapter, drop it when the probe fails."""
         name = self.resolve_step_device_name(token)
         adapter = self.adapters.get(name) if name else None
         if adapter is None:

@@ -17,7 +17,7 @@ class ConfigurationPanel:
     '''ConfigurationPanel class that defines the UI for managing application configurations'''
 
     def __init__(self, parent: ttk.Notebook, app: Application):
-
+        """Build the panel, subscribe to config events and list the available config files."""
         # Initialize the ConfigurationPanel
         self.app = app
         self.tab = ttk.Frame(parent)

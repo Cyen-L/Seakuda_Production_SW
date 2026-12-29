@@ -35,12 +35,14 @@ def _cfg(root):
 
 
 def _touch(path):
+    """Create an empty file (and its parent folders) at `path`."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, 'w', encoding='utf-8') as f:
         f.write('')
 
 
 def _days_ago(count):
+    """The name a day folder for `count` days before today would have."""
     return (datetime.now() - timedelta(days=count)).strftime('%Y_%m_%d')
 
 

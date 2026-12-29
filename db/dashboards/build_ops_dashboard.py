@@ -1,6 +1,20 @@
+"""Generate the Grafana "production_db - Ops" dashboard JSON, panel by panel.
+
+The dashboard watches the production server itself: backup freshness, disk and
+database health, how much each station writes and queries, and whether the hosts
+on the line answer ping. Panel definitions (positions, SQL and thresholds) live
+here in Python; running this script rewrites db/dashboards/grafana_ops_dashboard.json,
+which is then imported into Grafana. The SQL runs against production_db and reads
+the ops_* tables that the server-side collectors fill.
+
+Usage (from the repository root):
+
+    python db/dashboards/build_ops_dashboard.py
+"""
 import json
 import os
 
+# Grafana's datasource placeholder; the uid is remapped on import to the real one.
 DS = {"type": "postgres", "uid": "prod-db"}
 OUT = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
@@ -9,10 +23,12 @@ OUT = os.path.join(
 
 
 def steps(*items):
+    """Grafana threshold steps from (color, value) pairs; None means the lower bound."""
     return [{"color": c, "value": v} for c, v in items]
 
 
 def stat(pid, title, sql, x, y, w, h, unit="short", threshold=None, desc=""):
+    """A single-value stat panel coloured by thresholds, at grid position (x, y)."""
     return {
         "id": pid,
         "type": "stat",
@@ -39,6 +55,7 @@ def stat(pid, title, sql, x, y, w, h, unit="short", threshold=None, desc=""):
 
 
 def gauge(pid, title, sql, x, y, w, h, threshold=None, desc=""):
+    """A 0-100 percent gauge panel coloured by thresholds, at grid position (x, y)."""
     return {
         "id": pid,
         "type": "gauge",
@@ -72,6 +89,7 @@ def gauge(pid, title, sql, x, y, w, h, threshold=None, desc=""):
 
 
 def table(pid, title, sql, x, y, w, h, desc=""):
+    """A plain table panel showing the query's rows, at grid position (x, y)."""
     return {
         "id": pid,
         "type": "table",
@@ -86,6 +104,7 @@ def table(pid, title, sql, x, y, w, h, desc=""):
 
 
 def timeseries(pid, title, sql, x, y, w, h, draw="line", fill=10, desc=""):
+    """A time-series panel (line or bar, with fill opacity) at grid position (x, y)."""
     return {
         "id": pid,
         "type": "timeseries",
@@ -114,6 +133,7 @@ def timeseries(pid, title, sql, x, y, w, h, draw="line", fill=10, desc=""):
 
 
 def row(pid, title, y):
+    """A full-width collapsible section header row at vertical position y."""
     return {
         "id": pid,
         "type": "row",
@@ -124,6 +144,9 @@ def row(pid, title, y):
     }
 
 
+# Records written per hour, one series per station. BC has no result table of its own:
+# a finished product is registered as an item, so BC's writes are the product items
+# created in that window (model.kind = 'product').
 WRITES = """
 WITH w AS (
   SELECT 'BS' AS station, produced_time AS ts FROM bs_result
@@ -148,6 +171,9 @@ GROUP BY 1
 ORDER BY 1
 """
 
+# ops_query_calls holds a cumulative calls_read per station role from pg_stat_statements.
+# The LAG window turns that into the calls made between snapshots, so summing them per
+# hour gives an approximate read rate (never below 0 after a stats reset).
 CALLS = """
 WITH x AS (
   SELECT ts, station_id, calls_read,
@@ -172,6 +198,8 @@ GROUP BY 1
 ORDER BY 1
 """
 
+# Last-24h view of the same write counts, one row per station including zeroes, plus
+# how long ago each station last wrote (so a stopped station shows up).
 WRITES_TABLE = """
 WITH s(station) AS (VALUES ('BS'),('PC'),('WD'),('BC'),('FT'),('HP')),
 w AS (
@@ -194,6 +222,7 @@ GROUP BY s.station
 ORDER BY s.station
 """
 
+# Last-24h view of the query-call proxy, one row per station role.
 CALLS_TABLE = """
 WITH s(station_id) AS (VALUES ('BS'),('PC'),('WD'),('BC'),('FT'),('HP')),
 x AS (
@@ -219,6 +248,8 @@ LEFT JOIN agg a ON a.station_id = s.station_id
 ORDER BY s.station_id
 """
 
+# Panel layout is a 24-column grid; each panel's x/y/w/h places it directly, so moving
+# a panel means changing its coordinates here and regenerating the JSON.
 panels = [
     stat(
         1, "Latest dump age",
@@ -330,6 +361,7 @@ panels = [
     ),
 ]
 
+# Fixed uid so re-importing replaces the same dashboard instead of creating a copy.
 dashboard = {
     "annotations": {"list": []},
     "editable": True,
@@ -349,6 +381,7 @@ dashboard = {
     "weekStart": "",
 }
 
+# db/dashboards/ already exists in the repo; create it anyway for a fresh checkout.
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 with open(OUT, "w", encoding="utf-8") as f:
     json.dump(dashboard, f, indent=2, ensure_ascii=False)

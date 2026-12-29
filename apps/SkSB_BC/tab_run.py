@@ -59,9 +59,12 @@ def _on_screen_names(names):
 
 
 class RunTab(QWidget):
+    """The classic Run screen: one scan box that walks the unit serial, then its components."""
+
     log_signal = pyqtSignal(str, str, str)   # category, event, details
 
     def __init__(self, store):
+        """Wire the tab to the shared data store and start in the idle state."""
         super().__init__()
         self.store = store
         self.session = None        # AssemblySession for the unit being scanned
@@ -160,6 +163,7 @@ class RunTab(QWidget):
                                 self._employees_loaded, self._load_failed, parent=self)
 
     def _employees_loaded(self, rows):
+        """Fill the employee dropdown with (id, name) rows from the store."""
         self.employee_combo.clear()
         for emp_id, name in rows:
             self.employee_combo.addItem(name or emp_id, emp_id)
@@ -170,6 +174,7 @@ class RunTab(QWidget):
                                 self._catalogs_loaded, self._load_failed, parent=self)
 
     def _catalogs_loaded(self, catalogs):
+        """Keep the model catalogue and build the serial rules the scans are checked by."""
         self.known = catalogs['models']
         # The rule is a constant in shared/serials.py; this station may pin a length in its
         # own [serial] section, and from_settings lays that over the shared one.
@@ -177,6 +182,7 @@ class RunTab(QWidget):
         self.serials = SerialRules(prefix_length, lengths) if lengths else None
 
     def load_work_orders(self):
+        """Reload the model catalogue and the open work orders, dropping any unit in progress."""
         self.wo_combo.clear()
         self.session = None
         self.product_id = None
@@ -187,6 +193,7 @@ class RunTab(QWidget):
                                 self._work_orders_loaded, self._load_failed, parent=self)
 
     def _work_orders_loaded(self, rows):
+        """Fill the work order dropdown, with a blank first entry, and reset the screen."""
         self.wo_combo.blockSignals(True)
         self.wo_combo.clear()
         self.wo_combo.addItem("-- select a work order --", None)
@@ -198,6 +205,7 @@ class RunTab(QWidget):
         self.on_work_order_changed()
 
     def on_work_order_changed(self):
+        """A work order was picked or cleared: load its product BOM, or empty the screen."""
         data = self.wo_combo.currentData()
         self.session = None
         self.serial = None
@@ -216,6 +224,7 @@ class RunTab(QWidget):
                                 self._context_loaded, self._load_failed, parent=self)
 
     def _context_loaded(self, ctx):
+        """The product BOM arrived: build the session, the table, and ask for the unit serial."""
         self.bom_lines = ctx['lines']
         self.model_names = _on_screen_names(ctx['names'])
         self.session = AssemblySession(self.product_id, self.bom_lines)
@@ -274,6 +283,7 @@ class RunTab(QWidget):
 
     # ------------------------------ scanning ------------------------------
     def on_scan(self):
+        """Enter or OK: hand the code to the step the current state asks for, then clear the box."""
         text = self.scan_edit.text().strip()
         self.scan_edit.clear()
         if self.state == STATE_ASSEMBLY:
@@ -376,6 +386,7 @@ class RunTab(QWidget):
                                 self._load_failed, parent=self)
 
     def _component_checked(self, kind, model, code, status):
+        """Apply the database's answer: refuse a fitted part, and an unregistered non-part."""
         registered, fitted = status
         if fitted:
             self._warn(f"{code}: already fitted in another unit - "
@@ -387,6 +398,7 @@ class RunTab(QWidget):
         self._accept(kind, model, code)
 
     def _accept(self, kind, model, code):
+        """Record a checked component and submit as soon as the BOM is complete."""
         try:
             self.session.accept(kind, model, code)
         except ScanProblem as problem:
@@ -399,6 +411,7 @@ class RunTab(QWidget):
 
     # ------------------------------ submit ------------------------------
     def _submit(self):
+        """Resolve the registered items off the GUI thread, then write the unit."""
         self._set_state(STATE_SUBMITTING)
         components = self.session.components()
         registered = [ref for kind, _, ref in components if kind != serials.KIND_PART]
@@ -406,6 +419,7 @@ class RunTab(QWidget):
         produced_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
         def prepare():
+            """Runs off the GUI thread: resolve the item ids, then save the unit."""
             item_ids = self.store.resolve_items(registered)
             missing = [code for code in registered if code not in item_ids]
             if missing:
@@ -418,6 +432,7 @@ class RunTab(QWidget):
         tasks.run_in_background(prepare, self._submitted, self._submit_failed, parent=self)
 
     def _submitted(self, item_id):
+        """The transaction committed: log it and arm the screen for the next unit."""
         self.log_signal.emit("Write", "Assembly saved",
                              f"serial={self.serial} item={item_id}")
         self._say(f"Saved unit {self.serial} (item {item_id})")
@@ -427,6 +442,7 @@ class RunTab(QWidget):
         self._set_state(STATE_ASSEMBLY if self.session else STATE_IDLE)
 
     def _submit_failed(self, error):
+        """Report a failed save, keeping the scanned unit so it can be retried."""
         # Keep the scans so the operator can retry; Enter on the empty box re-saves.
         if not self.store.online:
             # The cable went mid-save. Park, and say so after the parking message so the
@@ -451,6 +467,7 @@ class RunTab(QWidget):
         self.message_box.appendPlainText(message)
 
     def _set_state(self, state):
+        """Switch the scan-box state: enable the inputs only while scanning, and show its prompt."""
         self.state = state
         ready = state in (STATE_ASSEMBLY, STATE_COMPONENT)
         self.scan_edit.setEnabled(ready)
@@ -499,9 +516,11 @@ class RunTab(QWidget):
                 self.bom_table.setItem(r, c, item)
 
     def _warn(self, message):
+        """Show a refused scan in the message box, log it, and put the cursor back in the box."""
         self._say(message)
         self.log_signal.emit("Warning", "Scan rejected", message)
         self.scan_edit.setFocus()
 
     def shutdown(self):
+        """Wait for any background call the tab started, before the window closes."""
         tasks.wait_for_tasks(self)

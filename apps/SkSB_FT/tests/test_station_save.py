@@ -31,6 +31,7 @@ VARIANT = {'test_type': 'functional', 'model': '905021', 'revision': '1'}
 
 
 def _step_result():
+    """One PASS step result, shaped like what the runner produces."""
     return SimpleNamespace(
         timestamp='2026-10-20 09:30:00', step_number=1, device='PSU1', action='SET',
         command='VOLT 3.3', result='PASS', measurement_items=['Voltage'],
@@ -40,6 +41,7 @@ def _step_result():
 
 
 def _run(item_id=42):
+    """One finished run; item_id=None stands for a run that resolved no unit."""
     return SimpleNamespace(
         metadata={'ItemId': item_id, 'EmployeeID': 'E1', 'ProductSerial': 'SN-1'},
         start_time=datetime(2026, 10, 20, 9, 30, 0),
@@ -58,6 +60,7 @@ def _run_now(call, on_success, on_error=None, parent=None):
 
 
 class StationSaveTests(unittest.TestCase):
+    """Result routing of Station._save_run: database, result/ archive and note."""
 
     @classmethod
     def setUpClass(cls):
@@ -65,6 +68,9 @@ class StationSaveTests(unittest.TestCase):
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
+        # Every file the station writes lands under the temp folder: both the data
+        # dir (upload queue) and the result dir (archive) are redirected, and the
+        # config lookups are patched so no config.ini or variant.ini is needed.
         self.root = Path(self._tmp.name)
         self._data_dir = offline.paths.data_dir
         self._result_dir = offline.paths.result_dir
@@ -141,6 +147,7 @@ class StationSaveTests(unittest.TestCase):
         assert self.saved[-1] == (False, 'no unit resolved - the run was not saved')
 
     def _bench_station(self):
+        """A station with the connection check off, i.e. bench mode (no database)."""
         with mock.patch.object(config, 'connection_check', return_value=False):
             station = Station()
         station.test_type = 'Functional'

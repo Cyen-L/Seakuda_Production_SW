@@ -1,3 +1,4 @@
+"""Entry point of the BS battery sorting station: checks config and data files, then opens the window."""
 # Main entry point for the PyQt5 application
 
 # Import libraries

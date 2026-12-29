@@ -11,6 +11,7 @@ import sys
 
 
 def main():
+    """Print the received arguments and exit with status 0 (PASS)."""
     print(f"example script ran with args: {sys.argv[1:]}")
     return 0
 

@@ -17,6 +17,7 @@ _TRUE_VALUES = ("TRUE", "T", "1", "YES")
 
 
 def _to_bool(value):
+    """Read a database boolean flag from the text form the query may return."""
     return str(value or "").strip().upper() in _TRUE_VALUES
 
 
@@ -28,12 +29,15 @@ def _active(value):
 
 
 class DataStore(QObject):
+    """Holds Online/Offline mode, the retry probe and every database call of the station."""
+
     RETRY_INTERVAL_MS = 60_000
 
     mode_changed = pyqtSignal(bool)       # True = online
     _mode_requested = pyqtSignal(bool)    # internal: hands the switch to the GUI thread
 
     def __init__(self, parent=None):
+        """Start offline; the first probe decides the real mode."""
         super().__init__(parent)
         self._online = False
         self._timer = QTimer(self)
@@ -43,6 +47,7 @@ class DataStore(QObject):
 
     @property
     def online(self):
+        """True while the database is reachable."""
         return self._online
 
     def start(self):
@@ -55,6 +60,7 @@ class DataStore(QObject):
         tasks.wait_for_tasks(self)
 
     def _probed(self, reachable):
+        """First probe finished: report the mode even when it is the initial offline one."""
         self._set_mode(reachable, force=True)
 
     def _set_mode(self, online, force=False):
@@ -66,6 +72,7 @@ class DataStore(QObject):
         self._mode_requested.emit(online)
 
     def _apply_mode(self, online):
+        """Runs on the GUI thread: start or stop the retry timer, then announce the mode."""
         if online:
             self._timer.stop()
         else:
@@ -78,6 +85,7 @@ class DataStore(QObject):
             tasks.run_in_background(database.ping, self._found, parent=self)
 
     def _found(self, reachable):
+        """A retry probe answered: go online only when it really reached the database."""
         if reachable:
             self._set_mode(True)
 
@@ -127,5 +135,6 @@ class DataStore(QObject):
 
     def save(self, employee_id, wo_id, product_model_id, product_serial, produced_time,
              components):
+        """Write the completed unit and its components in one transaction."""
         return self._guarded(database.save_assembly, employee_id, wo_id, product_model_id,
                              product_serial, produced_time, components)

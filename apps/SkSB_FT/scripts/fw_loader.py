@@ -64,6 +64,7 @@ VOLTAGE_RE = re.compile(r"Voltage\s*:\s*([\d.]+)\s*V")
 
 
 def find_cli():
+    """The STM32_Programmer_CLI path installed on this PC, or '' when there is none."""
     for path in CLI_CANDIDATES:
         if os.path.isfile(path):
             return path
@@ -105,6 +106,7 @@ def check_app(path):
 
 
 def _warn_low_voltage(text):
+    """Print a warning when the CLI reported a target voltage below MIN_VOLTAGE."""
     for match in VOLTAGE_RE.finditer(text):
         volts = float(match.group(1))
         if volts < MIN_VOLTAGE:
@@ -114,6 +116,7 @@ def _warn_low_voltage(text):
 
 
 def main(argv):
+    """Check the image, flash it at 0x08000000 and verify; returns the step's exit code."""
     app = _resolve(argv[0].strip() if argv and argv[0].strip() else DEFAULT_APP)
     if not app.is_file():
         print(f"app not found: {app}")

@@ -8,6 +8,7 @@ from tab_run import RunTab
 
 
 class MainWindow(QMainWindow):
+    """Owns the Run and Log tabs, mirrors run status in the status bar and starts the run tab."""
 
     def __init__(self):
         super().__init__()
@@ -21,6 +22,7 @@ class MainWindow(QMainWindow):
         self.run_tab.initialise()
 
     def init_ui(self):
+        """Create both tabs, connect their signals and show the status bar."""
         self.run_tab = RunTab()
         self.log_tab = LogTab()
         self.run_tab.log_signal.connect(self.log_tab.log)
@@ -38,5 +40,6 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(text)
 
     def closeEvent(self, event):
+        """Stop background work in the run tab before the window closes."""
         self.run_tab.shutdown()
         event.accept()

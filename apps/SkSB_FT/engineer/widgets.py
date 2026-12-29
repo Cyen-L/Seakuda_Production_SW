@@ -34,6 +34,7 @@ class EngineerStepTable(QTableWidget):
     }
 
     def __init__(self, parent=None):
+        """Empty table with the fixed column set and per-column widths below."""
         super().__init__(0, len(self.COLUMNS), parent)
         self.setHorizontalHeaderLabels(list(self.COLUMNS))
         self.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -46,9 +47,11 @@ class EngineerStepTable(QTableWidget):
                                                      QHeaderView.Fixed)
 
     def clear_rows(self):
+        """Drop every row; called when a new run starts or a program is loaded."""
         self.setRowCount(0)
 
     def add_row(self, values):
+        """Append one already-formatted row and colour it by its Result column."""
         row = self.rowCount()
         self.insertRow(row)
         for column, value in enumerate(values):
@@ -68,8 +71,16 @@ class EngineerStepTable(QTableWidget):
 class ConnectionDialog(QDialog):
     """New Connection dialog: the BTS labels and parameter form in PyQt5."""
 
+    # The form is rebuilt whenever the device type changes, so the dialog keeps
+    # the state the rebuild needs (edited name? which channels?) on itself.
+
     def __init__(self, parent, ports, next_name_fn=None,
                  usb_relay_serials_fn=None, bps_channels_fn=None):
+        """Build the form; `result` is (code, port, params, name) after Connect.
+
+        The three *_fn hooks exist so a test can supply the port list, the relay
+        serials and the CAN channels without touching real hardware.
+        """
         super().__init__(parent)
         self.result = None
         self._next_name_fn = next_name_fn or (lambda code, params=None: code)
@@ -97,6 +108,7 @@ class ConnectionDialog(QDialog):
         self._on_device_selected()
 
     def _build_ui(self):
+        """Device picker, editable name, an empty parameter group and the buttons."""
         layout = QVBoxLayout(self)
 
         type_row = QGridLayout()
@@ -131,15 +143,23 @@ class ConnectionDialog(QDialog):
         layout.addLayout(button_row)
 
     def _selected_code(self):
+        """The device code of the combo's current row; the first type if out of range."""
         idx = self.device_combo.currentIndex()
         if 0 <= idx < len(self._type_codes):
             return self._type_codes[idx]
         return self._type_codes[0]
 
     def _on_name_edited(self, _text=""):
+        """The operator typed a name: stop overwriting it when the type changes."""
         self._name_edited = True
 
     def _on_device_selected(self, _index=None):
+        """Rebuild the parameter form for the chosen type, keeping the name in step.
+
+        The parameters differ per device type, so the whole grid is thrown away and
+        built again. `_rebuilding` stops the combo signals fired while doing so from
+        re-entering this handler.
+        """
         if self._rebuilding:
             return
         self._rebuilding = True
@@ -230,6 +250,7 @@ class ConnectionDialog(QDialog):
             self._rebuilding = False
 
     def _clear_params(self):
+        """Drop every widget in the parameter grid and forget the saved references."""
         while self.param_layout.count():
             item = self.param_layout.takeAt(0)
             widget = item.widget()
@@ -239,6 +260,7 @@ class ConnectionDialog(QDialog):
         self._port_combo = None
 
     def _channels_value(self):
+        """The channels combo's current value, or None when there is no such widget."""
         widget = self._param_widgets.get("channels")
         if isinstance(widget, QComboBox):
             text = widget.currentText().strip()
@@ -247,6 +269,7 @@ class ConnectionDialog(QDialog):
 
     @staticmethod
     def _default_param(device_type, key):
+        """The declared default for one parameter of a device type, else None."""
         for param in device_type.params:
             if param.key == key:
                 return param.default
@@ -254,9 +277,15 @@ class ConnectionDialog(QDialog):
 
     @staticmethod
     def _is_arduino(info):
+        """True for a port whose USB vendor id says it is an Arduino board."""
         return info.get("vid") == ARDUINO_VID
 
     def _build_port_options(self, code):
+        """The port combo's display labels, with Arduino ports first for RMC.
+
+        Labels carry the model for readability; _port_name_map translates a label
+        back to the bare port name that gets connected.
+        """
         port_names = list(self._ports)
         if code == "RMC":
             arduino = [n for n in port_names
@@ -277,6 +306,7 @@ class ConnectionDialog(QDialog):
         return labels
 
     def _widget_text(self, widget):
+        """The typed value of any of the three parameter widget types."""
         if isinstance(widget, QLineEdit):
             return widget.text()
         if isinstance(widget, QComboBox):
@@ -286,6 +316,11 @@ class ConnectionDialog(QDialog):
         return None
 
     def _on_connect(self):
+        """Collect the form into `result` and accept; bad numbers fall back to defaults.
+
+        The 8-channel USB relay is addressed by its serial number rather than a COM
+        port, so in that case the combo's text is passed through untouched.
+        """
         code = self._selected_code()
         device_type = DEVICE_TYPES[code]
         is_usb_relay = (

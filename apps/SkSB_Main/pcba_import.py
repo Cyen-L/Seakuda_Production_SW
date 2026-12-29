@@ -66,6 +66,7 @@ def parse_file_name(path):
 
 
 def parse_timestamp(text):
+    """Parse a tester's timestamp into a datetime, trying each accepted layout."""
     text = str(text).strip()
     for fmt in TIMESTAMP_FORMATS:
         try:
@@ -76,6 +77,7 @@ def parse_timestamp(text):
 
 
 def empty_to_none(value):
+    """Strip text and store a blank cell as NULL, so the database sees 'field not filled'."""
     value = None if value is None else str(value).strip()
     return value if value else None
 

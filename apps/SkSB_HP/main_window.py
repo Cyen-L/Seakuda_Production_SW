@@ -1,4 +1,6 @@
 # main_window.py
+"""Top-level window of the HiPot station: owns the data store and the Run and Log tabs,
+and wires the store's mode changes and permanent upload alerts into the UI."""
 from PyQt5.QtWidgets import QApplication, QMainWindow, QTabWidget
 
 from tab_run import RunTab
@@ -11,7 +13,10 @@ PREFERRED_SIZE = (1200, 800)
 
 
 class MainWindow(QMainWindow):
+    """Main window: the Run tab (operator pass) and the Log tab (activity log)."""
+
     def __init__(self):
+        """Build the window, tabs and signal wiring, log the start and probe the database."""
         super().__init__()
         # Nothing here assumes a particular monitor: the window is opened
         # maximized, so the layout follows whatever screen the application runs

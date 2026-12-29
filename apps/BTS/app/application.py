@@ -20,6 +20,7 @@ from ui.main_window import MainWindow
 from ui.widgets.waiting_dialog import WaitingDialog
 
 class Application:
+    """Top-level composition root: builds services, wires events and drives the Tk UI loop."""
 
     # Rotate log.txt to log.txt.1 once it exceeds this size.
     MAX_LOG_BYTES = 5 * 1024 * 1024
@@ -126,11 +127,17 @@ class Application:
         self.log(error_msg, level="ERROR", popup=True)
 
     def _on_wait_status(self, status, action_name, criteria, current_value):
+        """Forward WAIT-step status updates to the UI thread (the dialog is Tk-bound)."""
         self.ui_thread_invoke(
             lambda: self._update_wait_dialog(status, action_name, criteria, current_value)
         )
 
     def _update_wait_dialog(self, status, action_name, criteria, current_value):
+        """Create, refresh or close the non-modal wait-status dialog for a WAIT step.
+
+        A "CLOSE" status tears down the dialog; any other status updates its message.
+        Runs on the UI thread.
+        """
         if status == "CLOSE":
             if self.wait_dialog:
                 self.wait_dialog.close()
@@ -189,6 +196,7 @@ class Application:
                 f.write(line + "\n")
 
     def _show_popup(self, level, message):
+        """Show a modal message box for the given log level (runs on the UI thread)."""
         from tkinter import messagebox
         if level == "ERROR":
             messagebox.showerror("Error", message)

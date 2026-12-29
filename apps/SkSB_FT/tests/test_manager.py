@@ -161,6 +161,7 @@ class _StubVisa:
 
 
 def _manager():
+    """A DeviceManager that logs nowhere, so a test never writes engineer.log."""
     return DeviceManager(log_fn=lambda *_args: None)
 
 
@@ -204,6 +205,7 @@ def test_a_silent_port_is_asked_again_on_the_next_pass():
 
 
 def test_a_different_instrument_on_the_same_port_is_asked_again():
+    """A different serial number on the same COM port is a different instrument."""
     with _Patched([_PortInfo("COM5", serial_number="A1")],
                   reply="Rigol Technologies,DM3058E,A1") as patched:
         devices = _manager()
@@ -216,6 +218,7 @@ def test_a_different_instrument_on_the_same_port_is_asked_again():
 
 
 def test_only_the_short_baud_list_is_swept():
+    """Probing tries two baud rates only, with a timeout short enough for a health check."""
     assert manager.PROBE_BAUDS == (9600, 115200)
     assert manager.IDENTIFY_TIMEOUT_SEC <= 0.2
 
@@ -239,6 +242,7 @@ def test_the_devices_are_asked_in_parallel():
 
 
 def test_a_probe_that_throws_is_a_device_that_is_missing():
+    """A probe that raises counts as missing, with the error text as the detail."""
     devices = _manager()
     devices.adapters["PSU1"] = _StubAdapter("PSU1")
     devices.types["PSU1"] = "PSU"
@@ -405,6 +409,7 @@ def test_a_relay_board_on_a_com_port_is_spoken_to_with_modbus():
 
 
 def test_a_modbus_relay_board_reads_and_writes_its_channels():
+    """ModbusRelayAdapter against a stubbed board: probe, set, read, all off, close."""
     original = devices_module.RelayBoard
     devices_module.RelayBoard = _StubRelayBoard
     try:
@@ -451,6 +456,7 @@ def test_a_program_devices_file_names_the_port():
 
 
 def test_a_token_the_program_does_not_mention_keeps_the_station_rule():
+    """With no devices.csv row for RLB1, the config.ini binding is what is connected."""
     devices = _manager()
     devices.bindings = [{'name': 'RLB', 'type': 'RLB', 'port': 'COM9', 'params': {}}]
     devices.declared = {'GSC': {'type': 'GSC', 'address': 'COM16', 'baud': None}}
@@ -462,6 +468,7 @@ def test_a_token_the_program_does_not_mention_keeps_the_station_rule():
 
 
 def test_a_declared_vid_pid_is_resolved_to_its_port():
+    """A devices.csv Address written as vid:pid is matched to the COM port it is on."""
     devices = _manager()
     devices.declared = {'DMM1': {'type': 'DMM', 'address': '1342:5123', 'baud': None}}
     calls = _patch_connect(devices)
@@ -530,6 +537,7 @@ def test_a_pinned_address_that_fails_is_not_replaced_by_discovery():
 
 
 def test_a_pinned_binding_that_fails_is_not_replaced_by_discovery():
+    """A config.ini pin that cannot connect is reported missing, not swapped for a COM14 found by id."""
     devices = _manager()
     devices.bindings = [{'name': 'RLB', 'type': 'RLB', 'port': 'COM9', 'params': {}}]
     calls = _patch_connect(devices, fail_ports={'COM9'})
@@ -542,6 +550,7 @@ def test_a_pinned_binding_that_fails_is_not_replaced_by_discovery():
 
 
 def test_describe_reports_where_each_part_came_from():
+    """describe(): (type, type source, address, address source) for devices.csv, config.ini and the name."""
     devices = _manager()
     devices.declared = {'RLB1': {'type': 'RLB', 'address': '1A86:55D3', 'baud': None}}
     devices.bindings = [{'name': 'GSC', 'type': 'GSC', 'port': 'COM16', 'params': {}}]
@@ -553,6 +562,7 @@ def test_describe_reports_where_each_part_came_from():
 
 
 def test_the_lcd_token_names_the_lcd_device_type():
+    """LCD tokens are a known type and one that is never sent an *IDN?."""
     assert manager.token_type("LCD") == "LCD"
     assert manager.token_type("LCD1") == "LCD"
     assert "LCD" in manager.DEVICE_TYPES
@@ -569,6 +579,7 @@ def test_the_lcd_data_token_names_the_data_channel():
 
 
 def test_the_general_serial_controller_is_a_known_type():
+    """GSC tokens are known, and like the LCD never interviewed."""
     assert manager.token_type("GSC") == "GSC"
     assert manager.token_type("GSC1") == "GSC"
     assert "GSC" in manager.DEVICE_TYPES
@@ -576,6 +587,7 @@ def test_the_general_serial_controller_is_a_known_type():
 
 
 def test_the_voltage_controller_is_recognised_by_its_usb_ids():
+    """303A:1001 (the ESP32-S3 board) auto-connects as a GSC."""
     assert manager.AUTO_CONNECT_VID_PID[(0x303A, 0x1001)] == ("GSC",)
 
 
@@ -1001,6 +1013,7 @@ def test_a_devices_line_declares_a_type_the_name_cannot():
 
 
 def test_a_bound_token_is_connected_on_its_own_port():
+    """A config.ini binding connects that token with its own port and parameters."""
     devices = _manager()
     devices.bindings = [{'name': 'OTH1', 'type': 'GSC', 'port': 'COM16',
                          'params': {'baudrate': 9600}}]

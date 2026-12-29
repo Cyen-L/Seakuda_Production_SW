@@ -22,6 +22,8 @@ from infrastructure.usb_relay8 import USBRelay8Adapter, list_usb_relay_devices
 
 
 class DeviceManager:
+    """Discover ports, connect/disconnect devices and own the per-device adapters."""
+
     # (manufacturer, model, device_type) pairs recognised by auto_connect().
     AUTO_CONNECT_RULES = (
         ("ITECH", "IT6154", "PSU"),
@@ -49,7 +51,7 @@ class DeviceManager:
     RLB32_PORT_MARKER = "CH343"
 
     def __init__(self, state: AppState, event_bus: EventBus, device_config_path: str):
-
+        """Load the known device list and create the empty adapter registry."""
         # Initialize the DeviceManager with references to the application state, event bus
         self.state = state
         self.event_bus = event_bus

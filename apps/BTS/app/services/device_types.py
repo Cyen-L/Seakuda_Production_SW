@@ -16,6 +16,7 @@ ARDUINO_VID = 0x2341
 
 @dataclass(frozen=True)
 class DeviceParam:
+    """Description of one configurable parameter of a device type."""
     key: str
     label: str
     default: object
@@ -23,10 +24,12 @@ class DeviceParam:
 
     @property
     def is_bool(self) -> bool:
+        """True when the parameter is a boolean toggle."""
         return isinstance(self.default, bool)
 
     @property
     def is_choice(self) -> bool:
+        """True when the parameter must be picked from a fixed set of choices."""
         return bool(self.choices)
 
     def parse(self, text: str):
@@ -42,6 +45,7 @@ class DeviceParam:
 
 @dataclass(frozen=True)
 class DeviceType:
+    """Static definition of a connectable device type (code, UI label, port need, params)."""
     code: str
     label: str
     needs_port: bool

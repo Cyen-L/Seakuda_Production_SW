@@ -23,6 +23,7 @@ class BIC2200:
     MSGID_BROADCAST = 0x000C03FF
 
     def __init__(self, channel='PCAN_USBBUS1', interface='pcan', address=0, bitrate=250000, timeout=1.0):
+        """Open the CAN bus and derive the device's extended TX/RX arbitration IDs."""
         self.address = address & 0x07
         self.timeout = timeout
         self.bus = can.interface.Bus(channel=channel, bustype=interface, bitrate=bitrate)
@@ -76,6 +77,7 @@ class BIC2200:
         return None
 
     def close(self):
+        """Shut down the CAN bus handle."""
         if self.bus:
             self.bus.shutdown()
 

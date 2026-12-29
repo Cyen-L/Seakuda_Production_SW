@@ -31,16 +31,20 @@ SYMBOL_MIN_SCALE = 0.5
 SYMBOL_MAX_SCALE = 2.0
 SYMBOL_SCALE_DIVISOR = 50.0  # cell box side in pixels that draws at scale 1.0
 
+# Expected polarity pattern per row, read left to right in the "forward" pack
+# orientation: a 28-cell pack is three rows of 10, 11 and 7 cells.
 EXPECTED_FORWARD = [
-    [SYMBOL_TO_CLASS[s] for s in "-+-+-+-+-+"],   # 10 颗
-    [SYMBOL_TO_CLASS[s] for s in "-+-+-+-+-+-"],  # 11 颗
-    [SYMBOL_TO_CLASS[s] for s in "++--++-"],      # 7 颗
+    [SYMBOL_TO_CLASS[s] for s in "-+-+-+-+-+"],   # 10 cells
+    [SYMBOL_TO_CLASS[s] for s in "-+-+-+-+-+-"],  # 11 cells
+    [SYMBOL_TO_CLASS[s] for s in "++--++-"],      # 7 cells
 ]
 
+# The same pack flipped 180 degrees: the rows appear bottom-up and each row
+# reads right-to-left.
 EXPECTED_REVERSED = [
-    list(reversed(EXPECTED_FORWARD[2])),  # 7 颗
-    list(reversed(EXPECTED_FORWARD[1])),  # 11 颗
-    list(reversed(EXPECTED_FORWARD[0])),  # 10 颗
+    list(reversed(EXPECTED_FORWARD[2])),  # 7 cells
+    list(reversed(EXPECTED_FORWARD[1])),  # 11 cells
+    list(reversed(EXPECTED_FORWARD[0])),  # 10 cells
 ]
 
 
@@ -51,16 +55,19 @@ def group_into_row_robust(detections, n_cols=3):
 
     pts = np.array([[d['x'], d['y']] for d in detections])
 
-    # 1. 用 PCA 找电芯分布的主方向（列的走向）
+    # 1. Find the main directions of the cell cloud with PCA: main_dir runs
+    #    along the rows (roughly horizontal), perp_dir across them (roughly
+    #    vertical).
     centered = pts - pts.mean(axis=0)
     _, _, vh = np.linalg.svd(centered, full_matrices=False)
-    main_dir = vh[0]      # 列的方向（大致水平）
-    perp_dir = vh[1]      # 垂直于列的方向（大致竖直）
+    main_dir = vh[0]      # along the rows (roughly horizontal)
+    perp_dir = vh[1]      # across the rows (roughly vertical)
 
-    # 2. 把所有点投影到 perp_dir 上
+    # 2. Project every point onto perp_dir; cells of the same row land close
+    #    together and the gaps between rows become the largest jumps.
     proj = centered @ perp_dir
 
-    # 3. 在投影值上做间隔切分
+    # 3. Split the projected values at the (n_cols - 1) largest gaps.
     order = np.argsort(proj)
     sorted_proj = proj[order]
     gaps = np.diff(sorted_proj)
@@ -73,7 +80,8 @@ def group_into_row_robust(detections, n_cols=3):
         start = idx + 1
     rows.append([detections[i] for i in order[start:]])
 
-    # 4. 每行内按沿列方向的位置排序，并强制从左到右
+    # 4. Sort each row by its position along the row axis and force a
+    #    left-to-right order, so the polarity pattern can be compared by index.
     for row in rows:
         row_pts = np.array([[d['x'], d['y']] for d in row])
         proj_along = (row_pts - pts.mean(axis=0)) @ main_dir
@@ -86,6 +94,7 @@ def group_into_row_robust(detections, n_cols=3):
 
 
 def detect_orientation(columns):
+    """'forward' / 'reversed' from the row sizes, or None when they match neither layout."""
     counts = [len(col) for col in columns]
     if counts == [10, 11, 7]:
         return 'forward'
@@ -104,7 +113,7 @@ def split_packs_by_gap(detections, n_packs):
     ys = np.array([d['y'] for d in sorted_dets])
     gaps = np.diff(ys)
 
-    # 找最大的 (n_packs - 1) 个间隔
+    # Find the largest (n_packs - 1) gaps; the packs sit one above the other.
     split_idx = np.sort(np.argsort(gaps)[-(n_packs - 1):])
 
     packs = []
@@ -126,7 +135,7 @@ def check_layout(rows, expected_forward, expected_reversed):
     expected = expected_forward if orientation == 'forward' else expected_reversed
 
     errors = []
-    bad_cells = []  # 出错电芯的 (x, y)
+    bad_cells = []  # (x, y) of each cell whose polarity does not match
 
     for i, (row, exp_pat) in enumerate(zip(rows, expected)):
         row_name = f"Row {i + 1}"

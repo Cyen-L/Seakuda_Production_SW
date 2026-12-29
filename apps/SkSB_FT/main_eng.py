@@ -1,3 +1,8 @@
+"""Entry point of the engineer application (the engineer package, no database).
+
+Starts EngineerWindow, which edits the step tables and instruments directly; unlike
+the operator station it never touches the database.
+"""
 # main_eng.py - the engineer package entry point (no database)
 import atexit
 import sys
@@ -9,6 +14,7 @@ from engineer.window import EngineerWindow
 
 
 def main():
+    """Run the engineer Qt event loop; returns the process exit code."""
     app = QApplication(sys.argv)
     app.setFont(QFont("Arial", 10))
 

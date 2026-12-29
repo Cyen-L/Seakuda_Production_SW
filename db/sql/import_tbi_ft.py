@@ -150,6 +150,7 @@ def resolve_items(cur, runs):
 
 
 def import_runs(csv_root, dry_run=False):
+    """Import the folder's runs, skipping ones already present with the same test_type."""
     runs = read_runs(csv_root)
     conn = connect()
     try:

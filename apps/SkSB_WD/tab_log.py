@@ -20,6 +20,7 @@ class LogTab(QWidget):
         self.init_ui()
 
     def init_ui(self):
+        """Build the read-only log view and the Clear/Export buttons."""
         root = QVBoxLayout(self)
         root.setContentsMargins(12, 12, 12, 12)
 
@@ -58,6 +59,7 @@ class LogTab(QWidget):
         sb.setValue(sb.maximum())
 
     def on_save_log(self):
+        """Ask for a file name and write the visible log text to it."""
         path, _ = QFileDialog.getSaveFileName(
             self, 'Export Log',
             os.path.join(BASE_DIR, f'log_{datetime.now():%Y%m%d_%H%M%S}.txt'),

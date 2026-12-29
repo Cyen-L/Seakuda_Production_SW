@@ -13,12 +13,14 @@ from app.events import EventBus
 from app.services import expression_evaluator as expr
 
 class MCPService:
+    """Own the MCP2221 handle, its background reconnect monitor and cached I2C slave handles."""
     CONNECT_RETRIES = 3
     CONNECT_COOLDOWN_SEC = 3.0
     AUTO_RECONNECT_INTERVAL_SEC = 3.0
     TARGET_ADDRESSES = (0x55, 0x08)
 
     def __init__(self, state, event_bus):
+        """Create an idle MCP service (nothing is opened until enable() is called)."""
         self.state = state
         self.event_bus = event_bus
         self.mcp = None
@@ -36,18 +38,22 @@ class MCPService:
         self._target_presence = {address: False for address in self.TARGET_ADDRESSES}
 
     def is_enabled(self) -> bool:
+        """Return True once the service has been enabled (monitor allowed to run)."""
         with self._connect_lock:
             return self._enabled
 
     def is_connected(self) -> bool:
+        """Return True when enabled and an MCP2221 handle is currently open."""
         with self._connect_lock:
             return self._enabled and self.mcp is not None
 
     def get_status(self) -> str:
+        """Return the UI-facing connection status string (Disconnected/Scanning/Connected)."""
         with self._connect_lock:
             return self._status
 
     def get_target_presence(self) -> dict[int, bool]:
+        """Return a copy of the last probe result per known I2C target address."""
         with self._connect_lock:
             return dict(self._target_presence)
 
@@ -100,6 +106,7 @@ class MCPService:
             return None
 
     def _set_status(self, status: str):
+        """Update the status string and emit MCP_STATUS_CHANGED only on an actual change."""
         with self._connect_lock:
             if self._status == status:
                 return
@@ -210,6 +217,11 @@ class MCPService:
         return self.enable(interval_sec)
 
     def _monitor_connection(self, interval_sec: float):
+        """Background loop: keep the MCP2221 connected and probe targets between test runs.
+
+        Skips hardware I/O while a test run is active so the monitor does not
+        contend with steps using the same bus.
+        """
         try:
             while not self._auto_reconnect_stop.is_set():
                 if not self.is_enabled():
@@ -283,6 +295,7 @@ class MCPService:
             self.event_bus.emit(EventBus.LOG_MESSAGE, f"[MCPService] I2C targets: {targets}", "INFO")
 
     def _ensure_connected(self) -> bool:
+        """Return True if the chip is open, trying one (cooldown-respecting) connect if not."""
         if not self.is_enabled():
             return False
         return self.is_connected() or self.connect(force=False)

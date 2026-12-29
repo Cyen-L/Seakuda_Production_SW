@@ -1,4 +1,5 @@
 # main_window.py
+"""Main window of the BC assembly station: the Run and Log tabs plus the Online/Offline mode."""
 from PyQt5.QtWidgets import QApplication, QMainWindow, QTabWidget
 
 import config
@@ -24,7 +25,10 @@ RUN_TABS = {
 
 
 class MainWindow(QMainWindow):
+    """Owns the tabs, the data store and the window title that reports the link state."""
+
     def __init__(self):
+        """Build the tabs for the configured UI mode and start the database probe."""
         super().__init__()
         mode = config.ui_mode()
         # Nothing here assumes a particular monitor: the window is opened

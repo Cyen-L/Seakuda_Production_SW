@@ -43,14 +43,17 @@ class _TempApp(unittest.TestCase):
         self._temp.cleanup()
 
     def write_variant(self, **build_section):
+        """Write a variant.ini with the given [build] keys, e.g. model=... ."""
         lines = ["[build]"]
         lines += [f"{key} = {value}" for key, value in build_section.items()]
         config.VARIANT_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     def write_config(self, *sections):
+        """Write a config.ini from raw section strings (each already has its header)."""
         config.CONFIG_FILE.write_text("\n".join(sections) + "\n", encoding="utf-8")
 
     def write_step_table(self, relative_path, rows=("1,1,,SLEEP,0.01,,,RUN,,0,1,,",)):
+        """Write a minimal step table with the standard header at `relative_path`."""
         path = self.root / relative_path
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
@@ -61,6 +64,8 @@ class _TempApp(unittest.TestCase):
 
 
 class ProgramPathTests(_TempApp):
+    """variant.ini -> steps file, limits file and test type resolution."""
+
     def test_a_flat_step_table_is_found_by_model(self):
         self.write_step_table("test_step/functional/905021.csv")
         self.write_variant(model="905021", test_type="functional")
@@ -216,6 +221,7 @@ class DeviceFileTests(_TempApp):
     """The optional devices.csv: this program's own rules, over the station's."""
 
     def write_devices(self, rows):
+        """Write a devices.csv for the PCBA 410028 program and return its path."""
         path = self.root / "test_step" / "PCBA" / "410028" / "devices.csv"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("Device,Type,Address,Baud\n" + "\n".join(rows) + "\n",
@@ -299,6 +305,7 @@ class VisualCheckPictureTests(_TempApp):
     """A picture a step names sits beside its step table."""
 
     def runner_for(self, program):
+        """A TestRunner with no devices but an active run naming `program`."""
         runner = TestRunner(
             device_manager=None,
             log_fn=lambda *_args: None,
@@ -345,6 +352,7 @@ class HealthCheckIntervalTests(_TempApp):
     """`[ui] health_check_seconds`: the Connection panel's own rhythm."""
 
     def write_ui(self, lines):
+        """Write a config.ini holding nothing but the given [ui] lines."""
         config.CONFIG_FILE.write_text("[ui]\n" + "\n".join(lines) + "\n",
                                       encoding="utf-8")
 

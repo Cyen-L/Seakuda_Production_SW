@@ -18,6 +18,7 @@ from engineer.window import EngineerWindow  # noqa: E402
 
 
 class EngineerWindowTests(unittest.TestCase):
+    """The engineer window's pages, as a BTS engineer would look for them."""
 
     @classmethod
     def setUpClass(cls):
@@ -26,6 +27,8 @@ class EngineerWindowTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
+        # Results in a temp folder and no device bindings from the real config.ini;
+        # the window is shown so its widgets have laid themselves out.
         self._result_dir = paths.result_dir
         paths.result_dir = lambda: self.root / 'result'
         self._patch = mock.patch.object(config, 'load_device_bindings',
@@ -44,12 +47,14 @@ class EngineerWindowTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_page_order_matches_bts(self):
+        """The tab order is the BTS one, so a BTS engineer finds each page where expected."""
         tabs = [self.window.tabs.tabText(i)
                 for i in range(self.window.tabs.count())]
         self.assertEqual(tabs, ["Connection", "Configuration", "Run", "Status",
                                 "Manual", "History", "Log"])
 
     def test_configuration_page_previews_and_loads_programs(self):
+        """Picking a file previews it (grey label); Load Config makes it current (green)."""
         panel = self.window.configuration_panel
         self.assertGreater(panel.config_combo.count(), 0)
         name = panel.config_combo.currentText()
@@ -86,6 +91,7 @@ class EngineerWindowTests(unittest.TestCase):
             self.assertIn(expected, labels)
 
     def test_manual_page_builds_psu_controls(self):
+        """A connected PSU1 produces the PSU control buttons on the Manual page."""
         panel = self.window.manual_panel
         with mock.patch.object(
                 self.window.service, 'connected_devices',

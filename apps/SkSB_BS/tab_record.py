@@ -1,3 +1,4 @@
+"""The Record tab: start a cell-by-cell battery test, watch it run and persist the result."""
 # Import libraries
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QGridLayout,
                              QGroupBox, QLabel, QLineEdit, QPushButton,
@@ -14,10 +15,12 @@ from utils import revision as configured_revision
 class RefreshableComboBox(QComboBox):
     """ComboBox that refreshes its items before showing the popup."""
     def __init__(self, refresh_func=None, parent=None):
+        """Store the callback that reloads the items each time the dropdown opens."""
         super().__init__(parent)
         self._refresh_func = refresh_func
 
     def showPopup(self):
+        """Reload the items before showing the popup, so a cached list is never stale."""
         if self._refresh_func is not None:
             self._refresh_func()
         super().showPopup()
@@ -31,6 +34,7 @@ class RecordTab(QWidget):
     activity_occurred = pyqtSignal(str, str)
 
     def __init__(self, store):
+        """Build the tab, start the clock and load the employees and work orders."""
         super().__init__()
 
         # Offline-first data layer, shared with the main window's sync timers.
@@ -67,6 +71,7 @@ class RecordTab(QWidget):
 
     # ---------------------------- UI Setup ----------------------------
     def init_ui(self):
+        """Build the Test Information form and the Test Control panel with its progress grid."""
         layout = QVBoxLayout()
 
         # Top panel: Test Information
@@ -218,10 +223,12 @@ class RecordTab(QWidget):
 
     # ------------------------ UI Updates ------------------------------
     def update_time_display(self):
+        """Refresh the clock field once a second."""
         now = QDateTime.currentDateTime()
         self.time_display.setText(now.toString("yyyy-MM-dd HH:mm:ss"))
 
     def update_status(self, connected, msg):
+        """Follow the device link; losing it mid-test stops the test and tells the operator."""
         self.connected = connected
         if not connected and self.test_running:
             self.on_stop("Connection lost")
@@ -234,6 +241,7 @@ class RecordTab(QWidget):
             self.resistance_display.setText("0.000 Ω")
 
     def update_data(self, voltage, resistance):
+        """Show one reading, and feed it to the running session to get its next actions."""
         self.current_voltage = voltage
         self.current_resistance = resistance
         if abs(voltage) > 1e10 or abs(resistance) > 1e10:
@@ -246,6 +254,7 @@ class RecordTab(QWidget):
             self.apply_actions(self.session.feed(voltage, resistance))
 
     def set_status(self, text, color="black"):
+        """Show the big operator status line in the given colour."""
         self.status_big_label.setText(text)
         self.status_big_label.setStyleSheet(f"font-size: 16pt; font-weight: bold; color: {color};")
 
@@ -295,6 +304,7 @@ class RecordTab(QWidget):
         return f"Cell {number}", "black"
 
     def on_start(self):
+        """Validate the form and the scanned serial, then start the cell-by-cell test."""
 
         if not self.connected:
             self.activity_occurred.emit("Test start rejected", "Device not connected.")
@@ -409,6 +419,7 @@ class RecordTab(QWidget):
 
     # ---------- Progress Bars ----------
     def delete_progress_bars(self):
+        """Remove every cell progress bar and shrink the scroll area back to idle height."""
         for bar in self.progress_bars:
             self.scroll_layout.removeWidget(bar)
             bar.deleteLater()
@@ -417,6 +428,7 @@ class RecordTab(QWidget):
         self.scroll_area.setMinimumHeight(0)
 
     def create_progress_bars(self, total_cells):
+        """Build one vertical progress bar per cell, laid out 14 to a row."""
         self.delete_progress_bars()
 
         for i in range(total_cells):
@@ -431,6 +443,7 @@ class RecordTab(QWidget):
             """)
             bar.setFixedWidth(71)
             bar.setFixedHeight(200)
+            # 14 bars per grid row, so a 16-cell pack wraps onto a second row.
             row = i // 14
             col = i % 14
             self.scroll_layout.addWidget(bar, row, col)
@@ -441,6 +454,7 @@ class RecordTab(QWidget):
             self.scroll_widget.sizeHint().height() + 2 * self.scroll_area.frameWidth())
 
     def update_progress_bar(self, index, status, value=0):
+        """Repaint one cell's bar to the given fill and waiting/testing/pass colour."""
         if index >= len(self.progress_bars):
             return
         bar = self.progress_bars[index]
@@ -454,6 +468,7 @@ class RecordTab(QWidget):
         bar.update()
 
     def finish_test(self):
+        """Re-enable the form, judge PASS/FAIL, persist the result and report how it was saved."""
         self.test_running = False
         self.start_btn.setEnabled(True)
         self.stop_btn.setEnabled(False)
@@ -550,6 +565,7 @@ class RecordTab(QWidget):
         self.serial_edit.selectAll()
 
     def on_stop(self, reason=None):
+        """Abort the running test (Stop button or lost connection) and discard its readings."""
         if self.test_running:
             self.test_running = False
             self.start_btn.setEnabled(True)

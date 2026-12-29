@@ -26,43 +26,52 @@ def _refused(code, kinds=None):
 
 
 def test_a_16_digit_part_serial_is_a_part():
+    """The 16-digit length identifies a raw part, and the prefix its model."""
     assert RULES.classify(PART, KNOWN) == (KIND_PART, '410025')
 
 
 def test_a_14_digit_battery_serial_is_a_battery():
+    """The 14-digit length identifies a battery, and the prefix its model."""
     assert RULES.classify(BATTERY, KNOWN) == (KIND_BATTERY, '170000')
 
 
 def test_a_20_digit_product_serial_is_a_product():
+    """The 20-digit length identifies an assembled product."""
     assert RULES.classify(PRODUCT, KNOWN) == (KIND_PRODUCT, '905051')
 
 
 def test_the_model_is_the_first_configured_digits():
+    """model_of() slices the configured prefix length off the serial."""
     assert RULES.model_of(PRODUCT) == '905051'
     assert SerialRules(4, {KIND_PRODUCT: 20}).model_of(PRODUCT) == '9050'
 
 
 def test_a_product_serial_of_the_wrong_length_is_refused():
+    """A code whose prefix is a known product must also have the product's length."""
     reason = _refused('905051' + '1' * 10)          # a product, but 16 digits
     assert 'is a product' in reason and '20 digits' in reason
 
 
 def test_a_part_serial_of_the_wrong_length_is_refused():
+    """A code whose prefix is a known part must also have the part's length."""
     reason = _refused('410025' + '1' * 14)          # a part, but 20 digits
     assert 'is a part' in reason and '16 digits' in reason
 
 
 def test_a_model_in_no_catalogue_is_refused():
+    """A correctly shaped serial whose prefix names no known model is still refused."""
     reason = _refused('999999' + '1' * 8)           # 14 digits: a battery, but not a known one
     assert '999999' in reason and 'not a known battery' in reason
 
 
 def test_a_code_that_is_not_digits_is_refused():
+    """Serials are digits only."""
     reason = _refused('4100252610000A')
     assert 'digits only' in reason
 
 
 def test_a_part_is_refused_where_a_product_is_expected():
+    """Restricting the kinds a caller asks for excludes every other kind."""
     reason = _refused(PART, kinds=(KIND_PRODUCT,))
     assert 'a product serial has 20 digits' in reason
 

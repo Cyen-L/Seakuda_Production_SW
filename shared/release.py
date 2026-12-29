@@ -138,6 +138,7 @@ def _redact(lines):
 
 
 def _file_digest(path):
+    """sha256 hex of a file's bytes, or None when it cannot be read (e.g. absent)."""
     try:
         with open(path, 'rb') as f:
             return hashlib.sha256(f.read()).hexdigest()

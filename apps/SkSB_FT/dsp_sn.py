@@ -212,6 +212,7 @@ def _read_ups(adapter, address):
 
 
 def _read_word(adapter, address, command):
+    """One little-endian 16-bit register from the DSP, or None when it does not answer."""
     data = adapter.read_bytes(address, command, 2)
     if data is None or len(data) < 2:
         return None

@@ -21,10 +21,11 @@ from ui.panels.manual import ManualPanel
 from ui.panels.status import StatusPanel
 
 class MainWindow:
+    """Root Tk notebook window that hosts every application panel as a tab."""
 
     # Initialize the main GUI window
     def __init__(self, root: tk.Tk, app: Application):
-
+        """Create the notebook and build all panels in tab order."""
         # Initialize the main window with the root Tk instance and a reference to the Application for accessing state and services
         self.root = root
         self.app = app
@@ -55,10 +56,12 @@ class MainWindow:
         self.notebook.add(self.log_panel.tab, text="Log")
     
     def _build_menu(self):
+        """Attach an (empty) menu bar to the root window."""
         menubar = tk.Menu(self.root)
         self.root.config(menu=menubar)
-        
+
     @staticmethod
     def show_error(title: str, message: str):
+        """Show a modal error message box."""
         from tkinter import messagebox
         messagebox.showerror(title, message)

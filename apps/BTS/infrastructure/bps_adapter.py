@@ -18,6 +18,7 @@ class BPSAdapter:
         bitrate: int = 250000,
         timeout: float = 1.0,
     ):
+        """Store the CAN connection settings; open() creates the underlying BIC2200."""
         self.device_slot = device_slot
         self._log = log_fn
         self._interface = interface
@@ -28,6 +29,7 @@ class BPSAdapter:
         self._bic = None
 
     def open(self):
+        """Open the CAN bus and create the BIC2200 protocol driver."""
         self._bic = BIC2200(
             channel=self._channel,
             interface=self._interface,
@@ -39,12 +41,14 @@ class BPSAdapter:
             self._log(f"[{self.device_slot}] BPS connected on {self._channel}")
 
     def close(self):
+        """Close the CAN bus and drop the BIC2200 handle."""
         if self._bic:
             self._bic.close()
             self._bic = None
 
     @property
     def is_connected(self) -> bool:
+        """True while the CAN bus handle is open."""
         return self._bic is not None
 
     def write_command(self, cmd_code: int, value: int, data_bytes: int = 2):

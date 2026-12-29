@@ -58,11 +58,13 @@ def _when_by(when, who):
 
 
 def _registered(when, who):
+    """'registered 2026-10-07 11:21 by Alice' (or just 'registered' with no time)."""
     text = _when_by(when, who)
     return f'registered {text}' if text else 'registered'
 
 
 def _installed(when, who):
+    """'installed 2026-10-07 11:21 by Alice' for a component's composition row."""
     text = _when_by(when, who)
     return f'installed {text}' if text else 'installed'
 
@@ -95,6 +97,7 @@ def _verdict(passed):
 # --------------------------------------------------------------------------- #
 
 def work_order_node(work_order_id, model_id, name, status):
+    """Root row for one work order; info carries its status."""
     return {'kind': NODE_WORK_ORDER, 'type': 'Work order',
             'model': model_id or '', 'name': name or '',
             'serial': work_order_id, 'info': status or '',
@@ -145,6 +148,7 @@ def item_node(item_id, serial, model_id, name, kind, info, nested=False):
 
 
 def result_node(station, result_id, serial, info, expandable, **extra):
+    """Row for one station result; **extra carries anything the tab needs (image_size)."""
     node = {'kind': NODE_RESULT, 'type': station, 'model': '', 'name': '',
             'serial': serial, 'info': info, 'station': station,
             'result_id': result_id, 'serial_key': serial,
@@ -170,6 +174,10 @@ def node_key(node):
 
 
 def detail_node(type_label, serial, info, image_result_id=None):
+    """Leaf row: one BS cell, weld, FT/HP step, or the PC image entry.
+
+    image_result_id is set on the PC image row so a double-click can open the picture.
+    """
     node = {'kind': NODE_DETAIL, 'type': type_label, 'model': '', 'name': '',
             'serial': serial, 'info': info, 'expandable': False}
     if image_result_id is not None:
@@ -205,6 +213,8 @@ def load_children(node, queries):
 
 
 def _work_order_children(node, queries):
+    """A work order's own unfitted items, then the 'Assembled in ...' rows for items
+    that were moved into units of another work order."""
     rows = queries.fetch_work_order_units(node['work_order_id'], MAX_CHILDREN + 1)
     # The kind comes from the model, not from the row being under a work order: a
     # battery BS registered against it must expand as a battery, not as a unit.
@@ -232,6 +242,8 @@ def _transfer_nodes(work_order_id, rows):
 
 
 def _unbuilt_children(queries):
+    """Children of the '(not built into a unit)' group: items with no work order
+    and no live parent."""
     rows = queries.fetch_unbuilt_items(MAX_CHILDREN + 1)
     children = [item_node(item_id, serial, model_id, name, kind,
                           _registered(when, who))
@@ -251,6 +263,8 @@ def _transfer_children(node):
 
 
 def _item_children(node, queries):
+    """Children of an item: a product lists its fitted components then its own test
+    results, a battery its BS/PC/WD results, a part its FT runs."""
     children = []
     if node['item_kind'] == KIND_PRODUCT:
         for item_id, kind, model_id, name, serial, when, who in \
@@ -333,6 +347,8 @@ def _hp_results(serial, queries):
 
 
 def _result_children(node, queries):
+    """Children of a station result: one row per BS cell, WD weld, FT/HP step, or the
+    single image row of a PC check."""
     station = node['station']
     if station == 'BS':
         row = queries.fetch_bs_cells(node['result_id'])
@@ -376,15 +392,18 @@ def _result_children(node, queries):
 
 
 def _weld_info(location, result, peak, resistance, x, y, z, r):
+    """One weld detail row: location, result, peak current, resistance and coordinates."""
     text = ' '.join(part for part in (location, result) if part)
     return (f'{text} peak {_num(peak)} kA, {_num(resistance)} mohm '
             f'at ({_num(x)}, {_num(y)}, {_num(z)}, {_num(r)})')
 
 
 def _ft_info(device, action, result):
+    """One FT step row: the device, what it did and the step's verdict."""
     return ' '.join(str(part) for part in (device, action, result) if part)
 
 
 def _hp_info(kind, set_value, measured, test_time, passed):
+    """One HP step row: test kind, set and measured value, test time and verdict."""
     return (f'{kind}: set {_num(set_value)}, measured {_num(measured)}, '
             f'{_num(test_time)} s, {_verdict(passed)}')

@@ -1,4 +1,11 @@
 # ./domain/step_result.py
+"""Result record emitted for each executed test step.
+
+A StepResult captures what a single test step did (device, action, command),
+the raw response, the PASS/FAIL verdict with its explanation and any extracted
+numeric measurements with their resolved limits. It is plain data shared by the
+test runner, persistence and the UI history/report views.
+"""
 
 from dataclasses import dataclass, field
 from typing import List, Optional, Dict, Any

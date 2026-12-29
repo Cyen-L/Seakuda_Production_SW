@@ -20,6 +20,7 @@ OPEN_WORK_ORDER_STATUSES = ('PENDING', 'PROCESSING')
 
 
 def get_connection(timeout=CONNECT_TIMEOUT):
+    """Open a connection to the station's database, with the station timezone applied."""
     cfg = load_config()
     return psycopg2.connect(
         host=cfg['host'],

@@ -18,4 +18,5 @@ class ActivityLogger(_ActivityLogger):
     """Activity log written under the application's data/ folder."""
 
     def __init__(self):
+        """Open (or create) data/activity_log.csv through the shared CSV logger."""
         super().__init__(LOG_FILE)

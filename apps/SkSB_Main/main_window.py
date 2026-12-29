@@ -1,4 +1,10 @@
 # main_window.py
+"""Main window of the Production DB Manager: the tab bar and the shared status bar.
+
+Owns the tabs (Create, Trace, Work Order, Tables, Tools, Log), wires their log signals
+into the Log tab and the status bar, and remembers the window geometry and last tab
+between runs.
+"""
 from datetime import datetime
 
 from PyQt5.QtCore import QSettings
@@ -18,7 +24,10 @@ GEOMETRY_KEY = 'window/geometry'
 LAST_TAB_KEY = 'window/last_tab'
 
 class MainWindow(QMainWindow):
+    """The application window; one tab per page, all sharing the Log tab."""
+
     def __init__(self):
+        """Build the tab bar in its fixed order, wire the signals and restore the window."""
         super().__init__()
         self.setWindowTitle("Production DB Manager")
         self.setGeometry(100, 100, 1000, 700)
@@ -88,6 +97,7 @@ class MainWindow(QMainWindow):
         page.log_signal.connect(self._on_log)
 
     def _on_log(self, category, event, details=''):
+        """Show the latest log entry in the status bar, in red when it is an Error."""
         stamp = datetime.now().strftime('%H:%M:%S')
         if category == 'Error':
             self.message_label.setStyleSheet('color: #b00020;')

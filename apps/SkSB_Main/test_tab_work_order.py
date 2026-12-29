@@ -29,21 +29,25 @@ def row(**values):
 
 
 def battery(**values):
+    """A query row of kind 'battery' with the given station fields filled in."""
     values.setdefault('kind', 'battery')
     return row(**values)
 
 
 def unit(**values):
+    """A query row of kind 'product' (an assembled unit)."""
     values.setdefault('kind', 'product')
     return row(**values)
 
 
 def component(**values):
+    """A query row of kind 'part' (a raw part fitted inside a unit)."""
     values.setdefault('kind', 'part')
     return row(**values)
 
 
 def test_a_station_without_a_run_leaves_the_cell_empty():
+    """An unanswered station renders an empty cell: no time means no run."""
     # No time is no run: writing a verdict here would invent a test that never happened.
     for key, _label in STATIONS:
         assert station_cell(row(), key) == '', key
@@ -52,11 +56,13 @@ def test_a_station_without_a_run_leaves_the_cell_empty():
 
 
 def test_the_verdict_and_the_time_come_first():
+    """Without details, cell() is just '<VERDICT> <MM-DD HH:MM>'."""
     text = cell('PASS', WHEN)
     assert text == 'PASS 11-30 10:22'
 
 
 def test_one_run_is_not_worth_a_count():
+    """The run count appears only when a unit was tested more than once."""
     assert cell('PASS', WHEN, '41 steps, 0 failed', runs=1) == (
         'PASS 11-30 10:22  41 steps, 0 failed')
     # A unit tested again shows how many attempts the verdict took.
@@ -65,6 +71,7 @@ def test_one_run_is_not_worth_a_count():
 
 
 def test_battery_sorting_reads_volts_and_milliohms():
+    """BS shows voltage mean in volts and resistance converted to milliohms."""
     # BS stores ohms; 0.0071 ohm is 7.1 mOhm on the cell.
     text = station_cell(battery(bs_time=WHEN, bs_voltage=3.296, bs_resistance=0.0071,
                                 bs_runs=1), 'bs')
@@ -73,16 +80,19 @@ def test_battery_sorting_reads_volts_and_milliohms():
 
 
 def test_a_row_without_cell_data_still_shows_that_bs_ran():
+    """A BS row with no cell arrays still renders OK plus the time (no measurement)."""
     # 20 historical bs_result rows carry no per-cell values; the row is still evidence.
     assert station_cell(battery(bs_time=WHEN, bs_runs=1), 'bs') == 'OK 11-30 10:22'
 
 
 def test_a_forced_polarity_check_says_forced():
+    """pc_forced=True renders FORCED instead of PASS so an override is visible."""
     assert station_cell(battery(pc_time=WHEN, pc_forced=False), 'pc') == 'PASS 11-30 10:22'
     assert station_cell(battery(pc_time=WHEN, pc_forced=True), 'pc') == 'FORCED 11-30 10:22'
 
 
 def test_welding_shows_the_pass_and_how_many_welds():
+    """WD shows its verdict and the number of welds written for the run."""
     assert station_cell(battery(wd_time=WHEN, wd_pass=True, wd_welds=16), 'wd') == (
         'PASS 11-30 10:22  16 welds')
     assert station_cell(battery(wd_time=WHEN, wd_pass=False, wd_welds=16), 'wd') == (
@@ -90,6 +100,8 @@ def test_welding_shows_the_pass_and_how_many_welds():
 
 
 def test_barcode_linking_names_what_was_linked():
+    """BC reads differently per kind: a component names its parent, a unit its part count,
+    and a battery has nothing to show."""
     # A component: linked into its unit, at the moment BC fitted it.
     assert station_cell(component(parent_serial='902051021122610000101',
                                   installed_at=WHEN), 'bc') == (
@@ -104,6 +116,7 @@ def test_barcode_linking_names_what_was_linked():
 
 
 def test_functional_and_pcba_runs_are_not_the_same_column():
+    """FT and PCBA columns read their own ft_result.test_type, never each other's run."""
     # Same item, one Functional pass and one PCBA fail: each column reads its own run.
     data = unit(ft_time=WHEN, ft_pass=True, ft_steps=43, ft_failed=0,
                 pcba_time=WHEN, pcba_pass=False, pcba_steps=244, pcba_failed=1)
@@ -112,10 +125,12 @@ def test_functional_and_pcba_runs_are_not_the_same_column():
 
 
 def test_a_run_without_steps_still_reports_its_verdict():
+    """A run with no step count still shows its verdict and time."""
     assert station_cell(unit(ft_time=WHEN, ft_pass=False), 'ft') == 'FAIL 11-30 10:22'
 
 
 def test_columns_follow_the_ticks_in_station_order():
+    """column_plan keeps the fixed STATIONS order regardless of the tick order."""
     # Ticked in a different order than they are listed, the columns still line up.
     assert [key for key, _ in column_plan(['pcba', 'bs', 'ft'])] == ['bs', 'ft', 'pcba']
     assert column_plan([]) == []
@@ -124,6 +139,7 @@ def test_columns_follow_the_ticks_in_station_order():
 
 
 def test_every_station_has_a_reading_when_its_row_has_data():
+    """Every entry in STATIONS has a station_cell branch; none falls through to ''."""
     # No station may be in the tick list yet render nothing for a row that carries it.
     data = row(kind='product', bs_time=WHEN, pc_time=WHEN, wd_time=WHEN,
                registered_at=WHEN, ft_time=WHEN, pcba_time=WHEN)

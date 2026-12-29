@@ -1,4 +1,5 @@
 # ./ui/widgets/step_table.py
+"""Reusable Treeview table for showing test steps and color-coded results."""
 
 # Import libraries
 import tkinter as tk
@@ -10,7 +11,7 @@ class StepTable:
     '''Reusable widget for displaying test steps and results in a table format with color-coded PASS/FAIL/SKIP rows'''
 
     def __init__( self, parent: ttk.Frame, columns: Optional[List[str]] = None, col_widths: Optional[dict] = None, height: int = 12):
-        
+        """Build the table, falling back to the default step/result columns when none are given."""
         # Default columns and widths if not provided
         if columns is None:
             columns = [

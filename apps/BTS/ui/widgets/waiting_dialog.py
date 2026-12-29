@@ -1,3 +1,5 @@
+"""Non-blocking wait dialog with an indeterminate progress bar and updatable message."""
+
 import tkinter as tk
 from tkinter import ttk
 
@@ -6,6 +8,7 @@ class WaitingDialog:
     '''A small modal wait dialog that can be updated and closed safely.'''
 
     def __init__(self, parent, message, title="Please Wait", modal=True):
+        """Create the dialog, center it on the parent and start the progress bar."""
         self.parent = parent
         self.modal = modal
         self.window = tk.Toplevel(parent)
@@ -30,6 +33,7 @@ class WaitingDialog:
             self.window.grab_set()
 
     def _center_on_parent(self):
+        """Position the dialog at the center of the parent window."""
         self.parent.update_idletasks()
         self.window.update_idletasks()
 
@@ -45,10 +49,12 @@ class WaitingDialog:
         self.window.geometry(f"+{x_pos}+{y_pos}")
 
     def update_message(self, message: str):
+        """Replace the displayed message text."""
         self.message_var.set(message)
         self.window.update_idletasks()
 
     def close(self):
+        """Stop the progress bar, release the grab and destroy the dialog."""
         if self.window.winfo_exists():
             self.progress.stop()
             if self.modal:

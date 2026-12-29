@@ -139,6 +139,7 @@ def check_range(start, end):
 
 
 def folder_name(moment):
+    """`export_<YYYY-MM-DD_HH-MM-SS>` - the folder all stations of one export go into."""
     return f'{FOLDER_PREFIX}{moment:{FOLDER_STAMP}}'
 
 
@@ -157,6 +158,7 @@ def _stamp(value):
 
 
 def _text(value):
+    """CSV text for a value other than a timestamp, with NULL written as an empty cell."""
     return '' if value is None else str(value)
 
 
@@ -207,10 +209,12 @@ def _pc_run_cells(row):
 
 
 def _wd_run_cells(row):
+    """A WD weld row: every column after the serial/produced time pair, as text."""
     return [[_value(value) for value in row[FIRST_STEP:]]]
 
 
 def _hp_run_cells(row):
+    """An HP step row: the step columns only, dropping the serial/produced time pair."""
     (_serial, _produced, step, test_kind, set_value, high_limit, test_time,
      measured_value, passed) = row
     return [[_value(step), _value(test_kind), _value(set_value), _value(high_limit),

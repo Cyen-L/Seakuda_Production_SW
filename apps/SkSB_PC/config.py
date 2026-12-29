@@ -1,4 +1,10 @@
 # config.py
+"""Configuration for the polarity checker: database, detection settings and station identity.
+
+Reads (and when absent, writes) the app's config.ini through the paths module, resolves
+the model and layout locations, and exposes the constants the Run tab checks a serial
+number against (expected battery model, work order status, cell count).
+"""
 import configparser
 from pathlib import Path
 

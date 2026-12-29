@@ -15,6 +15,12 @@ class DeleteLinkedUnitDialog(QDialog):
     """Show what will be deleted, then ask for the operator and confirm."""
 
     def __init__(self, plan, parent=None):
+        """Build the confirmation form from a database.preview_delete_linked_unit plan.
+
+        plan: the unit, the components that will be unlinked, the composition history
+        rows and the per-station test counts that go with it. self.summary is filled
+        by accept() once the delete has been written.
+        """
         super().__init__(parent)
         self.plan = plan
         self.summary = None
@@ -67,6 +73,11 @@ class DeleteLinkedUnitDialog(QDialog):
         self.setLayout(layout)
 
     def accept(self):
+        """Check the operator, ask for a final yes/no, then delete and close.
+
+        The delete is refused (dialog stays open) when the database rejects it, e.g.
+        the unit gained a link since the preview was taken.
+        """
         operator = self.operator_edit.text().strip()
         if not operator:
             QMessageBox.warning(self, "Delete Linked Unit", "An operator is required.")

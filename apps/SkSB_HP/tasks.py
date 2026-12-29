@@ -19,12 +19,14 @@ class BackgroundTask(QThread):
     failed = pyqtSignal(object)
 
     def __init__(self, call, args=(), kwargs=None, parent=None):
+        """Keep the callable and its arguments; the thread starts only on start()."""
         super().__init__(parent)
         self._call = call
         self._args = args
         self._kwargs = kwargs or {}
 
     def run(self):
+        """Invoke the callable and emit either its return value or the exception raised."""
         try:
             result = self._call(*self._args, **self._kwargs)
         except Exception as error:

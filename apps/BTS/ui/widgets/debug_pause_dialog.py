@@ -17,6 +17,7 @@ class DebugPauseDialog:
     """
 
     def __init__(self, message: str):
+        """Build the dialog and block until the operator picks an action."""
         self.result = "next"
 
         self.window = tk.Toplevel()
@@ -38,5 +39,6 @@ class DebugPauseDialog:
         self.window.wait_window()
 
     def _finish(self, result: str):
+        """Record the chosen action and close the dialog."""
         self.result = result
         self.window.destroy()

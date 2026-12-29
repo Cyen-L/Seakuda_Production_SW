@@ -60,6 +60,7 @@ def parse_pair(vid_text, pid_text):
 
 
 def _number(text):
+    """One id half as an int: 0x.. is hex, else try decimal then hex ('0403' needs hex)."""
     for base in (0, 16):
         try:
             return int(text, base)

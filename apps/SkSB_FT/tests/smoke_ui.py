@@ -19,6 +19,7 @@ from main_window import MainWindow  # noqa: E402
 
 
 def main():
+    """Build the main window offscreen, print what it ended up showing, shut it down."""
     app = QApplication(sys.argv)
     window = MainWindow()
     app.processEvents()

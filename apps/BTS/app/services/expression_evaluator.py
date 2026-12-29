@@ -19,6 +19,12 @@ from domain.test_step import TestStep
 # ----------------------------------------------------------------------
 
 def resolve_measurement_reference(state, reference: str) -> tuple[float, dict]:
+    """Resolve a reference like '[12]' or '[12:2]' to a numeric measurement of an earlier step.
+
+    The bracketed number is the step number; the optional second index is the
+    1-based position among that step's numeric measurements. Returns the float
+    value and the measurement descriptor (item/unit/value).
+    """
     ref_text = (reference or "").strip()
     match = re.fullmatch(r'\[(\d+)(?::(\d+))?\]', ref_text)
     if not match:
@@ -70,6 +76,7 @@ def resolve_measurement_reference(state, reference: str) -> tuple[float, dict]:
 
 
 def resolve_byte_payload_reference(state, reference: str) -> tuple[list[int], dict]:
+    """Resolve a '[N]' reference to the byte payload produced by step N (TO_BYTE/PACK_FLOAT)."""
     ref_text = (reference or "").strip()
     match = re.fullmatch(r'\[(\d+)\]', ref_text)
     if not match:
@@ -105,6 +112,11 @@ def resolve_byte_payload_reference(state, reference: str) -> tuple[list[int], di
 
 
 def resolve_calculate_reference(state, reference: str) -> tuple[float | list[int], dict]:
+    """Resolve a CALCULATE reference to either a numeric measurement or a byte payload.
+
+    Tries the numeric path first and falls back to byte payloads so CALCULATE can
+    pass raw bytes (e.g. SUM([5])) produced by an earlier packing step.
+    """
     match = re.fullmatch(r'\[(\d+)(?::(\d+))?\]', reference or "")
     if not match:
         raise Exception(f"Invalid CALCULATE reference: '{reference}'")
@@ -136,9 +148,11 @@ def resolve_calculate_reference(state, reference: str) -> tuple[float | list[int
 
 
 def substitute_measurement_references(state, expression: str) -> tuple[str, list[dict]]:
+    """Replace every '[N]' / '[N:M]' token with its evaluated value and collect the sources used."""
     source_measurements: list[dict] = []
 
     def replace_reference(match: re.Match) -> str:
+        """Turn one matched reference token into its literal value for the expression."""
         reference = match.group(0)
         value, measurement = resolve_calculate_reference(state, reference)
         source_measurements.append(measurement)
@@ -149,6 +163,7 @@ def substitute_measurement_references(state, expression: str) -> tuple[str, list
 
 
 def parse_pack_float_data_value(state, token: str) -> float:
+    """Parse a PACK_FLOAT data token: a numeric literal or a '[Step]' measurement reference."""
     reference_match = re.fullmatch(r'\[(\d+)\]', token or "")
     if reference_match:
         value, _ = resolve_measurement_reference(state, token)
@@ -161,6 +176,7 @@ def parse_pack_float_data_value(state, token: str) -> float:
 
 
 def parse_to_byte_data_value(state, token: str) -> int:
+    """Parse a TO_BYTE data token: an integer literal (0x.. allowed) or a '[Step]' measurement reference."""
     reference_match = re.fullmatch(r'\[(\d+)\]', token or "")
     if reference_match:
         value, _ = resolve_measurement_reference(state, token)
@@ -179,6 +195,7 @@ def parse_to_byte_data_value(state, token: str) -> int:
 # ----------------------------------------------------------------------
 
 def normalize_calculate_expression(expression: str) -> str:
+    """Normalize a CALCULATE expression: AND/OR/NOT keywords and IF(...),a,b shorthand."""
     text = (expression or "").strip()
     if not text:
         raise Exception("CALCULATE expression is empty")
@@ -211,12 +228,18 @@ def normalize_calculate_expression(expression: str) -> str:
 
 
 def evaluate_calculate_expression(expression: str) -> float:
+    """Evaluate a normalized CALCULATE expression with a restricted AST walker (no eval).
+
+    Supports arithmetic, boolean/comparison operators, lists/tuples, and the
+    functions IF, MIN, MAX, ABS, ROUND and SUM. The result must be numeric.
+    """
     try:
         parsed = ast.parse(expression, mode='eval')
     except SyntaxError as exc:
         raise Exception(f"CALCULATE syntax error: {exc.msg}")
 
     def eval_node(node):
+        """Recursively evaluate one AST node, rejecting anything outside the whitelist."""
         if isinstance(node, ast.Expression):
             return eval_node(node.body)
 
@@ -346,6 +369,7 @@ def evaluate_calculate_expression(expression: str) -> float:
 
 
 def resolve_output_measurement_format(step: TestStep, default_name: str) -> tuple[str, str]:
+    """Return the (measurement name, unit) a computed step should report from its response_format."""
     if step.response_format:
         fmt = step.response_format[0] or {}
         return fmt.get('measurement', default_name) or default_name, fmt.get('unit', '') or ''
@@ -353,6 +377,7 @@ def resolve_output_measurement_format(step: TestStep, default_name: str) -> tupl
 
 
 def parse_compare_tolerance(pass_criteria: list[str]) -> float:
+    """Parse a COMPARE step tolerance from the first criteria entry ('0.5' or 'tol=0.5')."""
     if not pass_criteria:
         return 0.0
 
@@ -374,6 +399,7 @@ def parse_compare_tolerance(pass_criteria: list[str]) -> float:
 
 
 def evaluate_comparison(left_value: float, right_value: float, operator: str, tolerance: float) -> bool:
+    """Compare two values with an operator, applying the tolerance as an inclusive band."""
     if operator == '==':
         return abs(left_value - right_value) <= tolerance
     if operator == '!=':
@@ -390,6 +416,7 @@ def evaluate_comparison(left_value: float, right_value: float, operator: str, to
 
 
 def normalize_byte_order(byte_order_text: str, field_name: str = "byte order") -> str:
+    """Normalize a byte-order string to 'little' or 'big', accepting le/lsb and be/msb aliases."""
     value = (byte_order_text or "").strip().lower()
     alias_map = {
         "little": "little",
@@ -408,6 +435,7 @@ def normalize_byte_order(byte_order_text: str, field_name: str = "byte order") -
 
 
 def normalize_byte_order_strict(byte_order_text: str, field_name: str = "byte order") -> str:
+    """Normalize a byte-order string accepting only the exact words 'little' or 'big'."""
     value = (byte_order_text or "").strip().lower()
     if value in ("little", "big"):
         return value
@@ -415,6 +443,7 @@ def normalize_byte_order_strict(byte_order_text: str, field_name: str = "byte or
 
 
 def normalize_signed_flag(value: str) -> tuple[bool, str]:
+    """Parse a TO_BYTE signed flag ('True'/'False') into (bool, canonical text)."""
     text = (value or "").strip().lower()
     if text == "true":
         return True, "True"
@@ -424,6 +453,7 @@ def normalize_signed_flag(value: str) -> tuple[bool, str]:
 
 
 def normalize_pack_float_format(fmt: str) -> str:
+    """Validate a struct-style float format ('f', '<f', '>f', '=f', '!f') and return it."""
     text = (fmt or "").strip()
     supported = {"f", "<f", ">f", "=f", "!f"}
     if text not in supported:

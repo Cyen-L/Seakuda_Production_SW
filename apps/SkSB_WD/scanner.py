@@ -145,6 +145,7 @@ class ScannerWorker(QThread):
 
     # ---- called from outside ----
     def stop(self):
+        """Ask the scan loop (and any database retry) to end after the current pass."""
         self._running = False
 
     # ---- thread body ----
@@ -258,6 +259,7 @@ class ScannerWorker(QThread):
 
     # ---- one scan pass ----
     def _scan_once(self, cfg):
+        """Run one scan pass: retry the claimed file, or claim the oldest pending export."""
         # A file this run has claimed stays claimed: retrying it means retrying it with
         # the serial numbers that are in the operator's input fields right now, which are
         # this batch's. Picking up a newer file instead would marry it to the wrong ones.

@@ -19,7 +19,7 @@ class RunPanel:
     '''Panel for showing current running status of connected devices and allowing user to start/stop test runs'''
 
     def __init__(self, parent, app):
-
+        """Create the metadata vars, build the UI and subscribe to test/config events."""
         # Initialize the RunPanel with a reference to the parent notebook and the Application for accessing state and services
         self.app = app
         self.tab = ttk.Frame(parent)
@@ -256,6 +256,7 @@ class RunPanel:
 
     # ---------- UI Update Helper Methods ----------
     def _add_step_row(self, step_result: StepResult):
+        """Append one completed step to the table (step_result must be displayed per OnDisplay)."""
         current_progress = self.app.app_state.get_run_progress()
         if current_progress != self.progress["value"]:
             self.progress["value"] = current_progress

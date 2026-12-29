@@ -22,6 +22,8 @@ caused the change.
 """
 import sys
 
+# chr(92) instead of a literal backslash, so the psql meta-commands can be matched by
+# prefix without a raw-string escape.
 BACKSLASH = chr(92)
 
 HEADER = """-- schema.sql - the whole production schema, generated from the live database.
@@ -55,6 +57,7 @@ def split_chunks(lines):
 
 
 def main(dump_path):
+    """Filter the dump and rewrite db/sql/schema.sql from the repository root."""
     with open(dump_path, encoding='utf-8') as f:
         lines = f.readlines()
 

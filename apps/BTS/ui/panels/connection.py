@@ -19,12 +19,14 @@ class ConnectionPanel:
     '''ConnectionPanel manages port discovery and dynamically-created device connections.'''
 
     def __init__(self, parent: ttk.Notebook, app: Application):
+        """Create the port/device tables and subscribe to connection events."""
         self.app = app
         self.tab = ttk.Frame(parent)
         self._build_ui()
         self._register_events()
 
     def _build_ui(self):
+        """Build the available-ports table, the connected-devices table and the action buttons."""
         # 1. Available ports table + refresh button.
         port_frame = ttk.LabelFrame(self.tab, text="Available Ports")
         port_frame.pack(fill=tk.BOTH, expand=False, padx=10, pady=10)
@@ -73,25 +75,31 @@ class ConnectionPanel:
         self.device_table.bind("<<TreeviewSelect>>", self._on_table_select)
 
     def _register_events(self):
+        """Subscribe the table refresh callbacks to device connection and port refresh events."""
         self.app.event_bus.subscribe(EventBus.DEVICE_CONNECTION_CHANGED, self._on_device_connection_changed)
         self.app.event_bus.subscribe(EventBus.PORTS_REFRESHED, self._on_ports_refreshed)
 
     # ---------- Event handlers ----------
     def _on_device_connection_changed(self):
+        """Repopulate the connected-devices table on the UI thread."""
         self.app.ui_thread_invoke(self._update_device_table)
 
     def _on_ports_refreshed(self):
+        """Repopulate the available-ports table on the UI thread."""
         self.app.ui_thread_invoke(self._update_port_table)
 
     def _on_table_select(self, _=None):
+        """Enable Disconnect only while a device row is selected."""
         has_selection = bool(self.device_table.selection())
         self.disconnect_btn.config(state=tk.NORMAL if has_selection else tk.DISABLED)
 
     # ---------- User actions ----------
     def _on_refresh_ports(self):
+        """Rescan serial/VISA ports through the device manager."""
         self.app.device_manager.refresh_ports()
 
     def _on_auto_connect(self):
+        """Run DeviceManager.auto_connect(), disabling the button while it probes hardware."""
         self.auto_connect_btn.config(state=tk.DISABLED)
         try:
             self.app.device_manager.auto_connect()
@@ -101,6 +109,7 @@ class ConnectionPanel:
             self.auto_connect_btn.config(state=tk.NORMAL)
 
     def _on_new_connection(self):
+        """Open the New Connection dialog and connect the device the operator configured."""
         available_ports, _ = self.app.app_state.get_connection_snapshot()
         dialog = ConnectionDialog(self.tab, available_ports, next_name_fn=self.app.device_manager.next_device_name)
         result = dialog.result
@@ -111,6 +120,7 @@ class ConnectionPanel:
         self.app.device_manager.connect_device(device_name, device_type, port, params)
 
     def _on_disconnect(self):
+        """Disconnect the device row currently selected in the connected-devices table."""
         selected = self.device_table.selection()
         if not selected:
             self.app.log("[ConnectionPanel] Disconnect blocked: reason=no_selection", "WARNING")
@@ -120,6 +130,7 @@ class ConnectionPanel:
 
     # ---------- UI update helpers ----------
     def _update_port_table(self):
+        """Show available ports merged with the ports already claimed by connected devices."""
         self.port_table.delete(*self.port_table.get_children())
 
         available_ports, connected_devices = self.app.app_state.get_connection_snapshot()
@@ -139,6 +150,7 @@ class ConnectionPanel:
             ))
 
     def _update_device_table(self):
+        """Repopulate the connected-devices table sorted by device name."""
         self.device_table.delete(*self.device_table.get_children())
 
         _, connected_devices = self.app.app_state.get_connection_snapshot()
@@ -149,6 +161,7 @@ class ConnectionPanel:
 
     @staticmethod
     def _format_params(device_info: dict) -> str:
+        """Render a connected device's address (port or USB serial) and parameters as text."""
         port = device_info.get("port")
         params = device_info.get("params", {})
         info = device_info.get("info", {}) or {}

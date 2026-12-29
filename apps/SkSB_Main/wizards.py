@@ -70,6 +70,7 @@ class BomEditor(QWidget):
     """
 
     def __init__(self, parent=None):
+        """Start an empty BOM grid; the model list is fetched on the first Add row."""
         super().__init__(parent)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -93,6 +94,7 @@ class BomEditor(QWidget):
         layout.addLayout(buttons)
 
     def add_row(self):
+        """Append an empty BOM line: a model dropdown and a quantity of 1."""
         row = self.table.rowCount()
         self.table.insertRow(row)
         # The catalogue is the same for every row: read it once per dialog.
@@ -105,6 +107,7 @@ class BomEditor(QWidget):
         self.table.setItem(row, 1, QTableWidgetItem("1"))
 
     def remove_row(self):
+        """Drop the selected BOM line, if any row is selected."""
         row = self.table.currentRow()
         if row >= 0:
             self.table.removeRow(row)
@@ -129,6 +132,7 @@ class ProductWizardDialog(QDialog):
     """A product model and its BOM in one form, written in one transaction."""
 
     def __init__(self, parent=None):
+        """Lay out the product id / name fields and the BOM editor."""
         super().__init__(parent)
         self.setWindowTitle("New product")
         layout = QVBoxLayout()
@@ -154,6 +158,7 @@ class ProductWizardDialog(QDialog):
         self.setLayout(layout)
 
     def collect(self):
+        """(product id, name, [(component model id, quantity)]); ValueError when invalid."""
         product_id = self.id_edit.text().strip()
         if not product_id:
             raise ValueError("the product id is required")
@@ -200,6 +205,7 @@ class EmployeeWizardDialog(QDialog):
     """
 
     def __init__(self, parent=None):
+        """Lay out the identity fields and one tick per station in EMPLOYEE_STATIONS."""
         super().__init__(parent)
         self.setWindowTitle("Create New Employee")
         self.setMinimumWidth(380)
@@ -242,6 +248,7 @@ class EmployeeWizardDialog(QDialog):
         return {column: tick.isChecked() for column, tick in self.access_ticks.items()}
 
     def collect(self):
+        """(column names, values) for the employee insert; ValueError when the ID is empty."""
         return employee_row(self.id_edit.text(), self.name_edit.text(),
                             self.active_tick.isChecked(), self._access())
 
@@ -261,6 +268,7 @@ class WizardsTab(QWidget):
     log_signal = pyqtSignal(str, str, str)
 
     def __init__(self):
+        """Lay out one button per guided form: employee, work order, models, product."""
         super().__init__()
         layout = QVBoxLayout()
         layout.addWidget(QLabel("Create a record with a guided form. Foreign keys are "
@@ -332,6 +340,7 @@ class WizardsTab(QWidget):
         QMessageBox.information(self, "Created", f"New {table} row created")
 
     def _product(self):
+        """The product wizard: write the product model and its BOM in one transaction."""
         dialog = ProductWizardDialog(self)
         if not dialog.exec_():
             return

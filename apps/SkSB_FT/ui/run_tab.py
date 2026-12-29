@@ -46,7 +46,10 @@ RUNNING_HINT = "Paused while a test runs"
 
 
 class RunTab(QWidget):
+    """Station page: connection health, unit/operator info, and the live run."""
+
     def __init__(self, station, parent=None):
+        """Build the page against `station`, then hook its signals and start the clock."""
         super().__init__(parent)
         self.station = station
         self._program_loaded = False
@@ -70,6 +73,7 @@ class RunTab(QWidget):
     # UI
     # ------------------------------------------------------------------
     def _build_ui(self):
+        """Lay out the Connection panel on the left and the three right-hand blocks."""
         root = QHBoxLayout()
 
         self.connection_table = self._build_connection_panel()
@@ -111,6 +115,7 @@ class RunTab(QWidget):
         return f"Checked every {every} s - all devices must be green to start"
 
     def _build_connection_panel(self):
+        """The device table plus a hint line; returns the table for later filling."""
         self._connection_group = QGroupBox("Connection")
         self._connection_group.setFixedWidth(320)
         layout = QVBoxLayout()
@@ -132,6 +137,7 @@ class RunTab(QWidget):
         return table
 
     def _build_top_row(self):
+        """Operator/unit fields on the left, Start / Stop on the right."""
         row = QHBoxLayout()
 
         info_group = QGroupBox("Current Product & Operator Info")
@@ -181,6 +187,7 @@ class RunTab(QWidget):
         return row
 
     def _build_step_panel(self):
+        """Progress bar, one-line status and the live step table."""
         self._steps_group = QGroupBox("Test Steps")
         layout = QVBoxLayout()
 
@@ -206,6 +213,7 @@ class RunTab(QWidget):
     # station signals
     # ------------------------------------------------------------------
     def _connect_station(self):
+        """Route every Station signal the page shows to its handler."""
         station = self.station
         station.program_ready.connect(self.on_program_ready)
         station.program_error.connect(self.on_program_error)
@@ -221,6 +229,7 @@ class RunTab(QWidget):
         station.wait_message.connect(self.on_wait_message)
 
     def on_program_ready(self, program):
+        """A program loaded: name the steps group, the devices and what comes next."""
         self._program_loaded = True
         self._deferred_tokens = list(program.get('deferred_tokens') or [])
         self._steps_group.setTitle(f"Test Steps - {program['name']}")
@@ -236,12 +245,14 @@ class RunTab(QWidget):
         self._refresh_fields()
 
     def on_program_error(self, message):
+        """The program could not be loaded: say so and keep Start disabled."""
         self._program_loaded = False
         self.status_label.setText(f"Program error: {message}")
         self._refresh_fields()
         QMessageBox.critical(self, "Test program", message)
 
     def on_employees_ready(self, employees):
+        """Refill the operator combo; signals are blocked so one change is one refresh."""
         self.employee_combo.blockSignals(True)
         self.employee_combo.clear()
         self.employee_combo.addItem("", None)
@@ -251,6 +262,11 @@ class RunTab(QWidget):
         self._refresh_fields()
 
     def on_connection_changed(self, results):
+        """Repaint the device rows and recompute whether Start may be offered.
+
+        Each value is either (connected, detail) or a plain connected flag; a device
+        the program defers is not counted against the station.
+        """
         for token, outcome in results.items():
             row = self._row_for(token)
             if row is None:
@@ -270,6 +286,7 @@ class RunTab(QWidget):
         self._refresh_fields()
 
     def on_unit_resolved(self, item, message):
+        """The scanned serial was looked up: show the unit, or why it was rejected."""
         self._unit = item
         if item is None:
             self.product_id_label.setText("-")
@@ -296,6 +313,7 @@ class RunTab(QWidget):
             self.on_start()
 
     def on_run_state_changed(self, active):
+        """A run started (clear the page) or ended (give the scan box back)."""
         self._run_active = active
         if active:
             self.step_table.clear_rows()
@@ -308,6 +326,7 @@ class RunTab(QWidget):
         self._refresh_fields()
 
     def on_run_finished(self, test_run, status):
+        """A run ended: clear the consumed unit and put the cursor back in the scan box."""
         # The unit was consumed by the run: the next one has to be scanned, not
         # inherited from the previous run's metadata.
         self._unit = None
@@ -321,12 +340,14 @@ class RunTab(QWidget):
         self.serial_edit.setFocus()
 
     def on_run_saved(self, ok, message):
+        """Where the run's result went - or why it did not go anywhere."""
         if ok:
             self.status_label.setText(f"{self.status_label.text()} - {message}")
         else:
             self.status_label.setText(f"Result not saved: {message}")
 
     def on_wait_message(self, message):
+        """The Station is waiting on something: show its sentence, ignore blanks."""
         if message:
             self.status_label.setText(message)
 
@@ -338,6 +359,7 @@ class RunTab(QWidget):
     # operator actions
     # ------------------------------------------------------------------
     def on_serial_entered(self):
+        """Enter in the scan box: resolve the serial, and start if the station says so."""
         serial = self.serial_edit.text().strip()
         self.serial_edit.clear()
         if not serial:
@@ -347,6 +369,7 @@ class RunTab(QWidget):
         self._begin_lookup(serial, start_after=self.station.start_on_scan)
 
     def on_start(self):
+        """Start: look up a newly typed serial, otherwise run the resolved unit."""
         # Whatever is in the scan box is the unit the operator means: a serial typed
         # or scanned but not yet entered wins over one resolved earlier.
         serial = self.serial_edit.text().strip()
@@ -370,6 +393,7 @@ class RunTab(QWidget):
         )
 
     def _begin_lookup(self, serial, start_after):
+        """Ask the Station to resolve `serial`; queued work starts once it does."""
         self._start_after_resolve = bool(start_after)
         self._unit = None
         self.product_id_label.setText("-")
@@ -383,6 +407,7 @@ class RunTab(QWidget):
     # helpers
     # ------------------------------------------------------------------
     def _start_clock(self):
+        """One-second timer that keeps the Starting Timestamp field on now."""
         self._clock = QTimer(self)
         self._clock.setInterval(1000)
         self._clock.timeout.connect(self._tick)
@@ -394,6 +419,7 @@ class RunTab(QWidget):
             self.timestamp_label.setText(datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
 
     def _build_connection_rows(self, tokens):
+        """One unchecked row per device token the program names."""
         self.connection_table.setRowCount(0)
         for token in tokens:
             row = self.connection_table.rowCount()
@@ -408,6 +434,7 @@ class RunTab(QWidget):
         self._refresh_fields()
 
     def _row_for(self, token):
+        """The table row showing `token`, or None when the program does not name it."""
         for row in range(self.connection_table.rowCount()):
             if self.connection_table.item(row, 0).text() == token:
                 return row
@@ -419,6 +446,7 @@ class RunTab(QWidget):
         return any(wanted == name.strip().lower() for name in self._deferred_tokens)
 
     def _paint_row(self, row, connected, detail):
+        """Colour a row green/red under the text; `detail` becomes the status tooltip."""
         deferred = self._is_deferred(self.connection_table.item(row, 0).text())
         if connected:
             colour = CONNECTED_COLOUR
@@ -459,6 +487,7 @@ class RunTab(QWidget):
         self.start_button.setToolTip("" if ready else self._blocking_reason())
 
     def _blocking_reason(self):
+        """Why Start is disabled, in the order the operator has to fix things."""
         if not self._program_loaded:
             return "No test program loaded"
         if self._run_active:

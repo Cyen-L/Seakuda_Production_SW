@@ -190,6 +190,7 @@ def test_the_station_name_is_case_insensitive():
 
 
 def test_an_unknown_station_is_refused():
+    """Empty, unknown or None station names raise ValueError that names the station."""
     for bad in ('', 'foo', None):
         try:
             station_program(bad, HIPOT_STEP)
@@ -228,16 +229,19 @@ def test_the_measured_value_is_the_fourth_field_not_the_voltage():
 
 
 def test_an_in_progress_word_is_not_mistaken_for_ng():
+    """An unknown status word such as RUNNING leaves the verdict None, not a failure."""
     m = parse_measure('ACW,RUNNING,1.500kV,0.000 mA,T=000.0S')
     assert m.passed is None
 
 
 def test_a_loose_reply_falls_back_to_the_first_number():
+    """A short '<value>,<status>' reply still yields the measurement from its first number."""
     m = parse_measure('1.234E-03,PASS')
     assert m.passed is True and m.measured == 0.001234 and m.kind is None
 
 
 def test_an_empty_reply_carries_nothing():
+    """Blank or None input parses to an all-None Measurement rather than raising."""
     assert parse_measure('') == Measurement(None, None, None, None, None)
     assert parse_measure(None).passed is None
 

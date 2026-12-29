@@ -41,38 +41,51 @@ def write_run(root, model, name, results):
 
 
 class _FakeCursor:
+    """Records each SQL statement and keeps the last scripted row for fetchone()."""
+
     def __init__(self, conn):
+        """Bind to the fake connection that owns the queued results."""
         self.conn = conn
         self._row = None
 
     def __enter__(self):
+        """Allow `with conn.cursor() as cur`."""
         return self
 
     def __exit__(self, *exc):
+        """Leave the `with` block without suppressing an exception."""
         return False
 
     def execute(self, sql, params=None):
+        """Log the whitespace-collapsed SQL and pop the next queued result row."""
         self.conn.executed.append((' '.join(sql.split()), params))
         self._row = self.conn.results.pop(0) if self.conn.results else None
 
     def fetchone(self):
+        """The row the last statement queued, or None."""
         return self._row
 
     def close(self):
+        """No-op: the fake cursor/connection holds no resource to release."""
         pass
 
 
 class _FakeConn:
+    """In-memory stand-in for the shared connection: counts commits and rollbacks."""
+
     def __init__(self, results=()):
+        """Queue the result rows the statements will consume, in order."""
         self.results = list(results)
         self.executed = []
         self.committed = 0
         self.rolled_back = 0
 
     def __enter__(self):
+        """Enter the transaction block."""
         return self
 
     def __exit__(self, exc_type, *exc):
+        """Count a commit when the block ends cleanly, a rollback when it raises."""
         if exc_type is None:
             self.committed += 1
         else:
@@ -80,17 +93,25 @@ class _FakeConn:
         return False
 
     def cursor(self):
+        """A cursor bound to this connection."""
         return _FakeCursor(self)
 
     def close(self):
+        """No-op: the fake cursor/connection holds no resource to release."""
         pass
 
 
 def _import(root, results, operator='T1'):
+    """Import every CSV under `root` against a fake connection.
+
+    execute_values is replaced by a recorder, so the bulk ft_detail insert is captured
+    instead of sent: returns (summary, fake conn, captured (sql, values) pairs).
+    """
     conn = _FakeConn(results)
     captured = []
 
     def record(cur, sql, values):
+        """Stand in for psycopg2.extras.execute_values: keep the SQL and the rows."""
         captured.append((' '.join(sql.split()), values))
 
     pcba_import.database.get_connection = lambda: conn
@@ -104,12 +125,14 @@ def _import(root, results, operator='T1'):
 
 
 def test_the_file_name_carries_the_serial_and_the_revision():
+    """Both <serial>_r<rev> and <date>_<time>_<serial>_r<rev> names are understood."""
     assert pcba_import.parse_file_name('4101410226110005_r2.csv') == ('4101410226110005', 2)
     assert pcba_import.parse_file_name('2026-11-12_100000_4101410226110005_r3.csv') == (
         '4101410226110005', 3)
 
 
 def test_a_name_without_a_revision_is_refused():
+    """A file name without _r<rev> is rejected with the expected pattern in the message."""
     try:
         pcba_import.parse_file_name('4101410226110005.csv')
     except ValueError as exc:
@@ -119,6 +142,7 @@ def test_a_name_without_a_revision_is_refused():
 
 
 def test_pass_needs_every_step_to_pass_or_skip():
+    """N/A counts as passed; a single FAIL makes the whole run fail."""
     with tempfile.TemporaryDirectory() as tmp:
         good = write_run(tmp, '410141', 'PCBA1_r2.csv', ['PASS', 'N/A', 'PASS'])
         bad = write_run(tmp, '410141', 'PCBA2_r2.csv', ['PASS', 'FAIL'])
@@ -128,6 +152,7 @@ def test_pass_needs_every_step_to_pass_or_skip():
 
 
 def test_the_run_is_stamped_with_its_last_step():
+    """produced_time is the latest Step Timestamp; steps are kept in file order."""
     with tempfile.TemporaryDirectory() as tmp:
         path = write_run(tmp, '410141', 'PCBA1_r2.csv', ['PASS', 'PASS', 'PASS'])
 
@@ -138,6 +163,7 @@ def test_the_run_is_stamped_with_its_last_step():
 
 
 def test_a_wrong_header_is_refused():
+    """A CSV whose column list differs from STEP_LOG_HEADER is rejected."""
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / '410141' / 'PCBA1_r2.csv'
         path.parent.mkdir(parents=True)
@@ -152,6 +178,7 @@ def test_a_wrong_header_is_refused():
 
 
 def test_import_creates_the_part_and_both_tables():
+    """A new serial gets its item row, one ft_result and one ft_detail row per step."""
     with tempfile.TemporaryDirectory() as tmp:
         write_run(tmp, '410141', 'PCBA-NEW_r2.csv', ['PASS', 'PASS'])
         summary, conn, captured = _import(
@@ -173,6 +200,7 @@ def test_import_creates_the_part_and_both_tables():
 
 
 def test_a_run_already_in_the_database_is_skipped():
+    """Same item and produced_time already in ft_result: reported as skipped, nothing written."""
     with tempfile.TemporaryDirectory() as tmp:
         write_run(tmp, '410141', 'PCBA-NEW_r2.csv', ['PASS'])
         summary, conn, captured = _import(
@@ -184,6 +212,7 @@ def test_a_run_already_in_the_database_is_skipped():
 
 
 def test_a_model_that_is_not_a_part_is_refused():
+    """The folder name has to be a model of kind 'part'; a product model is refused."""
     with tempfile.TemporaryDirectory() as tmp:
         write_run(tmp, '905021', 'BOARD_r2.csv', ['PASS'])
         summary, conn, _ = _import(tmp, [('905021', 'product')])
@@ -193,6 +222,7 @@ def test_a_model_that_is_not_a_part_is_refused():
 
 
 def test_a_serial_of_another_model_is_refused():
+    """An existing serial of a different model is refused and the transaction rolls back."""
     with tempfile.TemporaryDirectory() as tmp:
         write_run(tmp, '410141', 'PCBA-NEW_r2.csv', ['PASS'])
         summary, conn, _ = _import(tmp, [('410141', 'part'), (555, '999999')])
@@ -203,6 +233,7 @@ def test_a_serial_of_another_model_is_refused():
 
 
 def test_an_empty_operator_is_refused_before_anything_is_imported():
+    """A blank operator is refused before any file is read or connection opened."""
     with tempfile.TemporaryDirectory() as tmp:
         write_run(tmp, '410141', 'PCBA-NEW_r2.csv', ['PASS'])
 
