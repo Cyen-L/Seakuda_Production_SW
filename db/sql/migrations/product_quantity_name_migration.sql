@@ -1,11 +1,13 @@
 -- ============================================================================
--- product_part.qty → quantity；product 增加 name  (2026-10-06)
+-- product_part.qty → quantity; product gains name  (2026-10-06)
 --
--- 承接同日的 product_part_migration.sql：
---   1) product_part.qty 改名为 quantity（与库内其它列的全称命名风格一致）
---   2) product 增加 name：成品/半成品名称（可空，与 battery_model.name 一致）
+-- Follow-up to the same day's product_part_migration.sql:
+--   1) Rename product_part.qty to quantity (matches the full-word column
+--      naming used elsewhere in the database).
+--   2) Add product.name: the finished/semi-finished product name (nullable,
+--      consistent with battery_model.name).
 --
--- 执行者：postgres（表 owner）。
+-- Run as postgres (table owner).
 -- ============================================================================
 
 BEGIN;

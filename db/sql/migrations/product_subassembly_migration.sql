@@ -1,22 +1,25 @@
 -- ============================================================================
--- 多级装配（嵌套 BOM）新增两张表  (2026-10-06)
+-- Multi-level assembly (nested BOM): two new tables  (2026-10-06)
 --
--- 场景：一个物理件会分多级装配，每级都是一个新的 product 实例（新 product_serial）：
---     17000026100001 (电池包) --装板子--> 90505126100001 (BUB) --装进UPS--> 90105026100001
--- 即：下一级的「组成部件」里，除了原始零件，还包含「上一级的子装配」。
+-- Scenario: one physical unit goes through several assembly levels, each level
+-- being a new product instance (new product_serial):
+--     17000026100001 (battery pack) --add board--> 90505126100001 (BUB) --into UPS--> 90105026100001
+-- i.e. the components of a level include the sub-assemblies built at the
+-- previous level, not just raw parts.
 --
--- 做法（丁）：
---   product_subassembly = BOM 层：某产品的 BOM 含某子产品、几个
---   unit_subassembly    = 实例层：某装配里实际装入了哪些子 unit
--- 说明：父子用 product_unit.id 关联（不是 serial 字符串）——链底那一级即使只带
---       battery_id 也能串联，且天然能接到 BS/PC/WD 的结果键。
+-- Approach:
+--   product_subassembly = BOM layer: which sub-products a product's BOM contains, and how many
+--   unit_subassembly    = instance layer: which sub-units were actually fitted into an assembly
+-- Note: parent and child link through product_unit.id, not the serial string -
+--       even the bottom level (which only carries battery_id) joins the chain,
+--       and it connects naturally to the BS/PC/WD result keys.
 --
--- 执行者：postgres（表 owner）。
+-- Run as postgres (table owner).
 -- ============================================================================
 
 BEGIN;
 
--- BOM 层：产品包含子产品
+-- BOM layer: a product contains sub-products
 CREATE TABLE product_subassembly (
     parent_product_id varchar(255) NOT NULL REFERENCES product(id) ON DELETE CASCADE,
     child_product_id  varchar(255) NOT NULL REFERENCES product(id),
@@ -27,7 +30,8 @@ CREATE TABLE product_subassembly (
 );
 CREATE INDEX idx_product_subassembly_child ON product_subassembly(child_product_id);
 
--- 实例层：装配里装入了哪些子 unit（子 unit 只能属于一个父装配）
+-- Instance layer: which sub-units were fitted into an assembly (a sub-unit
+-- belongs to at most one parent assembly)
 CREATE TABLE unit_subassembly (
     parent_unit_id bigint NOT NULL REFERENCES product_unit(id) ON DELETE CASCADE,
     child_unit_id  bigint NOT NULL REFERENCES product_unit(id),

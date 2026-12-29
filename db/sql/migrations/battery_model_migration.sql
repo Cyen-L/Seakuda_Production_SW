@@ -1,15 +1,16 @@
 -- battery_model_migration.sql
--- 把「电池型号(规格/阈值)」从 product 拆到 battery_model；product 变"成品/半成品定义"。
--- 单一事务，失败整体回滚。
+-- Split the battery model (specs / limits) out of product into battery_model;
+-- product becomes the definition of a finished/semi-finished product.
+-- Runs in one transaction, so a failure rolls everything back.
 --
--- 以 postgres 在服务器上执行：
+-- Run as postgres on the server:
 --   sudo -u postgres psql -d production_db < battery_model_migration.sql
---   （注意：用 < 重定向，别用 -f ~/xxx.sql —— postgres 读不了家目录）
+--   (use < redirection, not -f ~/xxx.sql - postgres cannot read the home dir)
 --
--- ⚠️ 执行前务必先备份（库里含正式数据）：
+-- WARNING: back up first - the database holds production data:
 --   sudo /usr/local/bin/backup_production_db.sh
 --
--- 预检（都应返回 0 行）：
+-- Pre-check (each query should return 0 rows):
 --   SELECT id FROM product WHERE id NOT IN ('BAT360-8','BUB40-30');
 --   SELECT id, product_id FROM work_order WHERE product_id NOT IN ('BAT360-8','BUB40-30');
 --   SELECT count(*) FROM product_unit WHERE wo_id IS NULL;
@@ -17,7 +18,7 @@
 BEGIN;
 
 -- ---------------------------------------------------------------------------
--- 1) 型号表
+-- 1) Battery model table
 -- ---------------------------------------------------------------------------
 CREATE TABLE "battery_model" (
     "id" VARCHAR(255) NOT NULL,
@@ -37,7 +38,8 @@ CREATE TABLE "battery_model" (
 );
 
 -- ---------------------------------------------------------------------------
--- 2) 把现有 product 的规格灌成型号（name=原成品名，id=新型号编号）
+-- 2) Seed one battery model per existing product row
+--    (name = old product id, id = new model number)
 -- ---------------------------------------------------------------------------
 INSERT INTO "battery_model"
     ("id","name","cell_count",
@@ -54,11 +56,12 @@ SELECT CASE "id" WHEN 'BAT360-8' THEN '170004'
 FROM "product";
 
 -- ---------------------------------------------------------------------------
--- 3) product 转"成品/半成品定义"
+-- 3) Turn product into the finished/semi-finished product definition
 -- ---------------------------------------------------------------------------
 ALTER TABLE "product" ADD COLUMN "battery_model_id" VARCHAR(255);
 
--- 先删掉 8 个规格列（否则新成品行会撞 NOT NULL）
+-- Drop the 8 spec columns first, otherwise the new product rows would hit the
+-- NOT NULL constraints.
 ALTER TABLE "product"
     DROP COLUMN "cell_count",
     DROP COLUMN "voltage_upper_limit",
@@ -69,35 +72,38 @@ ALTER TABLE "product"
     DROP COLUMN "voltage_range_threshold",
     DROP COLUMN "resistance_range_threshold";
 
--- 放入 3 个成品/半成品（170000/170004 是中间产品，与型号同号；905021 是另一成品）
+-- Insert the 3 products (170000/170004 are intermediate products that share the
+-- model number; 905021 is another finished product).
 INSERT INTO "product" ("id","battery_model_id") VALUES
     ('905021','170004'),
     ('170000','170000'),
     ('170004','170004');
 
 -- ---------------------------------------------------------------------------
--- 4) 工单改指新成品编号（必须在 product 新行就位之后）
+-- 4) Point work orders at the new product ids (only possible after the new
+--    product rows exist)
 -- ---------------------------------------------------------------------------
 UPDATE "work_order" SET "product_id" = '905021' WHERE "id" = '260004';
 UPDATE "work_order" SET "product_id" = '170000' WHERE "id" = 'WO_BAT04';
 UPDATE "work_order" SET "product_id" = '170004' WHERE "id" = 'WO_BAT28';
 
 -- ---------------------------------------------------------------------------
--- 5) 删掉旧的 product 行（BAT360-8 / BUB40-30），再加外键
+-- 5) Delete the old product rows (BAT360-8 / BUB40-30), then add the FK
 -- ---------------------------------------------------------------------------
 DELETE FROM "product" WHERE "id" IN ('BAT360-8','BUB40-30');
 ALTER TABLE "product" ADD CONSTRAINT "fk_product_battery_model"
     FOREIGN KEY ("battery_model_id") REFERENCES "battery_model"("id");
 
 -- ---------------------------------------------------------------------------
--- 6) 授权（表 owner 是 postgres；应用用 seakuda）
+-- 6) Grants (tables are owned by postgres; the app uses seakuda)
 -- ---------------------------------------------------------------------------
 GRANT SELECT, INSERT, UPDATE, DELETE ON "battery_model" TO "seakuda";
 
--- 注：曾在本脚本里加过 bs_result.pass（快照判定）+ 视图 v_bs_verdict；
---     后确认 BS = Battery Sorting 不需要判定，已撤销 —— 本脚本不再创建它们。
+-- Note: this script once added bs_result.pass (snapshot verdict) and the view
+--     v_bs_verdict; both were later removed after confirming that BS = Battery
+--     Sorting needs no verdict - this script no longer creates them.
 
 COMMIT;
 
--- 如果之后建了看板只读角色 dash_ro，记得：
+-- If the dashboard read-only role dash_ro is created later, remember:
 --   GRANT SELECT ON "battery_model" TO dash_ro;

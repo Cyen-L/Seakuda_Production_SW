@@ -14,7 +14,8 @@
 --
 -- A product may be re-tested (a failed unit is fixed and re-run, just as FC allows), so the
 -- serial is NOT unique - the natural key is (product_serial, produced_time). This is the
--- deliberate opposite of bs/pc/wd_result, where a battery is measured once ("一测定终身").
+-- deliberate opposite of bs/pc/wd_result, where a battery is measured once and the
+-- first measurement stands for the battery's lifetime.
 --
 -- The station gates on hp_access, the same shape as bs_access .. fc_access, so an operator
 -- can be allowed to run HiPot without being allowed anywhere else. hp_access is nullable

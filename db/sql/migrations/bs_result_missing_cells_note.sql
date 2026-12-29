@@ -3,8 +3,8 @@
 -- Twenty bs_result rows carry no per-cell values: voltage and resistance are NULL. They are
 -- historical leftovers, not a schema problem - and they must NOT be deleted:
 --
---   * bs_result is what records that a battery went through BS. BS has no verdict ("能进表即
---     通过"), so the row itself is the evidence.
+--   * bs_result is what records that a battery went through BS. BS has no verdict
+--     (a row reaching the table counts as a pass), so the row itself is the evidence.
 --   * four of those rows already have a pc_result on the same serial, and PC refuses a unit
 --     with no BS row - deleting them would make those units un-processable.
 --

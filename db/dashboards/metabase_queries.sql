@@ -26,8 +26,9 @@
 --   3) Station quality  : 11, 12, 13
 --
 -- ---------------------------------------------------------------------------
--- 1) 单颗电池 —— 上下文（属于哪个工单/产品，是否已有成品序列号）
---    变量：{{battery_id}}
+-- 1) One battery - context (which work order / product it belongs to,
+--    and whether it already has a finished-product serial)
+--    Variable: {{battery_id}}
 -- ---------------------------------------------------------------------------
 SELECT i.id                 AS item_id,
        i.serial             AS battery_id,
@@ -42,21 +43,22 @@ LEFT JOIN item        parent ON parent.id = c.parent_item_id
 WHERE i.serial = {{battery_id}};
 
 -- ---------------------------------------------------------------------------
--- 2) 单颗电池 —— 各工站结果一览
---    BS = Battery Sorting 无判定（进表即通过）；PC 用 force_pass（true=人工强制通过）；WD 用 pass
---    变量：{{battery_id}}
+-- 2) One battery - overview of every station's result
+--    BS = Battery Sorting has no verdict (a row in the table is a pass);
+--    PC uses force_pass (true = manually forced pass); WD uses pass.
+--    Variable: {{battery_id}}
 -- ---------------------------------------------------------------------------
 SELECT 'BS' AS station, b.produced_time AS ts, b.employee_id,
        b.voltage_max, b.voltage_min, b.voltage_mean,
        b.resistance_max, b.resistance_min, b.resistance_mean,
-       NULL::boolean AS pass            -- BS 无 pass/fail
+       NULL::boolean AS pass            -- BS has no pass/fail column
 FROM bs_result b
 WHERE b.battery_id = {{battery_id}}
 
 UNION ALL
 SELECT 'PC', pc.produced_time, pc.employee_id,
        NULL, NULL, NULL, NULL, NULL, NULL,
-       pc.force_pass                    -- PC 无 Fail：true 表示人工强制通过
+       pc.force_pass                    -- PC has no Fail: true means a manually forced pass
 FROM pc_result pc WHERE pc.battery_id = {{battery_id}}
 
 UNION ALL
@@ -68,8 +70,8 @@ FROM wd_result wd WHERE wd.battery_id = {{battery_id}}
 ORDER BY ts;
 
 -- ---------------------------------------------------------------------------
--- 3) 单颗电池 —— WD 焊点明细
---    变量：{{battery_id}}
+-- 3) One battery - WD weld-spot details
+--    Variable: {{battery_id}}
 -- ---------------------------------------------------------------------------
 SELECT d.wd_num, d.welding_location, d.welding_time, d.result,
        d.peak_current_ka, d.average_current_ka, d.resistance_mo, d.pressure_1_n
@@ -79,8 +81,8 @@ WHERE w.battery_id = {{battery_id}}
 ORDER BY d.wd_num;
 
 -- ---------------------------------------------------------------------------
--- 4) 单颗电池 —— PC 图像（只取元数据；图像本身 Metabase 不显示）
---    变量：{{battery_id}}
+-- 4) One battery - PC images (metadata only; Metabase cannot show the image itself)
+--    Variable: {{battery_id}}
 -- ---------------------------------------------------------------------------
 SELECT i.pc_result_id, octet_length(i.image_bytes) AS image_bytes
 FROM pc_image i
@@ -88,11 +90,13 @@ JOIN pc_result pc ON pc.id = i.pc_result_id
 WHERE pc.battery_id = {{battery_id}};
 
 -- ---------------------------------------------------------------------------
--- 5) 单个成品 —— 整链一览（成品 item → 其中的电池 → BS/PC/WD → FT 次数）
---    电池不一定直接装在成品身上：UPS 的电池在它的 BUB 里面，所以这里顺着 composition
---    往下递归找（只走没拆的边）。UNION 去重，所以同一个件经两条路径装进来也只算一次，
---    BOM 有环也不会转不出来。
---    变量：{{product_serial}}
+-- 5) One finished product - the whole chain (product item -> its batteries ->
+--    BS/PC/WD -> FT count)
+--    A battery is not always fitted directly into the product: the UPS carries
+--    its batteries inside the BUB, so this walks composition recursively (only
+--    edges that were never removed). UNION deduplicates, so a part fitted via
+--    two paths is counted once, and a BOM cycle cannot loop forever.
+--    Variable: {{product_serial}}
 -- ---------------------------------------------------------------------------
 SELECT p.id AS product_item_id, bat.battery_serial AS battery_id,
        wo.id AS work_order_id, wo.product_model_id,
@@ -134,8 +138,8 @@ LEFT JOIN LATERAL (
 WHERE p.serial = {{product_serial}};
 
 -- ---------------------------------------------------------------------------
--- 6) 单个产品 —— FT 每次测试 + 步骤明细
---    变量：{{product_serial}}
+-- 6) One finished product - every FT run and its step details
+--    Variable: {{product_serial}}
 -- ---------------------------------------------------------------------------
 SELECT r.produced_time AS ft_time, r.pass AS ft_pass, r.test_type, r.employee_id,
        d.step, d.device, d.action, d.result AS step_result
@@ -146,11 +150,13 @@ WHERE i.serial = {{product_serial}}
 ORDER BY r.produced_time DESC, d.step;
 
 -- ---------------------------------------------------------------------------
--- 7) 工站每日产量与通过率（WD 为例；BS 的判定同 query 2 的规则）
---    用途：管理看板的"产量/良率"趋势
---    按日分组用 produced_on（存储的本地生产日），不要用 produced_time::date ——
---    后者取的是会话时区的日期，看板/psql/cron 各自身处不同时区会算出不同的
---    "哪一天"。wd_detail 按焊接日则用 welding_on。
+-- 7) Daily output and pass rate per station (WD shown; BS's verdict follows the
+--    rule in query 2)
+--    Used for: the management dashboard's output / yield trend
+--    Group by produced_on (the stored local production date), never by
+--    produced_time::date - the latter takes the date in the session's time zone,
+--    so a dashboard, psql and a cron script in different zones would disagree on
+--    which day a row belongs to. wd_detail uses welding_on for the weld date.
 -- ---------------------------------------------------------------------------
 SELECT produced_on AS day,
        count(*)                               AS total,
@@ -160,7 +166,7 @@ FROM wd_result
 GROUP BY produced_on ORDER BY produced_on;
 
 -- ---------------------------------------------------------------------------
--- 8) 工单进度（按工单统计已登记 item 数）
+-- 8) Work-order progress (registered items per work order)
 -- ---------------------------------------------------------------------------
 SELECT wo.id AS work_order_id, wo.product_model_id, wo.status,
        count(i.id) AS items
@@ -170,10 +176,11 @@ GROUP BY wo.id, wo.product_model_id, wo.status
 ORDER BY wo.id;
 
 -- ---------------------------------------------------------------------------
--- 9) 各工站当日产量（并排看 6 个工站）
---    当日过滤一律用存储的本地日期列（produced_on / registered_on），不要用
---    produced_time::date —— 理由见 query 7 的注释。current_date 也不能用：
---    服务器会话是 UTC，凌晨 0-8 点会算成前一天。
+-- 9) Today's output at each station (all 6 side by side)
+--    Filter "today" with the stored local date columns (produced_on /
+--    registered_on), never produced_time::date - see query 7. Also never
+--    current_date: the server session is UTC, so between 00:00 and 08:00 local
+--    time it would count the previous day.
 -- ---------------------------------------------------------------------------
 WITH d AS (SELECT (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date AS today)
 SELECT 'BS' AS station, count(*) AS today FROM bs_result, d WHERE produced_on = d.today
@@ -186,8 +193,8 @@ UNION ALL SELECT 'BC', count(*)
  WHERE m.kind = 'product' AND i.registered_on = d.today;
 
 -- ---------------------------------------------------------------------------
--- 10) 单个成品 —— HiPot 每次 run + 明细
---     变量：{{product_serial}}
+-- 10) One finished product - every HiPot run and its details
+--     Variable: {{product_serial}}
 -- ---------------------------------------------------------------------------
 SELECT r.produced_time AS hp_time, r.pass AS hp_pass, r.employee_id,
        d.step, d.test_kind, d.set_value, d.high_limit,
@@ -198,7 +205,7 @@ WHERE r.product_serial = {{product_serial}}
 ORDER BY r.produced_time DESC, d.step;
 
 -- ---------------------------------------------------------------------------
--- 11) 工站每日通过率（FT 按 test_type、HP 按整次 run）
+-- 11) Daily pass rate per station (FT by test_type, HP per whole run)
 -- ---------------------------------------------------------------------------
 SELECT 'FT' AS station, test_type AS kind, produced_on AS day,
        count(*) AS total,
@@ -215,7 +222,7 @@ GROUP BY produced_on
 ORDER BY station, day;
 
 -- ---------------------------------------------------------------------------
--- 12) FT 失败步骤 Top 20
+-- 12) Top 20 failing FT steps
 -- ---------------------------------------------------------------------------
 SELECT coalesce(d.test_item, d.test_description, 'step ' || d.step) AS test_item,
        count(*) AS failures,
@@ -228,7 +235,7 @@ ORDER BY failures DESC
 LIMIT 20;
 
 -- ---------------------------------------------------------------------------
--- 13) WD 焊点 NG Top 20
+-- 13) Top 20 NG WD weld spots
 -- ---------------------------------------------------------------------------
 SELECT coalesce(d.welding_location, d.wd_num) AS location,
        count(*) AS ng,

@@ -1,10 +1,12 @@
 -- ============================================================================
--- part_unit：零件实例改锚 product_unit.id（不再锚 bc_assembly.product_serial）(2026-10-06)
+-- part_unit: part instances anchor to product_unit.id instead of
+-- bc_assembly.product_serial  (2026-10-06)
 --
--- 理由：多级装配链的底层（电池包）可能没有 bc_assembly/product_serial；
---       用 product_unit.id 对每一级都成立，且能直接连到 battery_id。
---       part_unit 当前 0 行，属干净改动。
--- 执行者：postgres（表 owner）。
+-- Reason: the bottom level of a multi-level assembly chain (the battery pack)
+--         may have no bc_assembly/product_serial; product_unit.id exists at
+--         every level and connects directly to battery_id.
+--         part_unit is currently empty (0 rows), so this is a clean change.
+-- Run as postgres (table owner).
 -- ============================================================================
 
 BEGIN;
