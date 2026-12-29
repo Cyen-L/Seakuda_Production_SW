@@ -7,7 +7,7 @@
 本仓库是「电池组装产线自动化测试数据中台」的 monorepo：
   apps/  七个工站桌面应用 + BTS（各自独立打包发布）
   db/    数据库工程资料（文档 / 建表与迁移脚本 / 运维 / 看板）
-本文件是总纲与索引；细节见 db/docs/ 下各文档。
+本文件是总纲与索引；细节见 db/docs/ 下各文档。各站操作员 / 工程师手册在 `User Manual/`（Word .docx，一站一本）。
 
 一句话现状：
   生产库 production_db（PostgreSQL 18）结构已完成评审、优化，并于 2026-10-07 统一为
@@ -48,6 +48,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 │   └─ BTS/             电池测试站（FT 测试引擎的来源）。**整个目录被根 .gitignore 忽略、
 │                       不在 git 里**，所以 clone 出来没有它；build.bat all 只在它存在时才构建
 ├─ release/             打包产物（由根 build.bat 生成；已 gitignore）
+├─ User Manual/         操作员 / 工程师手册（SkSB_BS / PC / WD / BC / HP / FT / FT_Engineer /
+│                       Main 八本 .docx；SkSB_Main.docx 即 Production DB Manager 手册）
 ├─ db/                  数据库工程资料
 │   ├─ docs/            文档（背景/手册/方案）
 │   ├─ sql/             建表与迁移脚本（对库执行的）
@@ -83,6 +85,14 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                 Tested At / Device / Action / Command / Step Result / 各测量列 / Test Item /
                 Test Description / Info（测试仪的 Response 不导出）。没有任何匹配就报错，
                 不建空文件夹
+                + **Change Work Order**（Work Order 页 `Change WO...` 按钮，或 Tables→Item 表
+                右键 `Change Work Order...`）：把一台成品（连同在装的电池 / 子装配）改到另一个
+                `PROCESSING` 工单；目标只列 `PROCESSING` 工单，已装组件与零件不能单改，成品
+                目标工单型号不符会被拒；单事务更新并写 Log（`Work order changed`）
+                + **Delete Linked Unit**（Tables→Item 表右键；仅成品、属 PENDING / PROCESSING
+                工单且仍有在装子件）：删掉整机及其全部测试结果（FT / HP / BI / BS / PC / WD）
+                与 composition 历史行，子件保留在 item 里可再装；不可恢复，弹窗二次确认并写
+                Log（`Linked unit deleted`）
                 + 切到任一页都会自动重读该页的数据（表页的重读不写 Log，免得刷屏）
   SkSB_BS/      电池分选：连 AT526B，逐电芯测电压/电阻；离线队列 offline_store.py
   SkSB_PC/      极性检查：判"电芯在哪、极性对不对"。**检测后端可替换** —— config.ini
