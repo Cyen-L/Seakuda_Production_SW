@@ -1,5 +1,6 @@
 Step,Enabled,Device,Action,Command,ResponseFormat,RequiredPassedStep,OnFail,PassCriteria,DelaySec,OnDisplay,TestItem,TestDescription
 1,1,,GET_INFO,ProductSerial,,,STOP,,0,1,Product Serial,Take the product serial number from the run page.
+998,1,,VISUAL_CHECK,"animation,Please check LED after pressing Power Button",,,STOP,,0,1,Check LED,Press and check if the LED works
 999,1,,INPUT,Scan the RFID,,,STOP,*={ProductSerial},1,1,RFID - Product Serial,Confirms the product serial number
 2,1,PSU1,WRITE,OUTPut OFF,,,STOP,,0,1,PSU1: Output OFF,Turn the PSU output off before the run starts.
 3,1,ELD1,WRITE,INP OFF,,,STOP,,0.5,1,ELD1: Input OFF,Turn the electronic load input off before the run starts.
