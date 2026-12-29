@@ -614,6 +614,33 @@ def test_change_work_order_dialog_lists_only_other_work_orders():
     assert 'Parts (1)' in preview, preview
 
 
+def test_delete_linked_unit_dialog_shows_components_and_test_counts():
+    from delete_linked_unit import DeleteLinkedUnitDialog
+    from PyQt5.QtWidgets import QLabel
+
+    plan = {
+        'item': {'id': 1, 'serial': 'Z-UNIT', 'model_id': 'M1', 'model_name': 'Unit',
+                 'kind': 'product', 'work_order_id': 'WO1',
+                 'work_order_status': 'PROCESSING'},
+        'components': [
+            {'id': 2, 'serial': 'PART-A', 'model_id': '410141', 'model_name': 'PCBA',
+             'kind': 'part'},
+            {'id': 3, 'serial': 'BAT-B', 'model_id': '170004', 'model_name': 'Battery',
+             'kind': 'battery'}],
+        'history_rows': 1,
+        'tests': {'FT': 2, 'HP': 1, 'BI': 0, 'BS': 0, 'PC': 0, 'WD': 0},
+    }
+    dialog = DeleteLinkedUnitDialog(plan)
+    preview = dialog.findChildren(QPlainTextEdit)[0].toPlainText()
+    assert 'Components to unlink (2)' in preview, preview
+    assert 'PART-A' in preview and 'BAT-B' in preview, preview
+    assert 'Composition history rows under this unit to delete: 1' in preview, preview
+    assert 'FT: 2' in preview and 'HP: 1' in preview, preview
+    assert 'WD' not in preview, preview
+    labels = ' '.join(label.text() for label in dialog.findChildren(QLabel))
+    assert 'cannot be undone' in labels, labels
+
+
 if __name__ == '__main__':
     test_page_turn_does_not_reread_the_table_shape()
     test_the_page_filter_hides_non_matching_rows_and_the_export_follows_it()
@@ -629,4 +656,5 @@ if __name__ == '__main__':
     test_node_key_identifies_each_tree_row()
     test_closing_a_shared_connection_rolls_back_the_transaction_not_the_session()
     test_the_last_page_and_the_geometry_are_remembered()
+    test_delete_linked_unit_dialog_shows_components_and_test_counts()
     print('ALL TESTS PASSED')

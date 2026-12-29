@@ -37,7 +37,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
 │   ├─ SkSB_Main/       全库通用 CRUD 管理界面（含 "Create" 向导、"Trace" 全库追溯树、
 │   │                    "Work Order" 工单页、"Tables" 页下拉选表、"Tools" 页（FT 导入（含 PCBA）、
 │   │                    BS/WD/PC/FT/HP 结果导出、整表导出）、表页与工单页导出 CSV、
-│   │                    Change Work Order（连同在装电池一起换工单））
+│   │                    Change Work Order（连同在装电池一起换工单）、
+│   │                    Delete Linked Unit（删除整机及其测试、解开全部子件））
 │   ├─ SkSB_BS/         电池分选（Applent AT526B；旧的远端仓库名为 AT526B）
 │   ├─ SkSB_PC/         极性检查（视觉；检测后端可替换，config.ini [detection] method）
 │   ├─ SkSB_WD/         焊接数据（解析焊机 Excel 并上传）

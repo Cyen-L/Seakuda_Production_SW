@@ -510,6 +510,9 @@ def delete_row(table_name, key_conditions):
 # a part has no station of its own that registers it.
 PART_KIND = 'part'
 
+# Work orders that still accept work; a unit whose order is closed is kept as it is.
+OPEN_WORK_ORDER_STATUSES = ('PENDING', 'PROCESSING')
+
 
 def composition_details(composition_id):
     """The unit, the fitted component and its model, for the replace dialog.
@@ -610,6 +613,142 @@ def replace_component(composition_id, new_serial, operator):
                     ' installed_at, installed_by) VALUES (%s, %s, now(), %s)',
                     (parent_id, new_item_id, operator))
         return {'unit': parent_serial, 'removed': old_serial, 'installed': new_serial}
+    finally:
+        conn.close()
+
+
+# The tables that hold a test run with its subject, and the column that names that
+# subject: FT and BI point at item.id, the others at item.serial. Their detail rows
+# follow the header through ON DELETE CASCADE.
+TEST_RESULT_TABLES = (
+    ('FT', 'ft_result', 'item_id'),
+    ('HP', 'hp_result', 'product_serial'),
+    ('BI', 'bi_result', 'item_id'),
+    ('BS', 'bs_result', 'battery_id'),
+    ('PC', 'pc_result', 'battery_id'),
+    ('WD', 'wd_result', 'battery_id'),
+)
+
+
+ITEM_DELETE_SELECT = """
+    SELECT i.id, i.serial, i.model_id, m.name, m.kind, i.work_order_id, w.status
+    FROM item i
+    JOIN model m ON m.id = i.model_id
+    LEFT JOIN work_order w ON w.id = i.work_order_id
+    WHERE i.id = %s
+"""
+
+
+def _result_counts(cur, item_id, serial):
+    """How many test runs of each station have this item as their subject."""
+    counts = {}
+    for station, table, column in TEST_RESULT_TABLES:
+        cur.execute(f'SELECT count(*) FROM {table} WHERE {column} = %s',
+                    (item_id if column == 'item_id' else serial,))
+        row = cur.fetchone()
+        counts[station] = row[0] if row else 0
+    return counts
+
+
+def _delete_result_rows(cur, item_id, serial):
+    """Delete every test run whose subject is this item; the detail rows follow."""
+    for _station, table, column in TEST_RESULT_TABLES:
+        cur.execute(f'DELETE FROM {table} WHERE {column} = %s',
+                    (item_id if column == 'item_id' else serial,))
+
+
+def _delete_plan(cur, item_id, lock=False):
+    """The unit to delete, the components to unlink and what else goes with it."""
+    cur.execute(ITEM_DELETE_SELECT + (' FOR UPDATE OF i' if lock else ''), (item_id,))
+    row = cur.fetchone()
+    if row is None:
+        raise ValueError(f'item {item_id} does not exist')
+    item = {'id': row[0], 'serial': row[1], 'model_id': row[2], 'model_name': row[3],
+            'kind': row[4], 'work_order_id': row[5], 'work_order_status': row[6]}
+    if item['kind'] != 'product':
+        raise ValueError(f"{item['serial']} is a {item['kind']}: only a product "
+                         f"can be deleted this way")
+
+    cur.execute(
+        'SELECT pu.serial FROM composition co'
+        ' JOIN item pu ON pu.id = co.parent_item_id'
+        ' WHERE co.component_item_id = %s AND co.removed_at IS NULL LIMIT 1',
+        (item_id,))
+    parent = cur.fetchone()
+    if parent is not None:
+        raise ValueError(f"{item['serial']} is fitted in {parent[0]}; "
+                         f"unlink or delete that unit instead")
+
+    if not item['work_order_id']:
+        raise ValueError(f"{item['serial']} has no work order")
+    if item['work_order_status'] not in OPEN_WORK_ORDER_STATUSES:
+        raise ValueError(f"work order {item['work_order_id']} is "
+                         f"{item['work_order_status']}; only "
+                         f"{' or '.join(OPEN_WORK_ORDER_STATUSES)} can be deleted")
+
+    cur.execute(
+        'SELECT c.id, c.serial, m.id, m.name, m.kind'
+        '  FROM composition co'
+        '  JOIN item c ON c.id = co.component_item_id'
+        '  JOIN model m ON m.id = c.model_id'
+        ' WHERE co.parent_item_id = %s AND co.removed_at IS NULL'
+        ' ORDER BY m.kind, m.id, c.serial', (item_id,))
+    components = [{'id': r[0], 'serial': r[1], 'model_id': r[2],
+                   'model_name': r[3], 'kind': r[4]}
+                  for r in cur.fetchall()]
+    if not components:
+        raise ValueError(f"{item['serial']} has no linked components")
+
+    cur.execute('SELECT count(*) FROM composition'
+                ' WHERE parent_item_id = %s AND removed_at IS NOT NULL', (item_id,))
+    history = cur.fetchone()
+    history_rows = history[0] if history else 0
+    return {'item': item, 'components': components, 'history_rows': history_rows,
+            'tests': _result_counts(cur, item_id, item['serial'])}
+
+
+def preview_delete_linked_unit(item_id):
+    """What Delete Linked Unit would unlink and delete, without writing anything."""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        plan = _delete_plan(cur, item_id)
+        cur.close()
+        return plan
+    finally:
+        conn.close()
+
+
+def delete_linked_unit(item_id, operator):
+    """Delete a linked unit (Z): unlink its components, delete Z and Z's test results.
+
+    The components stay as items with their own tests and become free to be fitted
+    again. Every test run whose subject is Z is deleted in the same transaction: FT
+    and BI by item id, HP/BS/PC/WD by the unit serial, with their detail rows
+    following through ON DELETE CASCADE. All composition rows whose parent is Z -
+    live and removed history alike - are deleted with it: a row cannot outlive its
+    parent item. Refused for a component still fitted in another unit, a non-product,
+    a unit with no live component, and a unit under a missing or closed work order.
+    """
+    operator = (operator or '').strip()
+    if not operator:
+        raise ValueError('an operator is required: it is written to the activity log')
+    conn = get_connection()
+    try:
+        with conn:                      # commits on success, rolls back on any error
+            with conn.cursor() as cur:
+                plan = _delete_plan(cur, item_id, lock=True)
+                item = plan['item']
+                _delete_result_rows(cur, item_id, item['serial'])
+                cur.execute('DELETE FROM composition WHERE parent_item_id = %s',
+                            (item_id,))
+                cur.execute('DELETE FROM item WHERE id = %s', (item_id,))
+        return {'item_id': item['id'], 'serial': item['serial'],
+                'model_id': item['model_id'], 'model_name': item['model_name'],
+                'work_order_id': item['work_order_id'],
+                'components': [c['serial'] for c in plan['components']],
+                'history_rows': plan['history_rows'], 'tests': plan['tests'],
+                'operator': operator}
     finally:
         conn.close()
 

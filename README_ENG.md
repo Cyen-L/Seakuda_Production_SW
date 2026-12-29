@@ -44,7 +44,8 @@ Seakuda_Production_SW/            (monorepo; the root directory is the git repos
 │   │                   dropdown opens any table, the "Tools" page with FT step-log import
 │   │                   (PCBA is an FT test type), station result export (BS / WD / PC / FT / HP),
 │   │                   whole-table CSV export, CSV export of the table page / work order,
-│   │                   Change Work Order moving fitted batteries along)
+│   │                   Change Work Order moving fitted batteries along, Delete
+│   │                   Linked Unit deleting a unit with its tests and unlinking its components)
 │   ├─ SkSB_BS/         Battery sorting (Applent AT526B; the old remote repository was named AT526B)
 │   ├─ SkSB_PC/         Polarity check (vision; detection backend is swappable, config.ini [detection] method)
 │   ├─ SkSB_WD/         Welding data (parses welder Excel files and uploads them)

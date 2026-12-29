@@ -18,6 +18,7 @@ from database import (fetch_table_data, count_table_rows, get_column_info,
                       insert_row, update_row, delete_row, replace_component,
                       composition_details, search_table_page, fetch_item)
 from change_work_order import open_change_work_order_dialog
+from delete_linked_unit import open_delete_linked_unit_dialog
 from paths import APP_DIR
 from prefs import last_dir, remember_dir
 
@@ -714,6 +715,8 @@ class DataTab(QWidget):
         trace_action = menu.addAction("Trace this serial")
         change_wo_action = (menu.addAction("Change Work Order...")
                             if self.table_name == 'item' else None)
+        delete_unit_action = (menu.addAction("Delete Linked Unit...")
+                              if self.table_name == 'item' else None)
         chosen = menu.exec_(self.table.viewport().mapToGlobal(pos))
         if chosen is copy_cell:
             item = self.table.item(row_index, index.column())
@@ -727,6 +730,8 @@ class DataTab(QWidget):
             self._trace_serial_in_row(row_index)
         elif change_wo_action is not None and chosen is change_wo_action:
             self._change_work_order_for_row(row_index)
+        elif delete_unit_action is not None and chosen is delete_unit_action:
+            self._delete_linked_unit_for_row(row_index)
 
     def _change_work_order_for_row(self, row_index):
         """Open Change Work Order for this item row (right-click in the item table)."""
@@ -735,6 +740,16 @@ class DataTab(QWidget):
             return
         item_id = self.rows[row_index][self.col_names.index('id')]
         summary = open_change_work_order_dialog(self, item_id, self.log_signal)
+        if summary:
+            self.refresh()
+
+    def _delete_linked_unit_for_row(self, row_index):
+        """Open Delete Linked Unit for this item row (right-click in the item table)."""
+        if 'id' not in self.col_names:
+            QMessageBox.warning(self, "Delete Linked Unit", "This table has no id column.")
+            return
+        item_id = self.rows[row_index][self.col_names.index('id')]
+        summary = open_delete_linked_unit_dialog(self, item_id, self.log_signal)
         if summary:
             self.refresh()
 
