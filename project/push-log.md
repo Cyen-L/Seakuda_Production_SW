@@ -5,6 +5,17 @@
 
 ---
 
+## 2026-12-29 14:54 — origin/main `bd9dffd..5424a29`（2 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `280a0fd` | SQL 注释英文化：`db/dashboards/metabase_queries.sql` 与 `db/sql/migrations/` 下 7 个迁移脚本中的中文注释翻成英文（仅注释，SQL 不变） |
+| `5424a29` | Python 注释英文化与补说明：`SkSB_PC/detection.py` 剩余中文注释翻成英文；7 个 app + `shared/` + `db/` 共 199 个 `.py` 补齐模块/类/函数 docstring 与不易看懂逻辑的行内注释 |
+
+验证：199 个 `.py` 文件剥离 docstring 后与 HEAD 做 AST 对比 `BEHAVIOUR_DIFF=0`（无任何可执行代码变化）；`python -m compileall apps shared db` 通过；全仓代码文件中文残留 0；BTS 109 条回归测试、BC/BS 离线逻辑测试通过。
+
+**没有推上去的（工作区里他本人的改动）**：无（推送前后主检出工作区均干净）。
+
 ## 2026-12-29 14:11 — origin/main `b3d756e..78e0140`（1 个提交）
 
 | 提交 | 内容 |
