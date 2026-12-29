@@ -5,6 +5,16 @@
 
 ---
 
+## 2026-12-29 14:11 — origin/main `b3d756e..78e0140`（1 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `78e0140` | FT 905021 测试程序加 VISUAL_CHECK 步骤（三个 `test_step.csv`——functional / final_first / final_second——各加一行 `998,1,,VISUAL_CHECK,"animation,Please check LED after pressing Power Button",,,STOP,...`）及其素材：三份 `animation.gif`，以及 `functional/905021/` 下的 `LED0.png` / `LED1.png` / `LED3.png` / `Untitled-1.psd` / `animation.anicraft`（按用户选择的「全部素材一起推」一并入库） |
+
+验证：11 个文件、+349 行，纯测试程序数据与素材，无代码改动，不涉及测试。
+
+**没有推上去的（工作区里他本人的改动）**：无（推送后工作区干净）。
+
 ## 2026-12-29 14:06 — origin/main `e739e33..98cedfb`（1 个提交）
 
 | 提交 | 内容 |
