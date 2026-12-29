@@ -5,6 +5,19 @@
 
 ---
 
+## 2026-12-29 14:02 — origin/main `228fcea..6781b32`（4 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `6781b32` | 两个 `version.txt` 补 changelog（SkSB_Main 1.1.0 加 2026-12-28 Change Work Order / 2026-12-29 Delete Linked Unit；SkSB_FT 1.3.1 加 VISUAL_CHECK GIF 与步骤问句），`apps/SkSB_HP/config.ini.example` 的 `product_length` 20→21 |
+| `db3da95` | 第二轮手册评审 4 条修正：BS 封面 Date 改 24 December 2026（第 10 章 1.0 行保留 23 Dec）；FT §1.1 / §4.1 / §7.2 明确 `result\` 归档只属 Functional / Final release、PCBA 的 CSV 在 `data\pcba\<model>\`；HP §4.3 归档失败警告框措辞；FT Engineer §5.2 / §5.5 补 WAIT_UPS 的 GIF hint |
+| `23a107b` | `SkSB_FT.docx` 与 `SkSB_FT_Engineer.docx` 升 Rev 1.1：VISUAL_CHECK 的 GIF 循环与步骤自带问句（代码 `e43af39`），Document Information 加 1.1 行，页脚 Rev 1.1 |
+| `af9c24f` | `SkSB_Main.docx` 升 Rev 1.1（29 December 2026）：新增 §5.3 Change Work Order（图 6）与 §6.7 Delete Linked Unit（图 9 含 Warning 框），重拍 Work Order 页图（图 5 带 `Change WO...`），更新 §1.1 / §1.3 / §1.4 / §2.3 / §6.2 / §10.1 / §10.3，图号顺延为 13 图 |
+
+验证：`check_pc_docx.py` 对 7 本手册 problems 0、`refs_check.py` 无缺失引用；Word COM 只读校验 SkSB_Main 26 页 / 14 表 / 13 图、FT 17 页 / 11 表 / 6 图、FT Engineer 17 页 / 8 表 / 7 图（三者均 Rev 1.1），BS 17 页 / 8 表 / 9 图（Rev 1.1），HP 17 页 / 12 表 / 6 图（Rev 1.0）。主检出的 `SkSB_BS.docx` 一度被 Word 占用，用户关闭窗口后才快进。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/test_step/functional/905021/test_step.csv`、`final_first/905021/test_step.csv`、`final_second/905021/test_step.csv`，以及 `functional\905021\` 下未跟踪的 `animation.gif` / `animation.anicraft` / `LED0.png` / `LED1.png` / `LED3.png` / `Untitled-1.psd`。
+
 ## 2026-12-29 11:24 — origin/main `72edd95..55789ec`（1 个提交）
 
 | 提交 | 内容 |
