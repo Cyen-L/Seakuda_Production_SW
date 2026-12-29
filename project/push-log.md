@@ -5,6 +5,16 @@
 
 ---
 
+## 2026-12-29 11:24 — origin/main `72edd95..55789ec`（1 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `55789ec` | DB Manager 新增 **Delete Linked Unit**：Tables→item 右键入口 + `delete_linked_unit.py` 弹窗（只读预览要解除的 A/B/C、将删的 composition 历史行与各站测试条数，Operator 必填、二次确认不可恢复）；`database.preview_delete_linked_unit` / `delete_linked_unit` 单事务物理删除整机 Z（`item`、`parent=Z` 的 `composition`、Z 名下的 FT/HP/BI/BS/PC/WD 结果），保留 A/B/C 的 item 与测试；非 product、无 live component、已装在别的整机、无工单或工单 COMPLETED/CANCELLED 一律拒绝；新增 `test_delete_linked_unit.py` 与对话框用例；README_CN/ENG 同步 |
+
+验证：worktree 与主检出 `test_delete_linked_unit.py`、`test_tab_behaviour.py` 及 SkSB_Main 其余测试脚本全部 `ALL TESTS PASSED`；生产库只读预览校验未跑成（当前连 `192.168.100.2:5432` 超时）。SkSB_Main 从源码运行，需重启进程才出现新菜单。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/test_step/functional/905021/test_step.csv`、`final_first/905021/test_step.csv`、`final_second/905021/test_step.csv`，`functional\905021\` 下未跟踪的 `animation.gif` / `animation.anicraft` / `LED0.png` / `LED1.png` / `LED3.png` / `Untitled-1.psd`，以及 `User Manual/~$kSB_BS.docx`。
+
 ## 2026-12-28 16:25 — origin/main `272eaf0..17f0a77`（2 个提交）
 
 | 提交 | 内容 |
