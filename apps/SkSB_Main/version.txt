@@ -3,7 +3,13 @@ VERSION = 1.1.0
 
 Changelog (newest on top)
 -------------------------
-1.1.0  2026-12-23
+1.1.0  2026-12-29
+  - 2026-12-29: Delete Linked Unit on the Item table (right-click): deletes a product
+    with its test runs and composition history; its components stay and can be
+    fitted again.
+  - 2026-12-28: Change Work Order (Work Order tab Change WO... and Item table
+    right-click): moves a unit with its fitted batteries and sub-assemblies to
+    another PROCESSING work order.
   - 2026-12-23: table tabs moved behind one Tables page with a dropdown; new Tools
     page (Import FT results... incl. PCBA / Export Result... for BS, WD, PC, FT and
     HP / Export table...); table and work order pages gained page filters,
