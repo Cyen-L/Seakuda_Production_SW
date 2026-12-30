@@ -194,8 +194,12 @@ set "EXTRA="
 if /i "%APP_DIR%"=="SkSB_WD" set "EXTRA=--hidden-import xlrd"
 
 rem The FT station drives the BPS supplies over a PCAN channel, and python-can picks
-rem its interface by name at runtime - PyInstaller cannot see that import.
-if /i "%APP_DIR%"=="SkSB_FT" set "EXTRA=--hidden-import can --hidden-import can.interfaces.pcan"
+rem its interface by name at runtime - PyInstaller cannot see that import. The USB
+rem relay boards need the same libusb/pkg_about/utlx handling as BTS: libusb reads
+rem its version through __import__("pkg_about") and pyhid_usb_relay locates
+rem x*64/libusb-1.0.dll under the libusb package, so without these a release
+rem silently enumerates zero relay boards (New Connection's Serial list is empty).
+if /i "%APP_DIR%"=="SkSB_FT" set "EXTRA=--hidden-import can --hidden-import can.interfaces.pcan --collect-all libusb --hidden-import pkg_about --hidden-import utlx --copy-metadata pkg_about --copy-metadata libusb --copy-metadata py-utlx"
 
 rem The battery test station resolves its USB/VISA/CAN backends at runtime, and libusb
 rem looks its own version up through pkg_about - imported with a dynamic __import__()
