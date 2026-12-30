@@ -930,6 +930,39 @@ class FakeMCPDeviceManager:
         return self.adapter
 
 
+class CalTempStepTests(unittest.TestCase):
+    """CAL_TEMP clears the sensor's previous offset before measuring it."""
+
+    def setUp(self):
+        """Seed TS3 at 25.05 C and build a runner over the fake MCP adapter."""
+        self.state = AppState()
+        self.adapter = FakeMCPRegisters({
+            0x74: 0xA6, 0x75: 0x0B,  # TS3 = 2982 -> 25.05 C
+        })
+        self.runner = TestRunnerService(
+            self.state,
+            EventBus(),
+            FakeMCPDeviceManager(self.adapter),
+            RecordingHistory(),
+        )
+        self.test_run = TestRun("cal-temp", {}, datetime.now(), [])
+        self.state.start_run(self.test_run)
+
+    def test_cal_temp_writes_zero_offset_before_the_calculated_one(self):
+        """A 25.45 C reference writes offset 0 first, then the computed 4 counts."""
+        step = make_step(1, device="MCP:0x08", action="CAL_TEMP", command="TS3,25.45")
+
+        with patch("app.services.test_runner.time.sleep"):
+            result = self.runner._execute_step(step, {})
+
+        self.assertEqual("PASS", result.result)
+        offsets = [data for register, data in self.adapter.writes if register == 0x40]
+        self.assertEqual([0, 4], offsets)
+        checksums = [data for register, data in self.adapter.writes if register == 0x60]
+        self.assertEqual([(~(0xD0 + 0x91)) & 0xFF, (~(4 + 0xD0 + 0x91)) & 0xFF],
+                         checksums)
+
+
 class GetAdcAndCalVolNoAdcTests(unittest.TestCase):
     """GET_ADC samples a sensor's raw ADC; CAL_VOL_NOADC reuses it instead of sampling."""
 

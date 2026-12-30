@@ -2451,17 +2451,25 @@ class TestRunnerService:
                 raise Exception(f"CAL_TEMP read failed at reg={reg:#x}")
             return val
 
-        raw = read_reg(sensor["reading"], 2)
-        measured_temp = raw / 10 - 273.15
-
-        temp_diff = reference_temp - measured_temp
-        temp_diff = int(round(temp_diff * 10))
-
         calibration = sensor["calibration"]
         addr_low = calibration & 0xFF
         addr_high = (calibration >> 8) & 0xFF
-        checksum = (~(temp_diff + addr_low + addr_high)) & 0xFF
         length = 2 + 1 + 2
+
+        # Clear any offset from an earlier calibration before measuring, so the
+        # new offset is computed against the uncalibrated reading.
+        write_reg(0x3E, addr_low)
+        write_reg(0x3F, addr_high)
+        time.sleep(0.5)
+        write_reg(0x40, 0)
+        write_reg(0x60, (~(addr_low + addr_high)) & 0xFF)
+        write_reg(0x61, length)
+        time.sleep(0.5)
+
+        raw = read_reg(sensor["reading"], 2)
+        measured_temp = raw / 10 - 273.15
+        temp_diff = int(round((reference_temp - measured_temp) * 10))
+        checksum = (~(temp_diff + addr_low + addr_high)) & 0xFF
 
         write_reg(0x3E, addr_low)
         write_reg(0x3F, addr_high)
@@ -2471,7 +2479,7 @@ class TestRunnerService:
         write_reg(0x61, length)
 
         time.sleep(1)
-        
+
         calibrated_raw = read_reg(sensor["reading"], 2)
         calibrated_temp = calibrated_raw / 10 - 273.15
 

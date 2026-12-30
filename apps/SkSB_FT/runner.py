@@ -2100,12 +2100,23 @@ class TestRunner:
 
         write_reg, read_reg = self._bq_registers(addr, adapter, "CAL_TEMP")
 
-        measured_temp = read_reg(sensor["reading"], 2) / 10 - 273.15
-        temp_diff = int(round((reference_temp - measured_temp) * 10))
-
         calibration = sensor["calibration"]
         addr_low = calibration & 0xFF
         addr_high = (calibration >> 8) & 0xFF
+        length = 2 + 1 + 2
+
+        # Clear any offset from an earlier calibration before measuring, so the
+        # new offset is computed against the uncalibrated reading.
+        write_reg(0x3E, addr_low)
+        write_reg(0x3F, addr_high)
+        time.sleep(0.5)
+        write_reg(0x40, 0)
+        write_reg(0x60, (~(addr_low + addr_high)) & 0xFF)
+        write_reg(0x61, length)
+        time.sleep(0.5)
+
+        measured_temp = read_reg(sensor["reading"], 2) / 10 - 273.15
+        temp_diff = int(round((reference_temp - measured_temp) * 10))
         checksum = (~(temp_diff + addr_low + addr_high)) & 0xFF
 
         write_reg(0x3E, addr_low)
@@ -2113,7 +2124,7 @@ class TestRunner:
         time.sleep(0.5)
         write_reg(0x40, temp_diff & 0xFF)
         write_reg(0x60, checksum)
-        write_reg(0x61, 2 + 1 + 2)
+        write_reg(0x61, length)
         time.sleep(1)
 
         calibrated_temp = read_reg(sensor["reading"], 2) / 10 - 273.15

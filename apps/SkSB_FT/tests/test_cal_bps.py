@@ -34,8 +34,8 @@ def no_sleep():
 class FakeBQ(FakeMCP):
     """A BQ chip reached through the MCP2221, with the extra calls calibration makes."""
 
-    def __init__(self, registers=None, readings=None):
-        super().__init__(registers=registers)
+    def __init__(self, registers=None, readings=None, cursor=None):
+        super().__init__(registers=registers, cursor=cursor)
         # Values handed out by successive reads of one register, so a step that
         # changes the chip's current setting can be simulated.
         self.readings = {key: list(values) for key, values in (readings or {}).items()}
@@ -307,6 +307,22 @@ class CalibrationTests(unittest.TestCase):
         self.assertEqual(mcp.registers[(0x08, 0x40)], 4)
         self.assertEqual(mcp.registers[(0x08, 0x60)],
                          (~(4 + 0xD0 + 0x91)) & 0xFF)
+
+    def test_temperature_clears_the_old_offset_before_measuring(self):
+        # The chip may still carry the offset of an earlier calibration, so the
+        # step writes 0 first and computes the new offset from that reading.
+        cursor = []
+        mcp = FakeBQ(registers={(0x08, 0x74): 2982}, cursor=cursor)
+        with no_sleep():
+            run = run_program(['1,1,MCP:0x08,CAL_TEMP,"TS3,25.45",,,STOP,,0,1,TS3,Calibrate'],
+                              FakeManager(mcp=mcp))
+        self.assertEqual(run.results[0].result, "PASS")
+        offsets = [data for _unit, register, data in cursor if register == 0x40]
+        self.assertEqual(offsets, [0, 4])
+        # Each write carries the checksum of the offset it is writing.
+        checksums = [data for _unit, register, data in cursor if register == 0x60]
+        self.assertEqual(checksums, [(~(0xD0 + 0x91)) & 0xFF,
+                                     (~(4 + 0xD0 + 0x91)) & 0xFF])
 
     def test_temperature_takes_a_reference_from_an_earlier_step(self):
         mcp = FakeBQ(registers={(0x08, 0x74): 2982})
