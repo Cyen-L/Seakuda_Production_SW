@@ -5,6 +5,16 @@
 
 ---
 
+## 2026-12-30 17:43 — origin/main `c122861..24151ef`（1 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `24151ef` | `version.txt` 成为版本、revision、changelog 的唯一载体：8 个 App 都加 `REVISION = 1`、升版本（BS 1.4.0 / HP 1.2.0 / PC 1.2.0 / Main 1.2.0 / WD 1.1.0 / BC 1.1.0 / FT 1.4.0 / BTS 1.2.0）并补英文 changelog；新增 `shared/app_version.py`（解析 VERSION/REVISION、`Name RevN` 标题、写发布版 version.txt）；`build.bat` 校验 REVISION 并把整份 version.txt（含完整 changelog + Built 日期）写进发布包，FT 用 `variants.csv` 该程序的 revision 盖 `REVISION`；BS/PC/HP/WD/FT 改为从 exe 旁 `version.txt` 读 revision（删掉 `config.ini [app] revision` 及 example），`register_revision.py` / `check_specs.py` 同步改读 version.txt（顺带修 `register_revision.py bc` 因 `release.family('bc')` 抛异常的旧问题）；所有窗口标题只显示 revision（`... Rev1`），FT engineer 同样，FT 主窗口去掉 `V1.0`；同步 README_CN/ENG、revision_policy、server_documentation、test_settings_proposal、各 App README 与 `SkSB_PC/train.ipynb`；新增 `apps/SkSB_FT/tests/test_app_version.py` |
+
+验证：FT `unittest discover` 289 tests OK（worktree 与主检出各一遍）；BTS 回归 110 tests OK；BS/PC/HP/WD/BC/Main 各测试脚本全部 `ALL TESTS PASSED`；各 App 的 `revision()`/`window_title()` 实测返回 `1` / `... Rev1`；`register_revision.py hp/bc` 干跑分别读出 revision 1、app version 1.2.0 / 1.1.0；`shared/app_version.py` 用真实 FT `version.txt` 生成发布版含完整 changelog。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/variant.ini`（`test_type = PCBA` / `model = 905051` 调试态）、`User Manual/~$kSB_WD.docx`（未跟踪的 Word 锁文件）。`release\` 下的旧包仍是旧代码，需重打才带这些改动。
+
 ## 2026-12-30 14:02 — origin/main `88f149b..b471fac`（1 个提交）
 
 | 提交 | 内容 |
