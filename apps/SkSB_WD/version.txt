@@ -1,7 +1,13 @@
 SkSB_WD - Seakuda Welding Data Tool
-VERSION = 1.0.0
+VERSION = 1.1.0
+REVISION = 1
 
 Changelog (newest on top)
 -------------------------
+1.1.0  2026-12-30
+  - version.txt now carries VERSION, REVISION and the full changelog; build.bat
+    copies it whole into the release folder. The station reads its revision from
+    version.txt instead of config.ini [App] revision, and the window title shows
+    only the revision ("Welding Data Tool Rev1").
 1.0.0  2026-11-06
   - Started recording versions; earlier changes are in git log -- apps/SkSB_WD.

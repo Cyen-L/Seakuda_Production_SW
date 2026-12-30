@@ -3,6 +3,7 @@
 and wires the store's mode changes and permanent upload alerts into the UI."""
 from PyQt5.QtWidgets import QApplication, QMainWindow, QTabWidget
 
+import config
 from tab_run import RunTab
 from tab_log import LogTab
 from store import DataStore
@@ -27,7 +28,7 @@ class MainWindow(QMainWindow):
                             min(PREFERRED_SIZE[1], screen.height()))
 
         # Shown until the database probe reports the mode.
-        self.setWindowTitle("Seakuda HiPot Station V1.1")
+        self.setWindowTitle(config.window_title())
 
         # Online/offline data access
         self.store = DataStore(self)
@@ -60,7 +61,7 @@ class MainWindow(QMainWindow):
     def on_mode_changed(self, online):
         """Show the current mode and refresh the reference data."""
         state = "Online" if online else "Offline"
-        self.setWindowTitle(f"Seakuda HiPot Station V1.1 - {state}")
+        self.setWindowTitle(f"{config.window_title()} - {state}")
         self.log_tab.add_entry(
             "Connection", f"{state} mode",
             "Database reachable" if online

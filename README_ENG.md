@@ -179,7 +179,9 @@ Seakuda_Production_SW/            (monorepo; the root directory is the git repos
                 window (see below).
                 The package's `variant.ini` states test_type / model / revision, generated
                 from `apps/SkSB_FT/variants.csv` + `build.bat ft`; `config.ini` now only contains
-                database, devices and [ui]/[bench].
+                database, devices and [ui]/[bench]. The `version.txt` beside the exe carries
+                VERSION, REVISION (that program's number), Built date and the full changelog;
+                the station reads its revision from it and the window title shows only that.
                 The revision is part of the folder name, so old packages are never overwritten
                 (kept per version under `release\`).
                 The program path is derived from the variant's test_type + model:
@@ -318,9 +320,9 @@ Seakuda_Production_SW/            (monorepo; the root directory is the git repos
   collect_os_metrics.sh    OS metrics collection (df/free/load, cron every minute) ✅
   collect_query_calls.sh   pg_stat_statements per-station snapshot (cron every 5 minutes) ✅
   install_ops_dashboard.sh Install the two collection scripts above + cron (idempotent) ✅
-  register_revision.py     Print/write one release's revision ledger row: reads config.ini number,
-                           version.txt, git HEAD and settings fingerprint; print-only by default,
-                           --apply writes to the database
+  register_revision.py     Print/write one release's revision ledger row: reads REVISION and
+                           VERSION from version.txt, git HEAD and the settings fingerprint;
+                           print-only by default, --apply writes to the database
 
 【db/dashboards/】
   grafana_datasource.yaml  Grafana datasource provisioning (uid=prod-db) ✅ template
@@ -917,9 +919,10 @@ Legacy
   - **Revision = one overall release of software + test settings**: changing software, changing a
     step table or changing one limit requires a new version number (**integer per station starting
     from 1**, `(station, ver)` is the primary key), and each result row records its version via
-    `revision_ver`. The value lives in each station's `config.ini` (`[app] revision`, WD uses
-    `[App]`); **missing or non-integer refuses to start work** — better to stop for a minute and
-    fix config than to write a result row that matches no release afterwards. The ledger is the
+    `revision_ver`. The value lives in the `version.txt` beside the exe (`REVISION = n`; FT
+    numbers per program and build.bat writes it from `variants.csv`), and the window title shows
+    only that revision; **missing or non-integer refuses to start work** — better to stop for a
+    minute and fix it than to write a result row that matches no release afterwards. The ledger is the
     `revision` table: `git_ref` points back to the build, `changes` describes what changed,
     `settings_sha256` is the settings fingerprint; **no foreign key** (BS/HP queue offline; an
     unregistered version must not block already-measured data in the queue). Process and

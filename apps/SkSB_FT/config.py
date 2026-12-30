@@ -1,15 +1,16 @@
-"""Reads config.ini (the rig) and variant.ini (the build).
+"""Reads config.ini (the rig) and variant.ini / version.txt (the build).
 
 Two files, because two different people edit them. config.ini names the database
 and how this PC's instruments are wired - what a rig is set up with on the bench.
-variant.ini names the test program and the revision - what this release
-*is*. It is written by build.bat, not edited in the field, so a station cannot be
-pointed at another model by retyping a line.
+variant.ini names the test program and version.txt carries the revision - what this
+release *is*. They are written by build.bat, not edited in the field, so a station
+cannot be pointed at another model by retyping a line.
 """
 import configparser
 from pathlib import Path
 
 import paths
+from shared import app_version
 
 CONFIG_FILE = paths.app_dir() / "config.ini"
 VARIANT_FILE = paths.app_dir() / "variant.ini"
@@ -119,18 +120,15 @@ def load_variant():
 
 def revision():
     """
-    The revision number this copy runs: `[build] revision` in variant.ini.
+    The revision number this copy runs: REVISION in version.txt.
 
-    None when the setting is absent or is not a whole number, and the Run tab refuses to
-    start then: a run has to name the build and the test program behind it, or two runs
-    under different limits look alike in the table. Deliberately no default - inventing a
-    value would hide a station that was never released with a revision.
+    build.bat stamps the program's own revision (variants.csv) on that line. None when the
+    line is absent or is not a whole number, and the Run tab refuses to start then: a run
+    has to name the build and the test program behind it, or two runs under different
+    limits look alike in the table. Deliberately no default - inventing a value would hide
+    a station that was never released with a revision.
     """
-    try:
-        text = load_variant()['revision']
-    except Exception:
-        return None
-    return int(text) if text.isdigit() else None
+    return app_version.revision(paths.app_dir())
 
 
 def load_test_config():

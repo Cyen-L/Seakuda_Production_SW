@@ -13,7 +13,7 @@ from tab_history import HistoryTab
 from tab_log import LogTab
 from serial_thread import SerialReaderThread
 from offline_store import OfflineStore
-from utils import load_db_config
+from utils import load_db_config, window_title
 
 class MainWindow(QMainWindow):
     """
@@ -34,7 +34,7 @@ class MainWindow(QMainWindow):
 
         # Set the window title and fixed size for the main application window. The height
         # leaves room for every cell progress bar in the Record tab without scrolling.
-        self.setWindowTitle("AT526B Battery Tester V1.3")
+        self.setWindowTitle(window_title())
         self.setFixedSize(1200, 900)
 
         # Offline-first data layer, shared by the Record tab and the sync timers.
@@ -91,7 +91,7 @@ class MainWindow(QMainWindow):
         self.queue_timer.start(self.QUEUE_FLUSH_MS)
 
         # Log the application start event
-        self.log_event("Application", "Started", "AT526B Battery Tester V1.3")
+        self.log_event("Application", "Started", window_title())
 
     def log_event(self, category, event, details=""):
         """

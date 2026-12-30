@@ -41,7 +41,7 @@ class MainWindow(QMainWindow):
                             min(PREFERRED_SIZE[1], screen.height()))
 
         # Shown until the database probe reports the mode.
-        self.setWindowTitle("Seakuda BC Assembly V1.0")
+        self.setWindowTitle(config.window_title())
 
         # Online/offline data access
         self.store = DataStore(self)
@@ -73,7 +73,7 @@ class MainWindow(QMainWindow):
     def on_mode_changed(self, online):
         """Show the current mode and hand it to the Run tab, which owns what it means."""
         state = "Online" if online else "Offline"
-        self.setWindowTitle(f"Seakuda BC Assembly V1.0 - {state}")
+        self.setWindowTitle(f"{config.window_title()} - {state}")
         self.log_tab.add_entry("Connection", f"{state} mode",
                                "Database reachable" if online else "Database unreachable")
         self.run_tab.set_online(online)

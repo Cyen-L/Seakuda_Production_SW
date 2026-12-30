@@ -198,11 +198,12 @@ class ProgramPathTests(_TempApp):
             config.load_test_config()
         self.assertIn("variant.ini is missing", str(caught.exception))
 
-    def test_the_revision_comes_from_the_variant(self):
-        self.write_variant(model="905021", test_type="functional", revision="7")
+    def test_the_revision_comes_from_version_txt(self):
+        version_file = self.root / "version.txt"
+        version_file.write_text("SkSB_FT\nVERSION = 1.4.0\nREVISION = 7\n", encoding="utf-8")
         self.assertEqual(config.revision(), 7)
 
-        self.write_variant(model="905021", test_type="functional", revision="v7")
+        version_file.write_text("SkSB_FT\nVERSION = 1.4.0\nREVISION = v7\n", encoding="utf-8")
         self.assertIsNone(config.revision())
 
     def test_a_devices_binding_keeps_the_token_spelling(self):

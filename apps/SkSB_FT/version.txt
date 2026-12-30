@@ -1,8 +1,15 @@
 SkSB_FT - Seakuda Functional Test
-VERSION = 1.3.1
+VERSION = 1.4.0
+REVISION = 1
 
 Changelog (newest on top)
 -------------------------
+1.4.0  2026-12-30
+  - version.txt now carries VERSION, REVISION and the full changelog; build.bat
+    copies it whole into each release folder and stamps the program's own revision
+    (variants.csv) on the REVISION line. The station reads its revision from
+    version.txt, and the window title shows only the revision ("... Rev1") instead
+    of the application version.
 1.3.1  2026-12-28
   - VISUAL_CHECK steps may show an animated GIF (it loops while the operator
     decides) and a Command of 'image,sentence' shows the step's own sentence in

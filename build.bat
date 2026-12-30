@@ -20,11 +20,13 @@ rem  Each app is packaged from its own folder with the repository's env\ interpr
 rem  so all eight bundles carry the same library versions (see requirements.txt).
 rem  The monorepo root is passed to PyInstaller via --paths so the shared\
 rem  package is bundled. A release lands in release\<Name>\ at the repo root, with a
-rem  version.txt beside the exe recording its version and build date.
+rem  version.txt beside the exe recording its title, VERSION, REVISION, build date and
+rem  full changelog.
 rem
 rem  The version is not spelled out here: each app's own version.txt - the file that
-rem  also holds its changelog - is the one place it is kept, and the release's copy is
-rem  written from it, so the two can never disagree.
+rem  also holds its revision and changelog - is the one place it is kept, and the
+rem  release's copy is written whole from it (plus the build date), so the two can
+rem  never disagree.
 rem ===========================================================================
 
 rem Always run from the repository root so every relative path resolves.
@@ -168,11 +170,12 @@ if errorlevel 1 (
     exit /b 1
 )
 
-rem The version lives in this app's own version.txt - the same file that holds its
-rem changelog - so the number is edited in one place only, and the copy written beside
-rem the exe is never a second, drifting source. A missing file, or a line that is not
-rem "VERSION = <major>.<minor>.<patch>", stops the build here, before anything is
-rem packaged, rather than producing a release that cannot say what it is.
+rem The version and revision live in this app's own version.txt - the same file that
+rem holds its changelog - so the numbers are edited in one place only, and the copy
+rem written beside the exe is never a second, drifting source. A missing file, or a
+rem line that is not "VERSION = <major>.<minor>.<patch>" / "REVISION = <n>", stops the
+rem build here, before anything is packaged, rather than producing a release that cannot
+rem say what it is.
 if not exist "version.txt" (
     echo ERROR: apps\%APP_DIR%\version.txt is missing - every app keeps its version there.
     popd
@@ -184,6 +187,15 @@ for /f "tokens=*" %%a in ("%VERSION%") do set "VERSION=%%a"
 "%PYTHON%" -c "import re, sys; sys.exit(0 if re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', sys.argv[1]) else 1)" "%VERSION%"
 if errorlevel 1 (
     echo ERROR: apps\%APP_DIR%\version.txt needs a line like "VERSION = 1.0.0".
+    popd
+    exit /b 1
+)
+set "REVISION="
+for /f "usebackq tokens=1,* delims==" %%a in (`findstr /b /c:"REVISION" "version.txt"`) do set "REVISION=%%b"
+for /f "tokens=*" %%a in ("%REVISION%") do set "REVISION=%%a"
+"%PYTHON%" -c "import re, sys; sys.exit(0 if re.fullmatch(r'[1-9][0-9]*', sys.argv[1]) else 1)" "%REVISION%"
+if errorlevel 1 (
+    echo ERROR: apps\%APP_DIR%\version.txt needs a line like "REVISION = 1".
     popd
     exit /b 1
 )
@@ -222,7 +234,14 @@ if "%FT_MODEL%"=="" goto :guard_ft_incomplete
 if "%FT_REV%"=="" goto :guard_ft_incomplete
 
 rem The release name is what people read on the station PC, so it has to end with the
-rem same revision the build writes into variant.ini: "... - Rev1" with revision = 1.
+rem same revision the build writes into variant.ini and the release's version.txt:
+rem "... - Rev1" with revision = 1. The program row carries that number, so it replaces
+rem the source version.txt's REVISION for this package.
+"%PYTHON%" -c "import re, sys; sys.exit(0 if re.fullmatch(r'[1-9][0-9]*', sys.argv[1]) else 1)" "%FT_REV%"
+if errorlevel 1 (
+    echo ERROR: the revision of this FT row must be a whole number starting at 1.
+    goto :build_guard_failed
+)
 "%PYTHON%" -c "import re, sys; sys.exit(0 if re.search(r' - Rev' + re.escape(sys.argv[2]) + r'$', sys.argv[1], re.I) else 1)" "%PRETTY%" "%FT_REV%"
 if errorlevel 1 (
     echo ERROR: this release name must end with " - Rev%FT_REV%" - it is what the station PC shows.
@@ -235,6 +254,7 @@ rem ft_result - it would look like a released station and record nothing. Refuse
 rem the same way a debug config used to be refused.
 "%PYTHON%" -c "import configparser, sys; c = configparser.ConfigParser(); c.read('config.ini'); v = (c.get('bench', 'connection_check', fallback='true') or 'true').strip().lower(); sys.exit(0 if v in ('false', '0', 'no') else 1)"
 if not errorlevel 1 goto :guard_ft_bench_section
+set "REVISION=%FT_REV%"
 goto :build_guard_done
 
 :guard_ft_incomplete
@@ -320,12 +340,14 @@ if not exist "%RELEASE_DIR%" (
     exit /b 1
 )
 
-rem Record what this release is, beside the exe: name, version and build date.
+rem Record what this release is, beside the exe: title, VERSION, REVISION, build date
+rem and the full changelog, written from the app's own version.txt.
 echo Writing version.txt...
-> "%RELEASE_DIR%\version.txt" (
-    echo %PRETTY%
-    echo V%VERSION%
-    echo Built %BUILD_DATE%
+"%PYTHON%" "%ROOT%\shared\app_version.py" "version.txt" "%RELEASE_DIR%\version.txt" --title "%PRETTY%" --revision "%REVISION%" --built "%BUILD_DATE%"
+if errorlevel 1 (
+    echo ERROR: could not write "%RELEASE_DIR%\version.txt".
+    popd
+    exit /b 1
 )
 
 rem config.ini holds the station's database connection and is edited in the field,

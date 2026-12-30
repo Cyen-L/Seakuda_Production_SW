@@ -1,4 +1,4 @@
-SEAKUDA POLARITY CHECKER V1.1 - README
+SEAKUDA POLARITY CHECKER V1.2 - README
 ========================================
 
 WHAT THIS PROGRAM DOES
@@ -64,8 +64,9 @@ defaults below when it does not exist.
    [database]
    host / port / dbname / user / password   PostgreSQL connection settings
 
-   [app]
-   revision = 1            The released revision this copy runs (1, 2, 3 ... per station)
+   The released revision this copy runs (1, 2, 3 ... per station) is not here: it is
+   REVISION in version.txt beside the exe (build.bat writes it), and the window
+   title shows it.
 
    [detection]
    method = yolo           Which detection backend runs. An unknown name stops the

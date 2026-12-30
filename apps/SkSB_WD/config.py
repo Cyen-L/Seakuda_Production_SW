@@ -3,7 +3,8 @@
 import configparser
 import os
 
-from paths import CONFIG_FILE
+from paths import BASE_DIR, CONFIG_FILE
+from shared import app_version
 
 DEFAULT_CONFIG = """[Scan]
 ; Folder holding the welding machine's day folders (relative paths are resolved
@@ -54,11 +55,7 @@ employee_name_column = name
 employee_filter = wd_access = TRUE AND active = TRUE
 
 [App]
-; The revision number this copy runs: 1, 2, 3 ... counted per station, bumped on every
-; release (software or test settings). Every wd_result row names it, so a weld batch can be
-; traced back to the tool build and the layouts it used; see db/docs/revision_policy.md.
-; The station refuses to start a batch while this is not a whole number.
-revision = 1
+; The revision this copy runs lives in version.txt beside config.ini, not here.
 ; Maximum number of lines kept in the Log tab
 log_max_lines = 5000
 ; Append-only local record of every run: the serial numbers that were entered, the
@@ -83,14 +80,11 @@ def load_config():
     return cfg
 
 
-def revision(cfg=None):
-    """
-    The revision number this copy runs: `[App] revision` in config.ini.
+def revision():
+    """The revision this copy runs: REVISION in version.txt beside config.ini (None when absent)."""
+    return app_version.revision(BASE_DIR)
 
-    None when the setting is absent or is not a whole number, and the Run tab refuses to
-    start a batch then. Note the section name: this tool's sections are capitalised
-    ([Scan], [App]), so the key lives in [App] here, not in the [app] the other stations use.
-    """
-    cfg = cfg if cfg is not None else load_config()
-    text = (cfg.get('App', 'revision', fallback='') or '').strip()
-    return int(text) if text.isdigit() else None
+
+def window_title():
+    """The title bar: the app name followed by the revision in version.txt."""
+    return app_version.window_title("Welding Data Tool", BASE_DIR)

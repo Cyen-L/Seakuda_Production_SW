@@ -30,7 +30,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
 
-from shared import battery_specs, release  # noqa: E402
+from shared import app_version, battery_specs, release  # noqa: E402
 
 
 def connect():
@@ -69,14 +69,9 @@ def check_specs(cur):
 
 def check_release(cur, station, config_path):
     """Check one station's settings fingerprint against its revision ledger row; return problems."""
-    cfg = configparser.ConfigParser()
-    cfg.read(config_path, encoding='utf-8')
-    # Read the revision from config.ini's [app] section (either capitalisation, since
-    # older stations spell the section differently).
-    ver = (cfg.get('app', 'revision', fallback='')
-           or cfg.get('App', 'revision', fallback='')).strip()
+    ver = app_version.revision_text(os.path.dirname(os.path.abspath(config_path)))
     if not ver:
-        print(f'{station}: config.ini names no revision')
+        print(f'{station}: version.txt names no revision')
         return ['no revision configured']
     message = release.check_ledger(cur, station, ver, config_path)
     if message:

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import paths
 from hipot import ACW, DEFAULT_IDN_MATCH, GB, KINDS, Run, station_program
+from shared import app_version
 
 CONFIG_FILE = paths.app_dir() / "config.ini"
 
@@ -103,15 +104,19 @@ def load_config():
 
 def revision():
     """
-    The revision number this copy of the station runs: `[app] revision` in config.ini.
+    The revision number this copy of the station runs: REVISION in version.txt.
 
-    None when the setting is absent or is not a whole number, and the Run tab refuses to
+    None when the line is absent or is not a whole number, and the Run tab refuses to
     start a pass then: the result has to name the build and the [hipot]/[ground] parameters
-    behind it. Kept out of _read_config's defaults on purpose - a value invented here would
-    hide a station that was never released with a revision.
+    behind it. Deliberately no default - inventing a value would hide a station that was
+    never released with a revision.
     """
-    text = (_read_config().get('app', 'revision', fallback='') or '').strip()
-    return int(text) if text.isdigit() else None
+    return app_version.revision(paths.app_dir())
+
+
+def window_title():
+    """The title bar: the app name followed by the revision in version.txt."""
+    return app_version.window_title("Seakuda HiPot Station", paths.app_dir())
 
 
 def serial_settings():

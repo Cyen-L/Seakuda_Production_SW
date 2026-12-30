@@ -137,7 +137,9 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
                 由 `build.bat eng` 单独生成（全部程序，见下文）。
                 包里的 `variant.ini` 写明 test_type / model / revision，由
                 `apps/SkSB_FT/variants.csv` + `build.bat ft` 生成；`config.ini` 只剩
-                数据库、设备、[ui] 与 [bench]。
+                数据库、设备、[ui] 与 [bench]。exe 旁的 `version.txt` 写着 VERSION、
+                REVISION（该程序的号码）、Built 日期与完整 changelog；工站从它读
+                revision，窗口标题只显示 revision。
                 revision 进了文件夹名，所以旧版本的包不会被覆盖（`release\` 里按版本留存）。
                 程序路径由 variant 的 test_type + model 推导：
                     apps/SkSB_FT/test_step/<test_type>/<model>/
@@ -247,8 +249,8 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
   collect_os_metrics.sh    OS 指标采集（df/free/load，cron 每分钟）     ✅
   collect_query_calls.sh   pg_stat_statements 按工站快照（cron 每 5 分钟） ✅
   install_ops_dashboard.sh 装上面两个采集脚本 + cron（幂等）            ✅
-  register_revision.py     打印/写入一次发布的 revision 台账行：读 config.ini 的号码、
-                           version.txt、git HEAD 与设置指纹；默认只打印，--apply 才落库
+  register_revision.py     打印/写入一次发布的 revision 台账行：读 version.txt 的
+                           REVISION/VERSION、git HEAD 与设置指纹；默认只打印，--apply 才落库
 
 【db/dashboards/】
   grafana_datasource.yaml  Grafana 数据源 provisioning（uid=prod-db）  ✅模板
@@ -739,8 +741,9 @@ Seakuda_Production_SW/            （monorepo，根目录为 git 仓库）
     拆下来填 `removed_at`，履历保留，同一个件可以再装进别的成品
   - **修订（revision）= 软件 + 测试设置的一次整体发布**：换软件、换步骤表、改一行限值
     都要发新版本号（**每站从 1 起的整数**，`(station, ver)` 是主键），每行结果用
-    `revision_ver` 写明它当时的版本。值放各站 `config.ini`（`[app] revision`，WD 是
-    `[App]`），**没写或不是整数就不让开工**——宁可当场停一分钟改配置，也不要写一行
+    `revision_ver` 写明它当时的版本。值放 exe 旁的 `version.txt`（`REVISION = n`；
+    FT 按程序发号，打包时从 `variants.csv` 写入），窗口标题只显示这个 revision，
+    **没写或不是整数就不让开工**——宁可当场停一分钟改，也不要写一行
     事后对不上任何发布的结果。台账在 `revision` 表：`git_ref` 指回构建、`changes`
     说明改了什么、`settings_sha256` 是设置指纹；**不加外键**（BS/HP 离线排队，未登记
     版本不能把已测出的数据卡在队列里）。流程与核对见 `db/docs/revision_policy.md`

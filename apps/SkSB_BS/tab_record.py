@@ -359,9 +359,9 @@ class RecordTab(QWidget):
             self.activity_occurred.emit("Test start rejected", "No revision configured.")
             QMessageBox.warning(
                 self, "Warning",
-                "config.ini does not name a revision number for this station.\n\n"
-                "Add the released revision under [app], for example:\n"
-                "    revision = 1\n\n"
+                "version.txt does not name a revision number for this station.\n\n"
+                "Add a line like:\n"
+                "    REVISION = 1\n\n"
                 "See db/docs/revision_policy.md for when a new revision is released."
             )
             return

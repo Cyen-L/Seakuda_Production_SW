@@ -2,6 +2,7 @@
 """Main window of the polarity checker: owns the Run and Log tabs and the DataStore."""
 from PyQt5.QtWidgets import QApplication, QMainWindow, QTabWidget
 
+import config
 from tab_run import RunTab
 from tab_log import LogTab
 from store import DataStore
@@ -24,7 +25,7 @@ class MainWindow(QMainWindow):
                             min(PREFERRED_SIZE[1], screen.height()))
 
         # Shown until the database probe reports the mode.
-        self.setWindowTitle("Seakuda Polarity Checker V1.1")
+        self.setWindowTitle(config.window_title())
 
         # Online/offline data access
         self.store = DataStore(self)
@@ -57,7 +58,7 @@ class MainWindow(QMainWindow):
     def on_mode_changed(self, online):
         """Show the current mode and refresh the employee list."""
         state = "Online" if online else "Offline"
-        self.setWindowTitle(f"Seakuda Polarity Checker V1.1 - {state}")
+        self.setWindowTitle(f"{config.window_title()} - {state}")
         self.log_tab.add_entry("Connection", f"{state} mode",
                                "Database reachable" if online else "Database unreachable")
         self.run_tab.load_employees()

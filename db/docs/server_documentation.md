@@ -186,7 +186,7 @@ Windows helper scripts also exist under `db/ops/` for station health collection/
 - Seven station apps under `apps/` (`SkSB_Main`, `SkSB_BS`, `SkSB_PC`, `SkSB_WD`, `SkSB_BC`, `SkSB_HP`, `SkSB_FT`) plus `BTS` (battery test station; source of the FT engine, packaged separately).
 - Shared Python code under `shared/`: `activity_log.py`, `serials.py`, `battery_specs.py` + `data/battery_spec.json`, `release.py`.
 - Unified dependencies in root `requirements.txt`; packaging via `build.bat`; build artifacts under `release/` (gitignored).
-- Each station has its own `config.ini` (tracked in the repo; local on station machines) controlling database connection, devices, station UI, and revision number.
+- Each station has its own `config.ini` (tracked in the repo; local on station machines) controlling database connection, devices, and station UI. The revision number lives in the `version.txt` beside the exe, which also carries VERSION and the changelog.
 
 ---
 
@@ -198,7 +198,7 @@ Windows helper scripts also exist under `db/ops/` for station health collection/
 2. **Genealogy is append-only in `composition`.** Installation rows carry `installed_at` / `installed_by`; removal fills `removed_at` / `removed_by`. History is never rewritten, so rework and reuse are traceable. A partial unique index guarantees one live parent per component.
 3. **"What was produced" is in the database; "how to test" ships with the software.** Models/BOM/work orders/employees/items/results are in PostgreSQL; serial-number shape rules (`shared/serials.py`) and battery specs (`shared/data/battery_spec.json`) move with a release.
 4. **Station semantics are explicit.** BS has no pass/fail (being recorded means passed); PC has no Fail (only manual `force_pass`); BS/PC/WD are fixed once measured (`battery_id` UNIQUE); FT and HP allow retesting because retest is normal for finished products/boards.
-5. **Revisions make results explainable.** A revision is one release of software + test settings. Each result row stores `revision_ver`; a station refuses to start work without an integer revision in `config.ini`. The `revision` ledger holds `git_ref`, `changes`, and `settings_sha256`.
+5. **Revisions make results explainable.** A revision is one release of software + test settings. Each result row stores `revision_ver`; a station refuses to start work without an integer `REVISION` in its `version.txt`, and its window title shows only that revision. The `revision` ledger holds `git_ref`, `changes`, and `settings_sha256`.
 6. **Time is stored unambiguously.** All timestamp columns are `timestamptz`; the server stays on UTC; applications connect with `timezone=Asia/Kuala_Lumpur`; daily reporting uses generated local-date columns (`produced_on`, `welding_on`, `registered_on`) instead of `timestamp::date`.
 7. **Rules are centralized.** "Which battery does this model use" is a single recursive view `model_battery`; serial rules live in one shared Python module; BOM definitions live in `bom_line`.
 

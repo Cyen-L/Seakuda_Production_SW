@@ -1,8 +1,13 @@
 BTS - Battery Testing Software
-VERSION = 1.1.0
+VERSION = 1.2.0
+REVISION = 1
 
 Changelog (newest on top)
 -------------------------
+1.2.0  2026-12-30
+  - version.txt now carries VERSION, REVISION and the full changelog; build.bat
+    copies it whole into the release folder. The window title shows only the
+    revision ("Traceability Test System Rev1").
 1.1.0  2026-12-21
   - Added HEX2BYTE, MCP_READ_DSP, DSP_WRITE_SERIAL / DSP_READ_SERIAL and a raw-bytes
     WRITE path (app/services/dsp_sn.py; MCP reads and writes go through

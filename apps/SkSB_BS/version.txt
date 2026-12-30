@@ -1,8 +1,14 @@
 SkSB_BS - Seakuda Battery Sorter
-VERSION = 1.3.0
+VERSION = 1.4.0
+REVISION = 1
 
 Changelog (newest on top)
 -------------------------
+1.4.0  2026-12-30
+  - version.txt now carries VERSION, REVISION and the full changelog; build.bat
+    copies it whole into the release folder. The station reads its revision from
+    version.txt instead of config.ini [app] revision, and the window title shows
+    only the revision ("... Rev1") instead of the application version.
 1.3.0  2026-12-24
   - Every finished test is also kept locally in result/: one CSV per test in the
     bs_result columns, plus result/summary.csv with one row per test including

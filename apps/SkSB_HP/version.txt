@@ -1,8 +1,14 @@
 SkSB_HP - Seakuda HiPot Station
-VERSION = 1.1.0
+VERSION = 1.2.0
+REVISION = 1
 
 Changelog (newest on top)
 -------------------------
+1.2.0  2026-12-30
+  - version.txt now carries VERSION, REVISION and the full changelog; build.bat
+    copies it whole into the release folder. The station reads its revision from
+    version.txt instead of config.ini [app] revision, and the window title shows
+    only the revision ("... Rev1") instead of the application version.
 1.1.0  2026-12-15
   - config.ini's [serial] can pin serial lengths per station (model_prefix_length /
     part_length / battery_length / product_length; 0 or omitted = use the shared

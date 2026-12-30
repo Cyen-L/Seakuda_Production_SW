@@ -299,7 +299,7 @@ def upload_to_db(df, cfg, expected_numbers):
     employee_id = str(df['EmployeeID'].iloc[0])
     # One read for the whole upload: every unit in one export was welded by the same
     # build, and a config edit landing mid-upload must not split a file across revisions.
-    revision_ver = config.revision(cfg)
+    revision_ver = config.revision()
 
     written, problems = [], []
     conn = psycopg2.connect(**build_pg_dsn(cfg))

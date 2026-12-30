@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from PyQt5.QtWidgets import QMainWindow, QMessageBox, QTabWidget
 
+import config
 from engineer.panels import (ConfigurationPanel, ConnectionPanel, HistoryPanel,
                              LogPanel, ManualPanel, RunPanel, StatusPanel)
 from engineer.service import EngineerService
@@ -19,7 +20,11 @@ class EngineerWindow(QMainWindow):
         the service, and the service's popup signal is connected last.
         """
         super().__init__(parent)
-        self.setWindowTitle("Seakuda Functional Test - Eng")
+        title = "Seakuda Functional Test - Eng"
+        revision = config.revision()
+        if revision:
+            title += f" Rev{revision}"
+        self.setWindowTitle(title)
         self.resize(900, 600)
         self.service = EngineerService(window_getter=self._prompt_window,
                                        parent=self)

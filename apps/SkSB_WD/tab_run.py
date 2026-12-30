@@ -53,8 +53,8 @@ def check_parameters(cfg, serials, employee_id, products):
     # Every wd_result row names the revision it was welded under, so the batch cannot
     # start without one. Checked before anything is read from the database: it is a
     # local setting, and finding it out later would only waste the operator's time.
-    if not configured_revision(cfg):
-        raise StartBlocked('config.ini [App] revision is not a number - give the revision '
+    if not configured_revision():
+        raise StartBlocked('version.txt REVISION is not a number - give the revision '
                            'this copy runs as a whole number (see db/docs/revision_policy.md) '
                            'before welding')
 

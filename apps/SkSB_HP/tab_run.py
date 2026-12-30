@@ -306,8 +306,8 @@ class RunTab(QWidget):
         # The result has to name the build and the [hipot]/[ground] parameters it ran
         # under, so an unnamed copy does not test at all.
         if not config.revision():
-            self._warn("config.ini does not give a revision number - add [app] revision "
-                       "as a whole number (see db/docs/revision_policy.md)")
+            self._warn("version.txt does not give a revision number - add REVISION = 1 "
+                       "(see db/docs/revision_policy.md)")
             return
         if self.instrument_port is None:
             self._warn("no tester connected yet - waiting for it")

@@ -9,6 +9,8 @@ from datetime import datetime
 
 from PyQt5.QtCore import QSettings
 from PyQt5.QtWidgets import QLabel, QMainWindow, QTabWidget
+import paths
+from shared import app_version
 from config import load_config
 from database import close_connection
 from prefs import SETTINGS_APP, SETTINGS_ORG
@@ -29,7 +31,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         """Build the tab bar in its fixed order, wire the signals and restore the window."""
         super().__init__()
-        self.setWindowTitle("Production DB Manager")
+        self.setWindowTitle(app_version.window_title("Production DB Manager", paths.APP_DIR))
         self.setGeometry(100, 100, 1000, 700)
 
         self.tab_widget = QTabWidget()

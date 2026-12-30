@@ -9,7 +9,7 @@ import configparser
 from pathlib import Path
 
 import paths
-from shared import battery_specs
+from shared import app_version, battery_specs
 
 CONFIG_FILE = paths.app_dir() / "config.ini"
 
@@ -104,15 +104,19 @@ def detector_method():
 
 def revision():
     """
-    The revision number this copy of the station runs: `[app] revision` in config.ini.
+    The revision number this copy of the station runs: REVISION in version.txt.
 
-    None when the setting is absent or is not a whole number, and the Run tab refuses to
+    None when the line is absent or is not a whole number, and the Run tab refuses to
     start then: a result has to name the build and the settings behind it, or it cannot be
     told apart from one made under different limits. Deliberately no default - inventing a
     value would hide a station that was never released with a revision.
     """
-    text = (_read_config().get('app', 'revision', fallback='') or '').strip()
-    return int(text) if text.isdigit() else None
+    return app_version.revision(paths.app_dir())
+
+
+def window_title():
+    """The title bar: the app name followed by the revision in version.txt."""
+    return app_version.window_title("Seakuda Polarity Checker", paths.app_dir())
 
 
 def model_directory(section=None):

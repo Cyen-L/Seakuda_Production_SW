@@ -9,6 +9,8 @@ import sys
 # --paths so PyInstaller bundles it as well.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
+from shared import app_version  # noqa: E402
+
 # Define constants for serial communication parameters
 BAUDRATES = [4800, 9600, 19200, 38400, 115200]
 BYTESIZES = [5, 6, 7, 8]
@@ -88,18 +90,20 @@ def load_db_config():
 
 def revision():
     """
-    The revision number this copy of the station runs: `[app] revision` in config.ini.
+    The revision number this copy of the station runs: REVISION in version.txt.
 
-    None when the setting is absent or is not a whole number. The Record tab refuses to
+    None when the line is absent or is not a whole number. The Record tab refuses to
     start a test then: a result row that cannot name the build and the settings behind it is
     exactly what revision tracking exists to prevent. Deliberately no default - inventing a
     value here would hide a station that was never released with a revision.
     """
 
-    config = configparser.ConfigParser()
-    config.read(os.path.join(_app_base_dir(), 'config.ini'), encoding='utf-8')
-    text = (config.get('app', 'revision', fallback='') or '').strip()
-    return int(text) if text.isdigit() else None
+    return app_version.revision(_app_base_dir())
+
+
+def window_title():
+    """The title bar: the app name followed by the revision in version.txt."""
+    return app_version.window_title("AT526B Battery Tester", _app_base_dir())
 
 
 def serial_settings():

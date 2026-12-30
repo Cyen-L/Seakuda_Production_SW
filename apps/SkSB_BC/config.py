@@ -4,6 +4,7 @@ import configparser
 from pathlib import Path
 
 import paths
+from shared import app_version
 
 CONFIG_FILE = paths.app_dir() / "config.ini"
 
@@ -49,6 +50,16 @@ def _read_config():
 def load_config():
     """Database connection settings."""
     return _read_config()['database']
+
+
+def revision():
+    """The revision this copy runs: REVISION in version.txt (None when absent)."""
+    return app_version.revision(paths.app_dir())
+
+
+def window_title():
+    """The title bar: the app name followed by the revision in version.txt."""
+    return app_version.window_title("Seakuda BC Assembly", paths.app_dir())
 
 
 def serial_settings():

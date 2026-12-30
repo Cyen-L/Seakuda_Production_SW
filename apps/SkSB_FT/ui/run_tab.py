@@ -498,5 +498,5 @@ class RunTab(QWidget):
         if not self._connections_ok and self.station.check_connections:
             return "Not every device is connected"
         if not configured_revision():
-            return "variant.ini revision is not a number - see db/docs/revision_policy.md"
+            return "version.txt REVISION is not a number - see db/docs/revision_policy.md"
         return ""

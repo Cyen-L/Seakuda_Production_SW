@@ -653,7 +653,7 @@ class OfflineStore:
         """
         detail = None
         # Read once, so the row, its queued copy and its archived copy name the same
-        # revision even if config.ini is edited while the station sits on the offline path.
+        # revision even if version.txt is edited while the station sits on the offline path.
         revision_ver = revision()
         archive_error = None
         try:

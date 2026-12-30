@@ -59,9 +59,9 @@
          ORDER BY model_id NULLS LAST LIMIT 1;
     查不到 → 拒绝开工（不是回退到本地旧值：参数用错的代价比停工大）。
   - 读到后写进本地缓存 data/test_settings.json，**带上 revision_ver**。
-  - 断网启动：用缓存，但缓存里的 revision_ver 必须与本机 config.ini 的
-    [app] revision 一致，否则拒绝开工（否则就是在用别的版本的参数测）。
-  - 结果行仍写 config.ini 的 revision（它就是"这一组参数 + 这个软件"的编号），
+  - 断网启动：用缓存，但缓存里的 revision_ver 必须与本机 version.txt 的
+    REVISION 一致，否则拒绝开工（否则就是在用别的版本的参数测）。
+  - 结果行仍写 version.txt 的 revision（它就是"这一组参数 + 这个软件"的编号），
     不再单独存 test_settings.id —— 两者由 revision 绑定，存两份必然不一致。
 
 2.3 谁能改

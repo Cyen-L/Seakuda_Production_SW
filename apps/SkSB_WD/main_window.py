@@ -2,6 +2,7 @@
 """Main window: owns the two tabs and wires them together."""
 from PyQt5.QtWidgets import QMainWindow, QTabWidget
 
+import config
 from paths import CONFIG_FILE
 from tab_log import LogTab
 from tab_run import RunTab
@@ -12,7 +13,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle('Welding Data Tool')
+        self.setWindowTitle(config.window_title())
         self.resize(880, 620)
 
         self.init_ui()

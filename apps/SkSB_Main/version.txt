@@ -1,8 +1,13 @@
 SkSB_Main - Seakuda Production DB Manager
-VERSION = 1.1.0
+VERSION = 1.2.0
+REVISION = 1
 
 Changelog (newest on top)
 -------------------------
+1.2.0  2026-12-30
+  - version.txt now carries VERSION, REVISION and the full changelog; build.bat
+    copies it whole into the release folder. The window title shows only the
+    revision ("Production DB Manager Rev1").
 1.1.0  2026-12-29
   - 2026-12-29: Delete Linked Unit on the Item table (right-click): deletes a product
     with its test runs and composition history; its components stay and can be

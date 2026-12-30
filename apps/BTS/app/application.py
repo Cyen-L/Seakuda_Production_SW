@@ -6,7 +6,15 @@ import threading
 import tkinter as tk
 import queue
 import os
+import sys
 from datetime import datetime
+
+# The shared package lives at the monorepo root. Add it to sys.path so `shared.*` imports
+# work when running from source; build.bat passes the same folder via --paths so
+# PyInstaller bundles it as well.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+
+from shared import app_version
 
 # Import Modules
 from app.state import AppState
@@ -27,7 +35,9 @@ class Application:
 
     def __init__(self, root_dir):
         '''Initialize the application with necessary components'''
-        
+
+        self.root_dir = root_dir
+
         # Initialize the main Tkinter root window for the GUI
         self.root = tk.Tk()
 
@@ -84,7 +94,7 @@ class Application:
         self.event_bus.emit(EventBus.LOG_MESSAGE, "[Application] UI loop started", "INFO")
 
         # Set the title and size of the main window
-        self.root.title("Traceability Test System")
+        self.root.title(app_version.window_title("Traceability Test System", self.root_dir))
 
         # Set a minimum size for the window and start the main event loop
         self.root.geometry("900x600")

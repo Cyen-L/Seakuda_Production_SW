@@ -62,10 +62,11 @@
 
 3. 发布流程（四步，缺一不可）
 --------------------------------------------------------------------------------
-(1) 改 revision（FT 改 variant.ini，其余改 config.ini）
-    FT：`variant.ini` 的 `[build] revision`，由 `apps\SkSB_FT\variants.csv` 写入发布包。
-    其余工站：`[app] revision`（WD 是 `[App]`，见 §6）。
-    必须是整数：写 `2`，不要写 `v2` / `2.0`。
+(1) 改 revision（都是 version.txt 里的 `REVISION = n`）
+    FT：`apps\SkSB_FT\variants.csv` 的 revision 列；build.bat 打包时把该程序的号码写进
+    发布包 `version.txt` 的 `REVISION` 行（variant.ini 也写着同一个号码）。
+    其余工站：`apps\<App>\version.txt` 的 `REVISION = n`（build.bat 原样带进发布包）。
+    必须是整数：写 `2`，不要写 `v2` / `2.0`。窗口标题只显示 revision（如 `... Rev1`）。
 
 (2) 登记台账（在库里插一行）
     **不用手写**：这条语句里的 `git_ref`、`settings_sha256`、`app_version` 都能从仓库读出来，
@@ -79,10 +80,10 @@
       $ env\Scripts\python.exe db/ops/register_revision.py ft-pcba-905051 ^
             --release "release\Seakuda Functional Test - PCBA - 905051 - Rev1" --changes "905051: limits.csv LCD_5V 4.5→4.6"
 
-    它读 revision（FT 从 variant.ini，其余从 `[app]`）、`apps\<App>\version.txt`、
-    `git rev-parse HEAD` 与设置指纹，用 `seakuda` 连接（工站角色只能读台账），
-    已存在的 `(station, ver)` 不动。BC 没有 revision 段，要 `--ver` 指定行号。
-    FT 的设置指纹覆盖 `variant.ini` 本身 + 该程序目录下的所有文件 + `test_step\limits.csv`。
+    它读发布包的 `version.txt`（REVISION 与 VERSION）、`git rev-parse HEAD` 与设置指纹，
+    用 `seakuda` 连接（工站角色只能读台账），已存在的 `(station, ver)` 不动。
+    仍需指定行号时用 `--ver`。FT 的设置指纹覆盖 `variant.ini` 本身 + 该程序目录下的
+    所有文件 + `test_step\limits.csv`。
 
     手写时是这样一条（**以后每次发布都是这一条**）：
 
@@ -92,8 +93,8 @@
 
     - `git_ref`：这次交付的提交号或 tag。**它是版本号回到代码的唯一线索**，别留空。
       建议发布即打 tag（`hp-2` 这种），tag 名和 ver 对得上。
-    - `app_version`：这一版 `apps\<App>\version.txt` 的号码（2026-11-06 加的列）。
-      它和 `git_ref` 并排：一个说"哪个提交"，一个说"工站标题/交付记录里写的哪个版本"。
+    - `app_version`：这一版 `apps\<App>\version.txt` 的 VERSION 号码（2026-11-06 加的列）。
+      它和 `git_ref` 并排：一个说"哪个提交"，一个说"交付记录里写的哪个版本"。
       10-20 那五行留 NULL —— `version.txt` 是 11-06 才有的，回填只能是编的。
     - `changes`：相对上一个 revision 改了什么，一两行。参数的原文不存这里 ——
       参数在构建里（config.ini 随包交付，见 §7 的代价）。
@@ -111,8 +112,9 @@
     改 ver / 日期 / git_ref / changes，重算 sha256 即可。
 
 (3) 打包交付
-    交付的文件夹里带上这份 config.ini（里面有新号码）。建议同时打 git tag。
-    `build.bat` 会把 version.txt 写在 exe 旁边，git_ref 之外的构建信息看它。
+    交付的文件夹里带上这份 config.ini。建议同时打 git tag。
+    `build.bat` 会把 app 的整个 version.txt 写在 exe 旁边（标题、VERSION、REVISION、
+    Built 日期与完整 changelog），工站读的就是这一份，git_ref 之外的构建信息也看它。
 
 (4) 更新交付记录
     在哪台 PC、什么时候换上去的 —— 台账的 released_at 是"进产线的时间"，
@@ -121,11 +123,11 @@
 
 4. 工站侧的行为
 --------------------------------------------------------------------------------
-  - 每写一行结果，就带上 config.ini 当前的 revision 号码（读一次，同一行与其
-    排队的副本一定一致）。
-  - **config.ini 没写、或写的不是整数时，工站不让开始测**（BS 提示框、PC 提示框、
+  - 每写一行结果，就带上 version.txt 里的 REVISION 号码（读一次，同一行与其
+    排队的副本一定一致）；窗口标题只显示这个 revision。
+  - **version.txt 没有 REVISION、或不是整数时，工站不让开始测**（BS 提示框、PC 提示框、
     FT 的 Start 灰掉并在 tooltip 里说明、HP 状态栏、WD 的 StartBlocked）。
-    理由：宁可当场停下来改一行配置，也不要悄悄写一行没有版本的结果 ——
+    理由：宁可当场停下来改一行，也不要悄悄写一行没有版本的结果 ——
     那种行事后无法与任何一次发布对上。
   - **不做**「台账里查不到就不让测」：BS / HP 会离线排队，如果靠库里的台账
     卡住，断网时就变成永久失败、队列卡死（和 hp_detail 权限那次同类）。
@@ -134,8 +136,9 @@
     "改了设置却没发版"。只报警、不拦开工 —— 半夜停线的代价比一条警告大。
     其它站用 `db/ops/check_specs.py --station ft --config ...` 单独查。
 
-  所以升级每一台现场工站时，**先写好 [app] revision（`revision = 1`）再启动**，
-  否则它会拒绝开工。config.ini.example 已经带了这一行。
+  所以升级每一台现场工站时，**确认 exe 旁的 version.txt 里有 `REVISION = 1` 再启动**
+  （发布包由 build.bat 写好），否则它会拒绝开工。源码树里每个 app 的 version.txt
+  同样带着这一行。
 
 
 5. 核对（审计用）
@@ -179,20 +182,21 @@
 --------------------------------------------------------------------------------
   工站   写入的表        revision 放在     指纹覆盖哪些设置
   ------ -------------- ----------------- ----------------------------------
-  BS     bs_result      [app] revision    无 config 设置；battery_spec.json 的哈希
-  PC     pc_result      [app] revision    [detection] 的 hold_seconds / weight
+  BS     bs_result      version.txt       无 config 设置；battery_spec.json 的哈希
+  PC     pc_result      version.txt       [detection] 的 hold_seconds / weight
                                           + battery_spec.json 的哈希
-  WD     wd_result      [App] revision    products/*.json 的哈希
-  FT     ft_result      每个程序自己的   variant.ini 的值 + 该程序目录（步骤表、图片、
-        （ft-<type>-<model>） variant.ini  limits.csv、devices.csv）的哈希
-                        [build] revision   + test_step\limits.csv 的哈希
-  HP     hp_result      [app] revision    [test] + [hipot] + [ground] 整段
-  BC     （不盖）        ——                [ui] / [labels]（只登记台账，便于追溯装配软件）
-  BTS    （不纳入）      ——                ——
+  WD     wd_result      version.txt       products/*.json 的哈希
+  FT     ft_result      每个发布包的       variant.ini 的值 + 该程序目录（步骤表、图片、
+        （ft-<type>-<model>） version.txt  limits.csv、devices.csv）的哈希
+                        （按程序发号）     + test_step\limits.csv 的哈希
+  HP     hp_result      version.txt       [test] + [hipot] + [ground] 整段
+  BC     （不盖）        version.txt       [ui] / [labels]（只登记台账，便于追溯装配软件）
+  BTS    （不纳入）      version.txt       ——
 
-  WD 的段名是大写 [App]（这个工具的所有段名都大写：`[Scan]` / `[Products]` /
-  `[PostgreSQL]`），键名仍然是 revision。刻意不为它另起一个 [app] 段 —— 同一个
-  文件里出现 `[App]` 和 `[app]` 只会让人写错。
+  所有工站（含 BC / BTS / SkSB_Main）的 version.txt 都是同一格式：第一行应用名，
+  接着 `VERSION = x.y.z`、`REVISION = n`，空一行后是 changelog。build.bat 校验
+  这两个数，并把整份文件写进发布包、加上 `Built yyyy-MM-dd`。config.ini 不再放
+  revision。
 
   BC 的发布也登记（station = 'bc'），但不往 item / composition 上盖号：一行成品
   会装很多个件，盖上去就是把同一个号复制 n 份，而它属于"一次装配"而不是"每一个
@@ -216,7 +220,7 @@
     程序、FT 的 `[bench]` 这些**只存在于配置里的参数，事后无法从台账读回来**。
     想找回旧参数，只有两个去处：那台工站 PC 上的旧 release 文件夹，或者
     交付记录里留的配置副本。**建议发布时把 config.ini 复制一份进交付记录**。
-    FT 的程序与 revision 不在此列：它们在 `variant.ini` 里，随发布包走、也被指纹覆盖。
+    FT 的程序在 `variant.ini`、revision 在 `version.txt` 里，都随发布包走、也被指纹覆盖。
   - **PCBA 变体没有结果行**。PCBA 在供应商现场测试、不连库，结果只写
     `data\pcba\<model>\<serial>_r<revision>.csv`，所以台账里虽然登记了
     `ft-pcba-905051` 的号，却没有任何行去 join 它。那批板子的"哪版判的"要从 CSV

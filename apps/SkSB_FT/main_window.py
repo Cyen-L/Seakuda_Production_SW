@@ -12,7 +12,7 @@ from station import Station
 from ui.log_tab import LogTab
 from ui.run_tab import RunTab
 
-APP_TITLE = "Seakuda Functional Test V1.0"
+APP_TITLE = "Seakuda Functional Test"
 
 # Preferred window size. Used as the minimum, and clipped to the screen so that
 # the window still fits a small industrial PC panel.
@@ -66,7 +66,7 @@ class MainWindow(QMainWindow):
             title += f" - {self.station.program}"
         revision = config.revision()
         if revision:
-            title += f" r{revision}"
+            title += f" Rev{revision}"
         self.setWindowTitle(title)
 
     def closeEvent(self, event):

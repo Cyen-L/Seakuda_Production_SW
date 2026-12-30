@@ -6,6 +6,7 @@ its ledger row cannot be typed without guessing:
   git_ref         the commit the build came from        -> read from git
   settings_sha256 the fingerprint of the settings       -> shared/release.py
   app_version     the app's own version                 -> apps/<App>/version.txt
+  ver             the revision this release names       -> REVISION in version.txt
 
 so this script reads all three and prints the INSERT that db/docs/revision_policy.md step
 (2) asks for. Nothing is written unless --apply is given, and even then a row that already
@@ -26,8 +27,8 @@ released_at defaults to now, but the ledger means "when the build entered produc
 `seakuda` (the DB Manager's role), the only one allowed to write the ledger: the station
 roles have SELECT only.
 
-BC has no [app] revision in its config.ini (it registers a release but never stamps one on
-item/composition), so it needs --ver.
+BC registers a release but never stamps a number on item/composition; its revision comes
+from version.txt like every other app.
 """
 
 import argparse
@@ -41,7 +42,7 @@ from datetime import datetime
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
 
-from shared import release  # noqa: E402
+from shared import app_version, release  # noqa: E402
 
 # Station code -> application folder, so the script can find each app's version.txt.
 APP_NAMES = {
@@ -70,41 +71,18 @@ def station_family(station):
 
 def read_app_version(station):
     """The app's own version from apps/<App>/version.txt, or stop."""
-    path = os.path.join(ROOT, 'apps', APP_NAMES[station_family(station)], 'version.txt')
-    try:
-        with open(path, encoding='utf-8') as f:
-            for line in f:
-                if line.strip().upper().startswith('VERSION'):
-                    value = line.split('=', 1)[1].strip()
-                    if VERSION_RE.match(value):
-                        return value
-                    break
-    except OSError:
-        pass
+    app_dir = os.path.join(ROOT, 'apps', APP_NAMES[station_family(station)])
+    value = app_version.version(app_dir)
+    if VERSION_RE.match(value):
+        return value
+    path = os.path.join(app_dir, app_version.VERSION_FILE)
     raise SystemExit(f'no "VERSION = x.y.z" line in {path} - fix that file first')
 
 
-def read_revision(config_path, station):
-    """The revision number this release names, as text.
-
-    FT reads [build] revision from variant.ini; every other station reads [app] revision
-    from config.ini. Deliberately no default: a revision is a release, not a guess.
-    """
-    parser = configparser.ConfigParser(interpolation=None)
-    if is_ft_variant(station):
-        variant_path = os.path.join(os.path.dirname(os.path.abspath(config_path)),
-                                    release.VARIANT_FILE)
-        parser.read(variant_path, encoding='utf-8')
-        for section in parser.sections():
-            if section.strip().lower() == release.VARIANT_SECTION:
-                return parser[section].get('revision', '').strip()
-        return ''
-
-    parser.read(config_path, encoding='utf-8')
-    for section in parser.sections():
-        if section.strip().lower() == 'app':
-            return parser[section].get('revision', '').strip()
-    return ''
+def read_revision(config_path):
+    """The revision this release names: REVISION in version.txt beside config.ini."""
+    app_dir = os.path.dirname(os.path.abspath(config_path))
+    return app_version.revision_text(app_dir)
 
 
 def check_variant(station, config_path):
@@ -204,9 +182,8 @@ def main():
                         help='when it enters production (default: now, local time). '
                              'Pass e.g. "2026-11-07 08:00+08" when that is a different time')
     parser.add_argument('--git-ref', help='commit or tag it was built from (default: git HEAD)')
-    parser.add_argument('--ver', help='revision number (default: [build] revision in '
-                                      'variant.ini, or [app] revision in config.ini; '
-                                      'required for bc, which has no such setting)')
+    parser.add_argument('--ver', help='revision number (default: REVISION in version.txt '
+                                      'beside config.ini)')
     parser.add_argument('--release', help='FT only: the release folder that was built '
                                           '("release/Seakuda Functional Test - PCBA - 905051 - Rev1")')
     parser.add_argument('--config', help='default apps/<App>/config.ini')
@@ -238,10 +215,10 @@ def main():
         check_variant(args.station, config_path)
 
     ver_text = (args.ver if args.ver is not None else
-                read_revision(config_path, args.station)).strip()
+                read_revision(config_path)).strip()
     if not ver_text:
-        raise SystemExit('no revision in this release - variant.ini [build] revision for '
-                         'FT, config.ini [app] revision otherwise (bc: pass --ver)')
+        raise SystemExit('no revision in this release - add "REVISION = 1" to '
+                         'version.txt beside config.ini (or pass --ver)')
     try:
         ver = int(ver_text)
     except ValueError:
@@ -249,9 +226,13 @@ def main():
     if ver < 1:
         raise SystemExit('revisions start at 1')
 
-    app_version = read_app_version(args.station)
+    app_ver = read_app_version(args.station)
     sha256 = None
-    if release.family(args.station) in release.COVERED:
+    try:
+        covered = release.family(args.station) in release.COVERED
+    except ValueError:
+        covered = False
+    if covered:
         sha256, _ = release.fingerprint(config_path, args.station)
 
     if args.git_ref:
@@ -266,7 +247,7 @@ def main():
 
     print(f'station        {args.station}')
     print(f'revision       {ver}')
-    print(f'app version    {app_version}')
+    print(f'app version    {app_ver}')
     print(f'git_ref        {git_ref}')
     print(f'settings       {sha256 or "(not covered - bc registers no settings)"}')
     print(f'released_at    {released_at}')
@@ -275,7 +256,7 @@ def main():
               'you ship will not match this commit.')
     print()
     print(insert_sql(args.station, ver, released_at, git_ref, sha256,
-                     app_version, args.changes))
+                     app_ver, args.changes))
     print('released_at is the moment the build enters production - adjust it with '
           '--released-at if this row is registered before that.')
 
@@ -283,7 +264,7 @@ def main():
         return
     inserted = apply_statement(
         insert_sql(args.station, ver, released_at, git_ref, sha256,
-                   app_version, args.changes),
+                   app_ver, args.changes),
         db_settings(args.db_config))
     if inserted:
         print(f'registered: {args.station} revision {ver}')

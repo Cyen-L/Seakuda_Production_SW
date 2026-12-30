@@ -3,6 +3,12 @@
 import os
 import sys
 
+# The shared package lives at the monorepo root. Every module that needs it goes through
+# paths (config.py imports this), so adding the root here means `shared.*` imports work
+# from source as well as from a frozen build, where build.bat passes the same folder via
+# --paths.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
 def app_dir():
     """
     Folder holding config.ini, products/ and scan/.

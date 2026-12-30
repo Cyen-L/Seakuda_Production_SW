@@ -1,7 +1,12 @@
 SkSB_BC - Seakuda BC Assembly
-VERSION = 1.0.0
+VERSION = 1.1.0
+REVISION = 1
 
 Changelog (newest on top)
 -------------------------
+1.1.0  2026-12-30
+  - version.txt now carries VERSION, REVISION and the full changelog; build.bat
+    copies it whole into the release folder. The window title shows only the
+    revision ("Seakuda BC Assembly Rev1").
 1.0.0  2026-11-06
   - Started recording versions; earlier changes are in git log -- apps/SkSB_BC.

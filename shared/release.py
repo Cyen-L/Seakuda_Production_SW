@@ -281,7 +281,7 @@ def check_ledger(cur, station, ver, config_path):
 
     cur: an open cursor on production_db. Reuses the caller's connection on purpose - every
     station already has one open when it refreshes its cache.
-    ver: the revision number, as written in variant.ini (a string of digits or an int).
+    ver: the revision number, as written in version.txt (a string of digits or an int).
     """
     code = (station or '').strip().lower()
     if not ver:
@@ -293,7 +293,7 @@ def check_ledger(cur, station, ver, config_path):
     try:
         number = int(str(ver).strip())
     except ValueError:
-        return (f"variant.ini revision is {ver!r}, which is not a number - revisions are "
+        return (f"version.txt REVISION is {ver!r}, which is not a number - revisions are "
                 f"counted per station as 1, 2, 3 ... (db/docs/revision_policy.md)")
     cur.execute('SELECT settings_sha256 FROM revision WHERE station = %s AND ver = %s',
                 (code, number))

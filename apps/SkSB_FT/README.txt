@@ -1,4 +1,4 @@
-Seakuda Functional Test (SkSB_FT) V1.0
+Seakuda Functional Test (SkSB_FT) V1.4
 =======================================
 
 The Functional Test station: it runs one test program against one unit at a
@@ -48,6 +48,7 @@ application's own name:
 
     Seakuda Functional Test - PCBA - 905051 - Rev1\
     ├─ Seakuda Functional Test.exe
+    ├─ version.txt        VERSION / REVISION (this program's) / Built date / changelog
     ├─ variant.ini        test_type / model / revision
     ├─ config.ini         this rig's database and devices
     └─ test_step\PCBA\905051\     only this program
@@ -73,6 +74,11 @@ it, and the ledger compares it with what was registered:
                 (48V Battery). It names the step table, so it is required.
     revision    1, 2, 3 ... counted per program (ft-pcba-905051 has its own
                 sequence) - see db/docs/revision_policy.md
+
+version.txt beside the exe carries VERSION, REVISION (build.bat stamps this
+program's number on it from variants.csv), Built date and the changelog. The
+station reads its revision from that file, and the window title shows only the
+revision ("... Rev1").
 
 config.ini is the RIG: the database and how this PC's instruments are wired. It is
 NOT committed because it holds the database password; config.ini.example shows
