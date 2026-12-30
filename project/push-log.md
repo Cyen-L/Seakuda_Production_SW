@@ -5,6 +5,16 @@
 
 ---
 
+## 2026-12-30 14:02 — origin/main `88f149b..b471fac`（1 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `b471fac` | `build.bat` 给 SkSB_FT 的 PyInstaller `EXTRA` 补上 USB relay 需要的参数（`--collect-all libusb --hidden-import pkg_about --hidden-import utlx --copy-metadata pkg_about --copy-metadata libusb --copy-metadata py-utlx`），修复打包后的 FT/Eng 发布包 `import libusb` 失败、`list_usb_relay_devices()` 返回空导致 New Connection 的 Serial 看不到 `SkdR1`/`SkdR2` |
+
+验证：重打 `release\Seakuda Functional Test - Eng` 后，PYZ 中已有 `pkg_about`，`_internal\libusb\_platform\windows\x86_64\libusb-1.0.dll` 与 `libusb-1.0.30.post2.dist-info`、`pkg_about-2.5.0.dist-info`、`py_utlx-2.5.4.dist-info` 均已打入。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/variant.ini`（`role = engineer` 调试态）、`User Manual/~$kSB_WD.docx`（未跟踪的 Word 锁文件）。
+
 ## 2026-12-30 11:53 — origin/main `e4ab56c..956d62e`（1 个提交）
 
 | 提交 | 内容 |
