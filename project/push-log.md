@@ -5,6 +5,16 @@
 
 ---
 
+## 2026-12-30 11:53 — origin/main `e4ab56c..956d62e`（1 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `956d62e` | FT 与 BTS 的 CAL_TEMP（0x08 BQ76952 路径）在测量前先把传感器温度偏移清零（写 `0x40=0`、`0x60` 按 0 和地址算校验和、`0x61=5`，等 0.5 秒），再读温度算 `temp_diff` 并按新值重算校验和写入；旧实现另存为 `apps/SkSB_FT/CAL_TEMP_BACKUP.py` 与 `apps/BTS/CAL_TEMP_BACKUP.py`；FT/BTS 各补一条验证零偏移先写的测试 |
+
+验证：worktree 与主检出 FT `unittest discover` 285 tests OK、`test_cal_bps` 34 tests OK；BTS 回归 110 tests OK。
+
+**没有推上去的（工作区里他本人的改动）**：`User Manual/~$kSB_WD.docx`（未跟踪的 Word 锁文件）。
+
 ## 2026-12-29 14:54 — origin/main `bd9dffd..5424a29`（2 个提交）
 
 | 提交 | 内容 |
