@@ -5,6 +5,17 @@
 
 ---
 
+## 2026-12-31 16:38 — origin/main `96bff2c..22c7eaa`（2 个提交）
+
+| 提交 | 内容 |
+|---|---|
+| `22c7eaa` | FT 工程师版 `EngineerService.start_run()` 把当前加载程序的 `steps_csv` 写进运行 metadata 的 `TestStepFile`（调用方没传时自动补），修复工程师版跑 `VISUAL_CHECK`（及 `WAIT_UPS` GIF）时报 `needs the step table name to find its pictures`；`tests/test_engineer.py` 新增一条用例验证工程师版 `VISUAL_CHECK` 能从 step 表旁找到图片；`GET_INFO,TestStepFile` 在工程师版也随之有值 |
+| `68a69fe` | （本轮之前已在本地提交、顺带推上去）`apps/SkSB_FT/test_step/functional|final_first|final_second/905021/test_step.csv` 加 LED 检查（`VISUAL_CHECK,animation,...`）、三段里加 FG/Stack 读段并给 final 表补差值计算 |
+
+验证：FT `apps\SkSB_FT\tests` 下 `unittest discover` 290 tests OK（worktree）。
+
+**没有推上去的（工作区里他本人的改动）**：`apps/SkSB_FT/variant.ini`（`test_type = PCBA` / `model = 905051` 调试态）。`release\` 下的旧包仍是旧代码，需重打才带这些改动。
+
 ## 2026-12-30 17:43 — origin/main `c122861..24151ef`（1 个提交）
 
 | 提交 | 内容 |
