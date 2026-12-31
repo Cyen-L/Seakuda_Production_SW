@@ -10,6 +10,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -121,6 +122,32 @@ class EngineerServiceTests(unittest.TestCase):
         self.assertEqual(rows[0]['Result'], 'PASS')
         self.assertEqual(rows[0]['File'], detail_files[0].name)
         self.assertEqual(self.service.load_history(), rows)
+
+    def test_visual_check_finds_its_picture_beside_the_step_table(self):
+        """The run carries the step table path, so a VISUAL_CHECK step can find it."""
+        steps_path, limits_path = write_program([
+            "1,1,,VISUAL_CHECK,shot,,,STOP,,0,1,Look,Look",
+        ])
+        picture = Path(steps_path).parent / 'shot.png'
+        picture.write_bytes(b'')
+        steps, limits, _ = loader.load_program(steps_path, limits_path)
+        self.service.manager = FakeManager()
+        self.service._steps = steps
+        self.service._limits = limits
+        self.service._current_name = 'functional/905021'
+        self.service._current_info = {'steps_csv': steps_path}
+        seen = []
+        self.service.prompter = SimpleNamespace(
+            visual_check=lambda image_path, prompt_text=None:
+                seen.append(image_path) or True)
+
+        self.assertTrue(self.service.start_run({'ProductSerial': 'SN-1'}))
+        self._wait_for_run()
+
+        run = self._finished[0]
+        self.assertEqual(run.metadata.get('TestStepFile'), str(steps_path))
+        self.assertEqual(seen, [picture])
+        self.assertEqual(run.results[0].result, 'PASS')
 
     def test_selective_run_bad_expression_is_blocked(self):
         steps_path, limits_path = write_program([

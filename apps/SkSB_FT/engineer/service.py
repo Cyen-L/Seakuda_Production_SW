@@ -560,6 +560,7 @@ class EngineerService(QObject):
             name = self._current_name
             steps = list(self._steps)
             limits = dict(self._limits)
+            steps_csv = (self._current_info or {}).get('steps_csv')
         if not name:
             self.log("[RunPanel] Start blocked: reason=no_config", "WARNING", popup=True)
             return False
@@ -580,6 +581,10 @@ class EngineerService(QObject):
             return False
 
         data = dict(metadata or {})
+        # VISUAL_CHECK and WAIT_UPS find their pictures beside the step table; the
+        # run has to carry that table's path or the step cannot look them up.
+        if steps_csv and not data.get("TestStepFile"):
+            data["TestStepFile"] = str(steps_csv)
         test_run = TestRun(
             run_id=TestRun.generate_run_id(),
             metadata=data,
